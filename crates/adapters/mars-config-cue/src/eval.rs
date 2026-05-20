@@ -43,8 +43,22 @@ pub fn evaluate_to<T: DeserializeOwned>(entry: CueEntry) -> Result<T, ConfigCueE
 }
 
 fn evaluate_file(path: &Path) -> Result<serde_json::Value, ConfigCueError> {
+    // cue resolves cue.mod by walking upward from the *current working
+    // directory*, not from the file argument. cd into the file's parent so
+    // imports work regardless of where the caller is invoked from.
+    let (workdir, filename) = match (path.parent(), path.file_name()) {
+        (Some(parent), Some(name)) if !parent.as_os_str().is_empty() => (parent.to_path_buf(), name.to_os_string()),
+        _ => (
+            std::env::current_dir().unwrap_or_else(|_| Path::new(".").to_path_buf()),
+            path.as_os_str().to_os_string(),
+        ),
+    };
     let mut cmd = Command::new(CUE_BIN);
-    cmd.arg("export").arg("--out").arg("json").arg(path);
+    cmd.current_dir(&workdir)
+        .arg("export")
+        .arg("--out")
+        .arg("json")
+        .arg(filename);
     run(cmd)
 }
 
