@@ -154,3 +154,11 @@ jobs:
             echo "::error::ClusterRole drifted. Run scripts/generate-clusterrole.sh and commit the result."
             exit 1
           fi
+
+  no-yaml-load:
+    name: no production mars_config::load callers
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: assert no yaml load callers outside allowlist
+        run: ./scripts/check-no-yaml-load.sh
