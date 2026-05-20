@@ -28,3 +28,8 @@ mars-style         = { workspace = true }
 mars-types         = { workspace = true }
 serde_json         = { workspace = true }
 thiserror          = { workspace = true }
+
+[dev-dependencies]
+mars-config-cue = { workspace = true }
+serde_yaml_ng   = { workspace = true }
+tempfile        = { workspace = true }
