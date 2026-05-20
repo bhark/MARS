@@ -85,6 +85,12 @@ echo ">> cue vet ./cue/mars-schema/..."
 # inside the module directory.
 (cd cue/mars-schema && cue vet ./...) || failed=1
 
+echo
+echo ">> cue vet ./cue/mars-style-lib/..."
+# style lib is a sibling module; its _check.cue file unifies every #StyleName
+# against mars.#StyleEntry to catch schema/library drift on each vet.
+(cd cue/mars-style-lib && cue vet ./...) || failed=1
+
 if (( failed != 0 )); then
     exit 1
 fi
