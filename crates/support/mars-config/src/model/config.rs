@@ -155,20 +155,8 @@ fn intersect_reprojection(deployment: &Reprojection, definition: &Reprojection) 
 }
 
 impl RenderDefinition {
-    /// Parse a render definition from a YAML string. Thin serde wrapper that
-    /// surfaces parse failures as [`ConfigError::ParseYaml`] for symmetry with
-    /// [`crate::load`]; callers that already own a `serde_yaml_ng::Value`
-    /// should use serde directly.
-    pub fn from_yaml(yaml: &str) -> Result<Self, ConfigError> {
-        serde_yaml_ng::from_str(yaml).map_err(|e| ConfigError::ParseYaml {
-            path: "<string>".to_string(),
-            source: e,
-        })
-    }
-
     /// Parse a render definition from an in-memory `serde_json::Value`, applying
-    /// `${ENV}` substitution on string scalars before deserialise. Symmetric
-    /// counterpart to [`Self::from_yaml`] for the JSON wire path.
+    /// `${ENV}` substitution on string scalars before deserialise.
     pub fn from_json_value(mut value: serde_json::Value) -> Result<Self, ConfigError> {
         crate::env_subst_json::substitute_value(&mut value)?;
         serde_json::from_value(value).map_err(|e| ConfigError::ParseJson {

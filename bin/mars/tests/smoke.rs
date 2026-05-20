@@ -20,36 +20,21 @@ fn workspace_root() -> PathBuf {
         .to_path_buf()
 }
 
-#[test]
-fn validate_accepts_committed_fixture() {
-    let fixture = workspace_root().join("crates/support/mars-config/tests/fixtures/demo_minimal.yaml");
-    assert!(fixture.exists(), "fixture missing: {}", fixture.display());
-    let out = Command::new(mars_bin())
-        .arg("validate")
-        .arg(&fixture)
-        .output()
-        .expect("spawn mars validate");
-    assert!(
-        out.status.success(),
-        "validate failed: stdout={} stderr={}",
-        String::from_utf8_lossy(&out.stdout),
-        String::from_utf8_lossy(&out.stderr),
-    );
-    assert!(String::from_utf8_lossy(&out.stdout).contains("ok"));
-}
-
 fn cue_available() -> bool {
     std::process::Command::new("cue").arg("version").output().is_ok()
 }
 
 #[test]
-fn validate_accepts_yaml_dev_fixture() {
-    let fixture = workspace_root().join("dev/config/mars.yaml");
+fn validate_accepts_committed_fixture() {
+    if !cue_available() {
+        eprintln!("skipping: `cue` binary not on PATH");
+        return;
+    }
+    let fixture = workspace_root().join("crates/support/mars-config/tests/fixtures/demo_minimal.cue");
     assert!(fixture.exists(), "fixture missing: {}", fixture.display());
     let out = Command::new(mars_bin())
         .arg("validate")
         .arg(&fixture)
-        .env("PG_DSN", "postgres://test")
         .output()
         .expect("spawn mars validate");
     assert!(
@@ -59,6 +44,21 @@ fn validate_accepts_yaml_dev_fixture() {
         String::from_utf8_lossy(&out.stderr),
     );
     assert!(String::from_utf8_lossy(&out.stdout).contains("ok"));
+}
+
+#[test]
+fn validate_rejects_yaml_input() {
+    let tmp = tempfile::tempdir().unwrap();
+    let bad = tmp.path().join("config.yaml");
+    std::fs::write(&bad, "service: { name: demo }\n").unwrap();
+    let out = Command::new(mars_bin())
+        .arg("validate")
+        .arg(&bad)
+        .output()
+        .expect("spawn mars validate");
+    assert!(!out.status.success(), "validate accepted yaml input");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("YAML support removed"), "unexpected stderr: {stderr}");
 }
 
 #[test]
@@ -105,8 +105,8 @@ fn validate_rejects_unknown_extension() {
 #[test]
 fn validate_rejects_malformed() {
     let tmp = tempfile::tempdir().unwrap();
-    let bad = tmp.path().join("bad.yaml");
-    std::fs::write(&bad, "service:\n  name: ''\n").unwrap();
+    let bad = tmp.path().join("bad.json");
+    std::fs::write(&bad, "{ this is not valid json").unwrap();
     let out = Command::new(mars_bin())
         .arg("validate")
         .arg(&bad)

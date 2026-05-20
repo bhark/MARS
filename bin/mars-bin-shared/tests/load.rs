@@ -1,7 +1,5 @@
 //! Sibling tests for `load_config_from_disk`. Confirms the dispatch picks the
-//! right loader for YAML, JSON, and CUE inputs. The JSON case materialises by
-//! re-serialising the YAML fixture so we exercise the JSON path on the exact
-//! same `Config` shape without committing a duplicate file. The CUE module-dir
+//! right loader for JSON and CUE inputs and rejects YAML. The CUE module-dir
 //! path is covered end-to-end by `bin/mars/tests/smoke.rs::validate_accepts_cue_module_dir`,
 //! which exercises the full CLI; this file covers the in-process single-file CUE
 //! case via the committed fixture.
@@ -25,19 +23,16 @@ fn cue_available() -> bool {
 }
 
 #[test]
-fn loads_yaml_fixture() {
-    let path = workspace_fixtures().join("minimal.yaml");
-    let cfg = load_config_from_disk(&path).expect("load yaml");
-    assert_eq!(cfg.service.name, "demo");
-}
-
-#[test]
 fn loads_json_fixture() {
-    // generate a json sibling from the yaml fixture so we cover load_json
-    // without committing duplicate fixtures.
-    let yaml_path = workspace_fixtures().join("minimal.yaml");
-    let cfg_yaml = load_config_from_disk(&yaml_path).expect("seed yaml");
-    let json = serde_json::to_string_pretty(&cfg_yaml).expect("yaml -> json string");
+    // seed by evaluating the committed cue fixture, then re-serialise to json
+    // so we cover load_json without committing a duplicate fixture.
+    if !cue_available() {
+        eprintln!("skipping: `cue` binary not on PATH");
+        return;
+    }
+    let cue_path = workspace_fixtures().join("minimal.cue");
+    let cfg_cue = load_config_from_disk(&cue_path).expect("seed cue");
+    let json = serde_json::to_string_pretty(&cfg_cue).expect("cue cfg -> json string");
     let tmp = tempfile::tempdir().expect("tempdir");
     let json_path = tmp.path().join("minimal.json");
     std::fs::write(&json_path, json).expect("write json");
@@ -54,6 +49,16 @@ fn loads_cue_single_file() {
     let path = workspace_fixtures().join("minimal.cue");
     let cfg = load_config_from_disk(&path).expect("load cue file");
     assert_eq!(cfg.service.name, "demo");
+}
+
+#[test]
+fn rejects_yaml_extension() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let path = tmp.path().join("config.yaml");
+    std::fs::write(&path, "service: { name: demo }\n").expect("write yaml");
+    let err = load_config_from_disk(&path).expect_err("should reject .yaml");
+    let msg = format!("{err}");
+    assert!(msg.contains("YAML support removed"), "unexpected: {msg}");
 }
 
 #[test]

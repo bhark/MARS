@@ -31,5 +31,4 @@ thiserror          = { workspace = true }
 
 [dev-dependencies]
 mars-config-cue = { workspace = true }
-serde_yaml_ng   = { workspace = true }
 tempfile        = { workspace = true }

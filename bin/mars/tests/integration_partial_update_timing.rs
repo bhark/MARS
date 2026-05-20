@@ -72,17 +72,17 @@ async fn partial_update_cycle_within_5min() -> Result<()> {
     let store_dir = TempDir::new().context("store tempdir")?;
     let cache_dir = TempDir::new().context("cache tempdir")?;
     let cfg_dir = TempDir::new().context("cfg tempdir")?;
-    let cfg_path = cfg_dir.path().join("mars.yaml");
+    let cfg_path = cfg_dir.path().join("mars.json");
     std::fs::write(
         &cfg_path,
-        fixture_yaml(
+        fixture_json(
             &dsn,
             store_dir.path().to_str().unwrap(),
             cache_dir.path().to_str().unwrap(),
         ),
     )
-    .context("write fixture yaml")?;
-    let mut cfg: Config = mars_config::load(&cfg_path).context("load fixture")?;
+    .context("write fixture json")?;
+    let mut cfg: Config = mars_config::load_json(&cfg_path).context("load fixture")?;
     mars_config::validate(&mut cfg, &config_dir(&cfg_path)).context("validate fixture")?;
 
     let topology = ReplicationTopology {
@@ -302,81 +302,66 @@ fn ewkb_point_hex(srid: u32, x: f64, y: f64) -> String {
     s
 }
 
-fn fixture_yaml(dsn_kv: &str, store_path: &str, cache_path: &str) -> String {
-    format!(
-        r##"service:
-  name: e2e-timing
-  title: "E2E timing"
-  abstract: "5-min partial-update gate fixture"
-  contact_email: ops@example.org
-
-sources:
-  - id: default
-    type: postgis
-    dsn: "{dsn_kv}"
-    native_crs: EPSG:25832
-    change_feed:
-      type: pgoutput
-      publication: {PUB}
-      slot: {SLOT}
-
-artifacts:
-  store:
-    type: fs
-    path: {store_path}
-  cache:
-    path: {cache_path}
-    max_size: 256MiB
-
-scales:
-  bands:
-    - {{ name: hi, max_denom_exclusive: 50000 }}
-
-  extent:
-    min_x: 0
-    min_y: 0
-    max_x: 1000000
-    max_y: 1000000
-
-interfaces:
-  wms:
-    enabled: true
-    versions: ["1.3.0"]
-    formats: ["image/png"]
-
-reprojection:
-  allowlist: [EPSG:25832]
-
-styles:
-  cls_a:
-    type: point
-    fill: "#dc322f"
-    stroke: "#000000"
-    stroke_width: 0.5
-
-layers:
-  - name: pts
-    title: "Points"
-    type: point
-    sources:
-      - kind: postgis_table
-        band: hi
-        from: mars_timing.points
-        geometry_column: geom
-        id_column: gid
-        attributes: [name]
-        page_size_target_bytes: 65536
-    classes:
-      - name: a
-        title: "A"
-        style: {{ type: ref, name: cls_a }}
-
-compiler:
-  window: 5min
-
-observability:
-  log_level: info
-  log_format: text
-"##
-    )
+fn fixture_json(dsn_kv: &str, store_path: &str, cache_path: &str) -> String {
+    serde_json::json!({
+        "service": {
+            "name": "e2e-timing",
+            "title": "E2E timing",
+            "abstract": "5-min partial-update gate fixture",
+            "contact_email": "ops@example.org"
+        },
+        "sources": [{
+            "id": "default",
+            "type": "postgis",
+            "dsn": dsn_kv,
+            "native_crs": "EPSG:25832",
+            "change_feed": {
+                "type": "pgoutput",
+                "publication": PUB,
+                "slot": SLOT
+            }
+        }],
+        "artifacts": {
+            "store": { "type": "fs", "path": store_path },
+            "cache": { "path": cache_path, "max_size": "256MiB" }
+        },
+        "scales": {
+            "bands": [{ "name": "hi", "max_denom_exclusive": 50_000 }],
+            "extent": { "min_x": 0, "min_y": 0, "max_x": 1_000_000, "max_y": 1_000_000 }
+        },
+        "interfaces": {
+            "wms": { "enabled": true, "versions": ["1.3.0"], "formats": ["image/png"] }
+        },
+        "reprojection": { "allowlist": ["EPSG:25832"] },
+        "styles": {
+            "cls_a": {
+                "type": "point",
+                "fill": "#dc322f",
+                "stroke": "#000000",
+                "stroke_width": 0.5
+            }
+        },
+        "layers": [{
+            "name": "pts",
+            "title": "Points",
+            "type": "point",
+            "sources": [{
+                "kind": "postgis_table",
+                "band": "hi",
+                "from": "mars_timing.points",
+                "geometry_column": "geom",
+                "id_column": "gid",
+                "attributes": ["name"],
+                "page_size_target_bytes": 65536
+            }],
+            "classes": [{
+                "name": "a",
+                "title": "A",
+                "style": { "type": "ref", "name": "cls_a" }
+            }]
+        }],
+        "compiler": { "window": "5min" },
+        "observability": { "log_level": "info", "log_format": "text" }
+    })
+    .to_string()
 }

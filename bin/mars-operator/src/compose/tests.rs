@@ -82,28 +82,27 @@ fn minimal_def() -> RenderDefinition {
 }
 
 /// Build a render definition with one layer binding referencing `source_id`.
-/// Parses from YAML to avoid pulling `mars-types` as a direct dependency of
-/// the operator just to construct test fixtures.
+/// Built from an in-memory `serde_json::Value` to avoid pulling `mars-types`
+/// as a direct dependency of the operator just to construct test fixtures.
 fn def_with_layer_referencing(source_id: &str) -> RenderDefinition {
-    let yaml = format!(
-        r#"
-service: {{ name: dagi }}
-scales:
-  bands:
-    - name: hi
-      max_denom_exclusive: 25000
-layers:
-  - name: admin
-    type: polygon
-    sources:
-      - source: {source_id}
-        kind: postgis_table
-        from: public.admin
-        geometry_column: geom
-        band: hi
-"#
-    );
-    RenderDefinition::from_yaml(&yaml).expect("parse def yaml")
+    let value = json!({
+        "service": { "name": "dagi" },
+        "scales": {
+            "bands": [{ "name": "hi", "max_denom_exclusive": 25000 }]
+        },
+        "layers": [{
+            "name": "admin",
+            "type": "polygon",
+            "sources": [{
+                "source": source_id,
+                "kind": "postgis_table",
+                "from": "public.admin",
+                "geometry_column": "geom",
+                "band": "hi"
+            }]
+        }]
+    });
+    RenderDefinition::from_json_value(value).expect("parse def json")
 }
 
 #[test]
@@ -130,9 +129,9 @@ fn happy_path_composes_a_round_trippable_config() {
     );
     assert_eq!(cfg.layers.len(), 1);
 
-    // round-trip the composed Config through YAML to ensure no field is half-baked
-    let yaml = serde_yaml_ng::to_string(&cfg).expect("serialise");
-    let _reparsed: mars_config::Config = serde_yaml_ng::from_str(&yaml).expect("re-parse");
+    // round-trip the composed Config through JSON to ensure no field is half-baked
+    let json = serde_json::to_string(&cfg).expect("serialise");
+    let _reparsed: mars_config::Config = serde_json::from_str(&json).expect("re-parse");
 }
 
 #[test]

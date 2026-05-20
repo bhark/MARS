@@ -372,7 +372,7 @@ async fn osm_parity_matrix() -> Result<()> {
         ));
     }
 
-    let yaml_template = std::fs::read_to_string(fixture.join("service.yaml")).context("read service.yaml")?;
+    let json_template = std::fs::read_to_string(fixture.join("service.json")).context("read service.json")?;
     let goldens_dir = fixture.join("goldens");
     let seed_sql = fixture.join("seed.sql");
     let restore_sh = fixture.join("restore.sh");
@@ -424,14 +424,14 @@ async fn osm_parity_matrix() -> Result<()> {
     let cache_dir = TempDir::new().context("cache tempdir")?;
     let cfg_dir = TempDir::new().context("cfg tempdir")?;
 
-    let yaml = yaml_template
+    let json = json_template
         .replace("{{DSN}}", &dsn)
         .replace("{{STORE}}", store_dir.path().to_str().unwrap())
         .replace("{{CACHE}}", cache_dir.path().to_str().unwrap());
-    let cfg_path = cfg_dir.path().join("mars.yaml");
-    std::fs::write(&cfg_path, yaml).context("write rendered yaml")?;
+    let cfg_path = cfg_dir.path().join("mars.json");
+    std::fs::write(&cfg_path, json).context("write rendered json")?;
 
-    let mut cfg: Config = mars_config::load(&cfg_path).context("load fixture config")?;
+    let mut cfg: Config = mars_config::load_json(&cfg_path).context("load fixture config")?;
     mars_config::validate(&mut cfg, &config_dir(&cfg_path)).context("validate fixture config")?;
 
     if let Err(e) = run_compile(&cfg).await {
