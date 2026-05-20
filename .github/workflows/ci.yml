@@ -94,6 +94,26 @@ jobs:
           command: check
           arguments: --all-features
 
+  cue-schema:
+    name: cue schema lockstep
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: rui314/setup-mold@v1
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: workspace
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+      - name: install cue
+        run: go install cuelang.org/go/cmd/cue@v0.16.1
+      - name: check cue schema lockstep
+        run: |
+          export PATH="$HOME/go/bin:$PATH"
+          ./scripts/check-cue-schema.sh
+
   helm:
     name: helm lint + kubeconform
     runs-on: ubuntu-latest

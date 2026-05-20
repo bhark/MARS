@@ -1,0 +1,1335 @@
+// RenderDefinition
+//
+// Portable, env-agnostic "what to render" half of the service
+// definition.
+// Carries the fields a service author edits to publish layers:
+// identity,
+// scales, interface toggles, tile-matrix-sets, styles, layers
+// (with bindings
+// that name sources by logical id only). Deployment-shaped state
+// (DSNs,
+// stores, observability, runtime tuning) lives on [`Deployment`].
+//
+// Composed back into a runnable [`Config`] via [`compose`].
+package mars_schema_generated
+
+import "list"
+
+#RenderDefinition: {
+	@jsonschema(schema="https://json-schema.org/draft/2020-12/schema")
+
+	// External interface toggles (WMS / WMTS / final tile cache).
+	interfaces?: #Interfaces
+
+	// Layer definitions. Bindings name sources by logical id only.
+	layers?: [...#Layer]
+
+	// Service-side narrowing of the deployment reprojection
+	// allowlist. Empty
+	// means "fall back to deployment default" at [`compose`] time.
+	reprojection?: #Reprojection
+
+	// Scale-band definitions used by the compiler.
+	scales!: #Scales
+
+	// Service identity and capabilities metadata.
+	service!: #ServiceMeta
+
+	// Named styles, keyed by reference name.
+	styles?: [string]: #StyleEntry
+
+	// Named tile-matrix-set definitions for WMTS.
+	tile_matrix_sets?: [string]: #TileMatrixSet
+
+	// Postal address fields. Matches MapServer `ows_address*` keys
+	// 1:1.
+	#Address: {
+		city?:              string
+		country?:           string
+		postcode?:          string
+		state_or_province?: string
+		street?:            string
+		type?:              string
+		...
+	}
+
+	// Anchor position keyword for a label bbox. Names where the
+	// geometry's
+	// representative point sits on the label's bbox: `Uc`
+	// (upper-centre)
+	// anchors the bbox's top-centre to the point, so the label
+	// appears below.
+	// `Auto` defers selection to the collision pass which tries the
+	// eight
+	// perimeter positions in mapserver order. Mirrors mapserver's
+	// `POSITION`.
+	#AnchorPosition: "ul" | "uc" | "ur" | "cl" | "cc" | "cr" | "ll" | "lc" | "lr" | "auto"
+
+	// `<Attribution>` block for a layer. All fields optional.
+	#Attribution: {
+		logo?: matchN(>=1, [#LogoUrl, null])
+		online_resource?: null | string
+		title?:           string
+		...
+	}
+
+	// `(name, href)` pair for `<AuthorityURL>` elements. Used at both
+	// the
+	// service/root-layer scope (via [`ServiceWms::authorities`]) and
+	// per-layer
+	// scope (via [`LayerWms::authorities`]).
+	#AuthorityRef: {
+		href!: string
+		name!: string
+		...
+	}
+
+	// Single scale band entry.
+	#Band: {
+		// Exclusive upper bound on the scale denominator covered by this
+		// band:
+		// the threshold itself falls into the next band.
+		max_denom_exclusive!: int & >=0
+
+		// Band name.
+		name!: string
+		...
+	}
+
+	#Bbox: {
+		max_x!: number
+		max_y!: number
+		min_x!: number
+		min_y!: number
+		...
+	}
+
+	// Per-pass compositing operator. Mirrors mapserver's `COMPOSITE
+	// COMPOP`
+	// scalar. `SourceOver` is the canonical "draw on top" default and
+	// is
+	// omitted from authored YAML. The renderer maps these onto the
+	// underlying
+	// rasteriser's blend-mode enum (tiny-skia today).
+	#BlendMode: "source-over" | "multiply" | "screen" | "overlay" | "darken" | "lighten"
+
+	// Layer class.
+	#Class: {
+		// Per-class label override. When a class matches, this label
+		// fully
+		// replaces the layer-level `Layer.label` for the matched feature.
+		// Classes without a label fall back to `Layer.label`. Mirrors
+		// MapServer
+		// CLASS-level LABEL blocks.
+		label?: matchN(>=1, [#LayerLabel, null])
+
+		// Class identifier.
+		name!: string
+
+		// Per-class scale window. Mirrors MapServer CLASS MINSCALEDENOM /
+		// MAXSCALEDENOM: a class is active only when the rendering scale
+		// denominator falls in `[min, max)`. When unset the class follows
+		// the
+		// layer's own scale window.
+		scale?: matchN(>=1, [#ScaleWindow, null])
+
+		// Style: either a `{ ref: name }` or an inline geometry style.
+		style!: #ClassStyle
+
+		// Title shown in legends.
+		title?: string
+
+		// `when:` filter expression. Parsed by [`mars_expr::parse`].
+		when?: null | string
+		...
+	}
+
+	// Style attachment for a class. Wire form is internally tagged on
+	// `type:`:
+	// `type: ref` for a named reference, `type: inline` for a single
+	// embedded
+	// style, `type: passes` for an ordered multi-pass stack.
+	// Single-pass and
+	// `Inline` are equivalent on the render path; `Passes` declares
+	// an explicit
+	// ordered list (fill + stroke + marker etc.) that the runtime
+	// emits one
+	// `DrawOp` per pass in declared order.
+	#ClassStyle: matchN(1, [{
+		// Name of the style entry referenced.
+		name!: string
+		type!: "ref"
+		...
+	}, #Style & {
+		type!: "inline"
+		...
+	}, {
+		// Ordered list of style passes emitted per feature.
+		passes!: [...#Style]
+		type!: "passes"
+		...
+	}])
+
+	// Hex colour as parsed from `#rrggbb` or `#rrggbbaa`. Serialises
+	// back to the
+	// canonical `#rrggbb` form when alpha is opaque, `#rrggbbaa`
+	// otherwise.
+	#Colour: string
+
+	// Full operator contact block. All fields optional; empty fields
+	// drop out of
+	// the emitted XML. Mirrors MapServer's `ows_contact*` /
+	// `ows_address*` keys.
+	#ContactInfo: {
+		address?:      #Address
+		email?:        string
+		fax?:          string
+		organization?: string
+		person?:       string
+		phone?:        string
+		position?:     string
+		...
+	}
+
+	// CORS policy. `allow_origins = ["*"]` advertises a wildcard
+	// origin;
+	// otherwise the listed exact origins are reflected when the
+	// request
+	// `Origin` header matches.
+	#CorsConfig: {
+		// HTTP methods exposed to cross-origin requests. Defaults to GET
+		// and
+		// HEAD which is what WMS / WMTS need.
+		allow_methods?: [...string]
+
+		// Permitted origins. Use `["*"]` for a wildcard policy or an
+		// explicit
+		// list of `scheme://host[:port]` strings. Empty = effectively no
+		// origins allowed; configure `interfaces.cors: null` to disable
+		// instead.
+		allow_origins!: [...string]
+
+		// `Access-Control-Max-Age` value in seconds. `None` omits the
+		// header
+		// (browsers fall back to their own default, typically 5 seconds).
+		max_age_seconds?: null | int & >=0
+		...
+	}
+
+	// CRS authority code, e.g. `EPSG:25832`. dedup axis.
+	#CrsCode: string
+
+	// Per-decimation-level rules driving page emission for one
+	// binding.
+	// Each level produces a render set (geometry pruned by
+	// `geometry_min_size_m`, simplified to `vertex_tolerance_m`) and
+	// a label
+	// set (candidates retained at or above `label_min_priority`).
+	#DecimationLevelConfig: {
+		// Drop features whose bbox-diagonal is below this threshold at
+		// this level.
+		geometry_min_size_m!: number
+
+		// Retain label candidates at or above this priority at this
+		// level.
+		label_min_priority!: int & >=0
+
+		// Decimation level index. Level 0 is the raw (canonical)
+		// materialisation.
+		level!: int & <=255 & >=0
+
+		// Douglas-Peucker tolerance in canonical CRS units (metres for
+		// the
+		// metric CRSes mars-runtime requires).
+		vertex_tolerance_m!: number
+		...
+	}
+
+	// Polygon fill paint. `Solid` is a bare hex string on the wire;
+	// `Hatch`
+	// and `Image` are tagged maps. Dispatch is exhaustive on purpose
+	// so a new
+	// variant breaks the build at every match site (see
+	// `docs/EXTENDING.md`
+	// principle 2).
+	//
+	// Procedural variants (`Solid`, `Hatch`) reach the renderer
+	// through
+	// `DrawOp::Path` and the `fill/` dispatcher. Non-procedural
+	// variants
+	// (`Image`, future `Svg`) reach the renderer through
+	// `DrawOp::Pattern`
+	// and the `pattern/` dispatcher; the runtime is responsible for
+	// picking
+	// the right DrawOp variant per fill paint.
+	#FillPaint: matchN(>=1, [string, #FillPaintSchemaTagged])
+
+	#FillPaintSchemaTagged: matchN(1, [{
+		colour!: #Colour
+		kind!:   "solid"
+		...
+	}, {
+		angle_deg!:  number
+		colour!:     #Colour
+		kind!:       "hatch"
+		line_width!: number
+		spacing!:    number
+		...
+	}, {
+		kind!: "image"
+		name!: string
+		...
+	}])
+
+	// Font discovery configuration. Controls which directories the
+	// renderer
+	// scans for TrueType faces, and whether the vendored DejaVu Sans
+	// fallback
+	// is registered last so labels never depend on system fontconfig.
+	#Fonts: {
+		// When true, append the vendored DejaVu Sans fallback. Defaults
+		// to true.
+		bundle_default?: bool
+
+		// Directories to walk for `.ttf` / `.otf` faces.
+		paths?: [...string]
+		...
+	}
+
+	// Geometry transform applied at render time. Mirrors mapserver's
+	// `GEOMTRANSFORM` for the vertex-extraction subset. The runtime
+	// derives a
+	// synthetic point set from the input geometry and stamps
+	// `Style::marker`
+	// (when set) at each derived position; line/polygon paint is
+	// suppressed.
+	#GeomTransform: matchN(1, ["start", "end", "vertices"])
+
+	#Halo: {
+		colour!: #Colour
+		width!:  number
+		...
+	}
+
+	// `(authority, value)` pair for `<Identifier
+	// authority="...">value</Identifier>`.
+	#IdentifierRef: {
+		authority!: string
+		value!:     string
+		...
+	}
+
+	// `ows_include_items` policy controlling which attributes flow
+	// into
+	// GetFeatureInfo (and future WFS) output. Default is `All`.
+	#IncludeItems: {
+		mode?: #IncludeMode
+
+		// Attribute names; only meaningful when `mode == Explicit`.
+		names?: [...string]
+		...
+	}
+
+	#IncludeMode: "all" | "none" | "explicit"
+
+	// External interface toggles.
+	#Interfaces: {
+		// HTTP CORS policy. Absent disables CORS (today's behaviour);
+		// present
+		// mounts the configured origin / method allowlist on every route.
+		cors?: matchN(>=1, [#CorsConfig, null])
+
+		// Final tile cache config.
+		tile_cache?: matchN(>=1, [#TileCacheConfig, null])
+
+		// WMS endpoint config.
+		wms?: matchN(>=1, [#WmsConfig, null])
+
+		// WMTS endpoint config.
+		wmts?: matchN(>=1, [#WmtsConfig, null])
+		...
+	}
+
+	// Label-typed style.
+	#LabelStyle: {
+		// Label rotation in degrees, counter-clockwise. `None` defers to
+		// the
+		// placement-derived angle (zero for points/polygons, tangent for
+		// lines).
+		// `Some(NumericField::Static)` is a fixed rotation;
+		// `Some(Attribute)`
+		// sources the angle from a per-feature column at render time.
+		// Mirrors
+		// mapserver's `ANGLE <deg>` / `ANGLE [col]`.
+		angle?: matchN(>=1, [#NumericField, null])
+		fill!:        #Colour
+		font_family!: string
+
+		// Font size in pixels. `ScaledSize` so authored sizes can
+		// attenuate
+		// with the scale denom (LABEL.MINSIZE / MAXSIZE /
+		// SYMBOLSCALEDENOM);
+		// the renderer consumes the resolved `f32` via
+		// `ResolvedLabelStyle`.
+		font_size!: #ScaledSize
+
+		// Skip the collision pass for this label - it is always placed,
+		// and
+		// remains a collision obstacle for lower-priority labels behind
+		// it.
+		// Mirrors mapserver's `FORCE`.
+		force?: bool
+		halo?: matchN(>=1, [#Halo, null])
+
+		// Minimum spacing between this label's bbox and every other
+		// placed
+		// label's bbox, in pixels. Inflates the collision footprint; the
+		// larger of the two neighbours' min_distance wins per pair.
+		// Mirrors
+		// mapserver's `MINDISTANCE` (post-7.2 pixel semantics).
+		min_distance?: number
+
+		// Offset in pixels applied after `position`. Canvas-frame for
+		// axis-aligned labels, label-local frame (rotates with the run)
+		// for
+		// labels with a non-zero angle. Mirrors mapserver's `OFFSET dx
+		// dy`.
+		offset_px?: list.MaxItems(2) & [_, _, ...] & [number, number, ...]
+
+		// When `false`, drop labels whose bbox extends past the canvas
+		// edge.
+		// Defaults to `false` to match mapserver's `PARTIALS` default.
+		partials?: bool
+
+		// Anchor keyword positioning the bbox relative to the geometry's
+		// representative point. `Auto` defers to the collision pass which
+		// walks the eight perimeter positions in mapserver order. Mirrors
+		// mapserver's `POSITION`.
+		position?: #AnchorPosition
+		priority?: int & <=65535 & >=0
+		...
+	}
+
+	// Style attachment for a label. Wire form mirrors
+	// [`super::ClassStyle`]:
+	// `type: ref` plus `name`, or `type: inline` plus all
+	// `LabelStyle` fields flat.
+	#LabelStyleAttach: matchN(1, [{
+		// Name of the label style referenced.
+		name!: string
+		type!: "ref"
+		...
+	}, #LabelStyle & {
+		type!: "inline"
+		...
+	}])
+
+	// Per-layer label-survival policy across decimation levels.
+	// at low zoom we may prune a feature's geometry but still want
+	// its label. The
+	// default `Independent` keeps the label candidate alive even when
+	// geometry is
+	// dropped at this level (prevents the floating town-name
+	// regression).
+	// `FollowGeometry` is the strict mode for layers where a label
+	// without its
+	// geometry is meaningless.
+	#LabelSurvival: matchN(1, ["independent", "follow_geometry"])
+
+	// Layer definition. Carries identity, geometry binding and
+	// rendering data;
+	// WMS-protocol metadata and per-operation gating live on
+	// [`Self::wms`].
+	#Layer: {
+		// Long-form abstract.
+		abstract?: string
+
+		// Optional layer-wide bounding-box constraint.
+		bbox?: matchN(>=1, [#Bbox, null])
+
+		// Class list, top-down first-match-wins.
+		classes?: [...#Class]
+
+		// Optional flat group string.
+		group?: null | string
+
+		// Optional label declaration.
+		label?: matchN(>=1, [#LayerLabel, null])
+
+		// Label-survival policy across decimation levels. Default
+		// `Independent`
+		// (label retained even when geometry is pruned at the level).
+		label_survival?: #LabelSurvival
+
+		// Stable layer identifier.
+		name!: #LayerId
+
+		// Per-layer OWS metadata + cross-protocol request gating.
+		// Defaults to
+		// an empty, permissive block when omitted.
+		ows?: #LayerOws
+
+		// Raster layer spec. Required when `kind == "raster"`; rejected
+		// otherwise. Mutually exclusive with `sources`, `classes`, and
+		// `label`.
+		raster?: matchN(>=1, [#RasterLayerSpec, null])
+
+		// Layer-wide scale window.
+		scale?: matchN(>=1, [#ScaleWindow, null])
+
+		// One or more source bindings. Required for vector layers; raster
+		// layers
+		// must leave this empty (their tile source lives under
+		// `raster:`).
+		sources?: [...#SourceBinding]
+
+		// Optional per-feature template body for GetFeatureInfo
+		// responses.
+		// When set, every hit in this layer is rendered with the template
+		// and
+		// the rendered string replaces the default key/value table in
+		// `text/plain` and `text/html` (and surfaces as a `"rendered"`
+		// field
+		// alongside `attrs` in `application/json`). Mirrors MapServer
+		// `TEMPLATE "path.html"`. Identifier syntax is `{attr}`, matching
+		// the
+		// label-text template parser ([`mars_expr::parse_template`]).
+		template?: null | string
+
+		// Human-readable layer title.
+		title?: string
+
+		// Geometry kind (`polygon`, `line`, `point`).
+		type!: string
+
+		// Per-layer WMS metadata and request gating. Defaults to an
+		// empty,
+		// permissive block when omitted.
+		wms?: #LayerWms
+		...
+	}
+
+	// stable layer identifier inside a service. dedup axis.
+	#LayerId: string
+
+	// Label declaration on a layer.
+	#LayerLabel: {
+		// Placement rules. When omitted, the layer geometry kind drives
+		// the
+		// default (see [`mars_style::default_placement`]).
+		placement?: matchN(>=1, [#Placement, null])
+
+		// Reference or inline label style.
+		style!: #LabelStyleAttach
+
+		// Text template (`"{column}"`).
+		text!: string
+		...
+	}
+
+	// Per-layer OWS metadata + cross-protocol request gating. Fields
+	// here are
+	// shared across every OWS-family protocol; WMS-only extras
+	// (opaque,
+	// advertised CRS list, GFI legacy opt-in) live on
+	// [`super::LayerWms`].
+	#LayerOws: {
+		// MapServer `wms_attribution_*` block surfaced as `<Attribution>`
+		// on the
+		// layer.
+		attribution?: matchN(>=1, [#Attribution, null])
+
+		// Per-layer `<AuthorityURL>` entries. Override the service-level
+		// set on
+		// a per-layer basis.
+		authorities?: [...#AuthorityRef]
+
+		// Per-layer `<Identifier>` entries (1.3.0 inherits these from the
+		// root
+		// layer by default; per-layer entries override).
+		identifiers?: [...#IdentifierRef]
+
+		// MapServer `ows_include_items`: which attributes flow into
+		// GetFeatureInfo (and future WFS) output. Default = `All`.
+		include_items?: #IncludeItems
+
+		// Per-layer keywords surfaced into both WMS `<KeywordList>` and
+		// WMTS
+		// `ows:Keywords`. Empty = element omitted.
+		keywords?: [...string]
+
+		// `wms_metadataurl_*` entries surfaced as `<MetadataURL>` blocks
+		// on the
+		// layer. Each entry pairs a content type with a format and href.
+		metadata_urls?: [...#MetadataUrl]
+
+		// Per-operation allow/deny gating. Absence of a key means the
+		// operation's default-allow applies (with a single exception for
+		// `WmsGetFeatureInfo`, which falls back to
+		// [`super::LayerWms::enable_get_feature_info`] for back-compat).
+		request_gating?: close({
+			wms_describe_layer?:     bool
+			wms_get_capabilities?:   bool
+			wms_get_feature_info?:   bool
+			wms_get_legend_graphic?: bool
+			wms_get_map?:            bool
+			wms_get_styles?:         bool
+			wmts_get_capabilities?:  bool
+			wmts_get_feature_info?:  bool
+			wmts_get_tile?:          bool
+		})
+		...
+	}
+
+	// Per-layer WMS-only extras. Cross-protocol metadata (keywords,
+	// metadata
+	// URLs, authorities, identifiers, attribution, include-items,
+	// per-op
+	// gating) lives on [`super::LayerOws`] instead. This block
+	// carries the
+	// fields whose semantics are WMS-specific: `<Opaque>`, the
+	// per-layer
+	// `<CRS>` list, and the legacy GFI opt-in.
+	#LayerWms: {
+		// Per-layer advertised CRS list. None = inherit
+		// `service.wms.advertised_crs`
+		// (in 1.3.0 layers inherit root-layer CRSes when this is empty).
+		advertised_crs?: null | [...string]
+
+		// Whether GFI is permitted on this layer when no explicit
+		// `ows.request_gating.wms_get_feature_info` override is set.
+		// Legacy
+		// opt-in default kept because GFI's spec-default is deny; new
+		// configs
+		// should prefer the explicit OWS gating form.
+		enable_get_feature_info?: bool
+
+		// MapServer `wms_opaque`. When true the layer is advertised as
+		// non-transparent (clients composite it as a base layer).
+		opaque?: bool
+		...
+	}
+
+	// How a `Placement::Line` orients each placed label relative to
+	// the line's
+	// local tangent.
+	#LineAngleMode: matchN(1, ["auto", "follow"])
+
+	#LineCap: "butt" | "round" | "square"
+
+	#LineJoin: "miter" | "round" | "bevel"
+
+	// `<LogoURL format="..." width="..." height="..."><OnlineResource
+	// ../></LogoURL>`
+	// surfaced from MapServer `wms_attribution_logourl_*` keys.
+	#LogoUrl: {
+		format!: string
+		height?: null | int & >=0
+		href!:   string
+		width?:  null | int & >=0
+		...
+	}
+
+	// Point marker symbol: a shape (`MarkerShape`) plus a pixel size.
+	// The wire
+	// form is a flat tagged map (`kind: <shape>`, `size: <f32>`, plus
+	// shape-
+	// specific fields) so existing configs and goldens stay
+	// diff-clean across
+	// the shape extraction. Glyph defaults `size` to 12; everything
+	// else to 6.
+	// `size` is a `ScaledSize` so authored markers can attenuate with
+	// the
+	// scale denom; bare-`f32` wire forms remain accepted via
+	// `ScaledSize`'s
+	// serde.
+	#MarkerSymbol: {
+		anchor?: null | list.MaxItems(2) & [_, _, ...] & [number, number, ...]
+		angle?: matchN(>=1, [#NumericField, null])
+		ch?:          null | string
+		filled?:      null | bool
+		font_family?: null | string
+		kind!:        string
+		points?: null | [...list.MaxItems(2) & [_, _, ...] & [number, number, ...]]
+		size?: matchN(>=1, [#ScaledSize, null])
+		...
+	}
+
+	// `<MetadataURL>` entry for a layer. `type_` carries the
+	// content-spec
+	// (e.g., `"ISO19115:2003"`, `"FGDC:1998"`), `format` the MIME
+	// type of the
+	// linked document, and `href` the URL. Mirrors MapServer
+	// `wms_metadataurl_type` / `_format` / `_href` triples.
+	#MetadataUrl: {
+		format!: string
+		href!:   string
+		type!:   string
+		...
+	}
+
+	// Policy for an incremental change event whose hilbert key falls
+	// outside
+	// every page range. This happens when a feature's centroid sits
+	// outside
+	// the bootstrap `combined_bbox` of its binding - inserts at the
+	// edge of
+	// the world, source-side coordinate drift, geometry-column
+	// reprojection
+	// gone wrong.
+	//
+	// The default is [`MissingPagePolicy::Truncate`] because it
+	// restores
+	// correctness immediately. `Warn` is retained as the historical
+	// behaviour for environments that can tolerate up to one
+	// reconcile cycle
+	// of drift. `Fail` is for strict environments where any drift is
+	// an
+	// incident.
+	#MissingPagePolicy: matchN(1, ["warn", "truncate", "fail"])
+
+	// Numeric source: a static literal, or a column reference
+	// resolved at
+	// render time.
+	#NumericField: matchN(>=1, [number, string, #NumericFieldSchemaTagged])
+
+	#NumericFieldSchemaTagged: matchN(1, [{
+		kind!:  "static"
+		value!: number
+		...
+	}, {
+		column!: string
+		kind!:   "attribute"
+		...
+	}])
+
+	// Label placement strategy.
+	#Placement: matchN(1, [{
+		kind!: "point"
+		...
+	}, {
+		// How to orient labels along the line. `Auto` rotates the whole
+		// run as a block at the sample's local tangent; `Follow` rotates
+		// each glyph to its own local tangent. Mirrors mapserver's
+		// `ANGLE AUTO` vs `ANGLE FOLLOW`.
+		angle_mode?: #LineAngleMode
+		kind!:       "line"
+
+		// Reject candidates whose tangent rotates by more than this
+		// across
+		// the label's footprint, in degrees.
+		max_angle_delta_deg?: number
+
+		// Repeat distance in source-CRS units (metres in projected CRSs).
+		repeat_m?: number
+		...
+	}, {
+		kind!: "polygon"
+
+		// Anchor selection strategy.
+		strategy?: #PolygonStrategy
+		...
+	}])
+
+	// Polygon-label anchor strategy.
+	#PolygonStrategy: matchN(1, ["polylabel", "centroid"])
+
+	// Raster layer body. Carries the tile source binding plus
+	// per-layer
+	// compositing knobs. The `locator` is opaque at this layer; the
+	// adapter
+	// chosen by the bin interprets it (URL template, COG key, etc.).
+	#RasterLayerSpec: {
+		// Per-layer opacity multiplier in `[0.0, 1.0]`. Defaults to
+		// `1.0`.
+		opacity?: number
+
+		// Tile source binding.
+		source!: #RasterSourceBinding
+		...
+	}
+
+	// Tile source binding for a raster layer. Maps the layer's
+	// collection id
+	// onto a backend-side locator interpreted by whichever
+	// `RasterSource`
+	// adapter the bin registers for that collection.
+	#RasterSourceBinding: {
+		// Logical collection identifier the bin maps to a `RasterSource`
+		// impl.
+		collection!: #SourceCollectionId
+
+		// Opaque backend locator (URL template, COG key, etc.).
+		locator!: string
+
+		// Inclusive maximum zoom level the source publishes.
+		max_level!: int & >=0
+
+		// Native CRS of the source tiles.
+		source_crs!: #CrsCode
+
+		// Tile edge length in pixels. Defaults to 256 (slippy-map
+		// convention).
+		tile_size?: int & >=0
+		...
+	}
+
+	// Reprojection allowlist.
+	#Reprojection: {
+		// Allowed CRS authority codes.
+		allowlist?: [...#CrsCode]
+		...
+	}
+
+	// Half-open scale window with denominator bounds. Shared by
+	// [`Layer`],
+	// [`Class`] and [`SourceBinding`].
+	#ScaleWindow: {
+		// Exclusive upper bound on scale denominator.
+		max?: null | int & >=0
+
+		// Inclusive lower bound on scale denominator.
+		min?: null | int & >=0
+		...
+	}
+
+	// Pixel size that linearly attenuates with the current scale
+	// denominator,
+	// optionally clamped to `[min_px, max_px]`. Resolves to a
+	// concrete `f32` at
+	// render time.
+	#ScaledSize: matchN(>=1, [number, string, #ScaledSizeSchemaMap])
+
+	#ScaledSizeSchemaMap: {
+		attribute?: null | string
+		base_px?:   number
+		max_px?:    null | number
+		min_px?:    null | number
+		ref_denom?: null | int & >=0
+		...
+	}
+
+	// Scale-band table.
+	#Scales: {
+		// Bands ordered fine-to-coarse.
+		bands!: [...#Band]
+		...
+	}
+
+	// Per-operation advertised format lists. Each list is consulted
+	// by the WMS
+	// capabilities emitter; empty falls back to legacy resolution
+	// (the
+	// renderable list from `interfaces.wms.formats` for
+	// GetMap/GetLegendGraphic,
+	// the hardcoded info-formats constant for GetFeatureInfo).
+	// MapServer keys:
+	// `wms_getmap_formatlist`, `wms_feature_info_mime_type`,
+	// `wms_getlegendgraphic_formatlist`.
+	#ServiceFormats: {
+		get_feature_info?: [...string]
+		get_legend_graphic?: [...string]
+		get_map?: [...string]
+		...
+	}
+
+	// Service identity. Carries the stable name, human-readable
+	// title/abstract,
+	// operator contact and rendering settings; capabilities-shaped
+	// metadata
+	// lives on [`Self::ows`] (cross-protocol) and [`Self::wms`]
+	// (WMS-only).
+	#ServiceMeta: {
+		// Long-form abstract.
+		abstract?: string
+
+		// Full contact block. Empty fields are omitted from the emitted
+		// XML.
+		// Email here takes precedence over [`Self::contact_email`] when
+		// set.
+		contact?: #ContactInfo
+
+		// Operator contact email. Kept as a top-level shorthand for the
+		// common
+		// case; subsumed by [`Self::contact`] when a full contact block
+		// is set.
+		contact_email?: string
+
+		// Font discovery for label rendering.
+		fonts?: #Fonts
+
+		// Service slug used in URLs and manifest paths.
+		name!: string
+
+		// OWS metadata shared across capabilities-emitting protocols
+		// (WMS, WMTS,
+		// future WCS/WFS). Default-empty when omitted.
+		ows?: #ServiceOws
+
+		// DPI used to compute the scale denominator from a request's
+		// `(bbox, width)`. Affects WMS layer routing against
+		// `MAXSCALEDENOM`-
+		// equivalent thresholds in `scales.bands` and per-source `scale`
+		// windows. Defaults to **96**, matching MapServer's `RESOLUTION
+		// 96`
+		// convention and typical web display assumptions; the OGC
+		// reference
+		// is 90.7142857 (0.28 mm/pixel). WMTS scale denominators are
+		// spec-
+		// fixed at the OGC reference and ignore this field.
+		scale_dpi?: number
+
+		// Human-readable title shown in capabilities documents.
+		title?: string
+
+		// WMS-only service metadata. Default-empty when omitted.
+		wms?: #ServiceWms
+		...
+	}
+
+	// Service-level OWS metadata. Surfaced into both WMS and WMTS
+	// capabilities.
+	#ServiceOws: {
+		// Free-text access-constraints clause, MapServer
+		// `ows_accessconstraints`.
+		access_constraints?: null | string
+
+		// XML processing-instruction `encoding="..."`. None = "UTF-8".
+		encoding?: null | string
+
+		// Free-text fees clause, MapServer `ows_fees`. None = element
+		// omitted.
+		fees?: null | string
+
+		// Service-level keywords surfaced in WMS `<KeywordList>` and WMTS
+		// `ows:Keywords`. Empty = element omitted.
+		keywords?: [...string]
+
+		// Public URL used as `OnlineResource` href on the service block
+		// and
+		// per-operation `DCPType/HTTP/Get`. None = element omitted.
+		online_resource?: null | string
+		...
+	}
+
+	// Service-level WMS-only metadata. Anything WMTS or other
+	// OWS-family
+	// protocols also consume lives on [`super::ServiceOws`] instead.
+	#ServiceWms: {
+		// Service-level advertised CRS list (`ows_srs` / `wms_srs`).
+		// Per-layer
+		// `LayerWms::advertised_crs` overrides this. Empty = fall back to
+		// native_crs only.
+		advertised_crs?: [...string]
+
+		// `ows_authorityurl_*` pairs surfaced as root-layer
+		// `<AuthorityURL>` in
+		// WMS 1.3.0 capabilities.
+		authorities?: [...#AuthorityRef]
+
+		// MapServer `ows_bbox_extended`: when true, WMS 1.3.0 GetMap
+		// accepts and
+		// emits BBOX with explicit CRS axis ordering hints.
+		bbox_extended?: bool
+
+		// Per-operation advertised format lists. Each list is empty by
+		// default;
+		// emitters fall back to legacy behavior (interfaces.wms.formats
+		// for
+		// GetMap/GetLegendGraphic, hardcoded INFO_FORMATS for
+		// GetFeatureInfo).
+		formats?: #ServiceFormats
+
+		// `ows_identifier_*` pairs surfaced as root-layer `<Identifier>`
+		// in
+		// WMS 1.3.0 capabilities.
+		identifiers?: [...#IdentifierRef]
+
+		// MapServer `wms_sld_enabled`. False = MARS does not advertise
+		// SLD
+		// support (current default - MARS has no SLD implementation).
+		sld_enabled?: bool
+		...
+	}
+
+	// Geometry simplifier strategy. The strategy is per-binding
+	// because it
+	// reflects *how* simplification is performed; per-level
+	// *aggressiveness*
+	// is already controlled by
+	// [`DecimationLevelConfig::vertex_tolerance_m`].
+	//
+	// Kept as an enum (rather than a marker struct) so additional
+	// strategies
+	// can land without reshaping the binding surface.
+	#SimplifierKind: "naive"
+
+	// Source binding for a layer. Points at one of the configured
+	// [`super::super::source::Source`] entries via [`Self::source`];
+	// the
+	// kind-specific payload (postgis-table, postgis-sql, vectorfile)
+	// lives
+	// under [`Self::kind`] and is selected by the `kind:`
+	// discriminator on the
+	// wire.
+	#SourceBinding: matchN(1, [{
+		// Optional per-binding DSN override. Snapshot queries route to
+		// this
+		// DSN; logical-replication ownership stays on the source-scope
+		// `dsn`, so override bindings are snapshot-only for change-feed
+		// purposes.
+		dsn?: null | string
+
+		// Table reference (`table` or `schema.table`).
+		from!: string
+
+		// Geometry column on the table.
+		geometry_column!: string
+		kind!:            "postgis_table"
+		...
+	}, {
+		// Optional per-binding DSN override. See
+		// [`BindingKind::PostgisTable::dsn`] for semantics.
+		dsn?: null | string
+
+		// Geometry column on the SELECT projection.
+		geometry_column!: string
+		kind!:            "postgis_sql"
+
+		// SELECT statement driving the binding.
+		sql!: string
+		...
+	}, {
+		// Decoder selecting how the bytes are parsed.
+		format!: #VectorFileFormat
+		kind!:   "vectorfile"
+
+		// Source CRS of the vector file's coordinates.
+		source_crs!: #CrsCode
+
+		// Object-store URI of the vector file.
+		uri!: string
+		...
+	}]) & {
+		// Materialised attribute columns.
+		attributes?: [...string]
+
+		// Scale band this binding routes against. Bands are routing
+		// rules, not
+		// substrate axes. At config validation,
+		// `band` is folded into `scale` as the half-open denominator
+		// interval
+		// `[prev_max, this_max)` derived from `scales.bands`, intersected
+		// with
+		// any explicit `scale` bound. The renderer's binding picker reads
+		// only
+		// `scale`; setting both `band` and a disjoint `scale` is
+		// rejected.
+		band?: null | string
+
+		// Optional binding-level filter expression (mars-expr DSL). When
+		// set,
+		// the compiler ANDs this into the source SELECT so artifacts only
+		// materialise rows the filter accepts. Mirrors MapServer DATA
+		// inline
+		// subquery WHERE / SCALEToken-driven WHERE. Identifiers must be
+		// declared in `attributes` (or be `id_column`).
+		filter?: null | string
+
+		// Identifier column.
+		id_column?: null | string
+
+		// Per-decimation-level decimation rules for this binding. When
+		// unset,
+		// the compiler defaults to a single level-0 (raw)
+		// materialisation.
+		// The snapshot emits one page set per level,
+		// pruned by `geometry_min_size_m` and simplified to
+		// `vertex_tolerance_m`.
+		levels?: null | [...#DecimationLevelConfig]
+
+		// Exclusive upper bound on scale denominator for this tier within
+		// its
+		// band. When multiple sources share the same `band`, they form an
+		// ordered
+		// tier-set sorted by `max_denom_exclusive` ascending. The
+		// effective
+		// half-open window per tier is `[prev_max, this_max)` intersected
+		// with
+		// the band window and any explicit `scale`. Omit on the last tier
+		// to
+		// inherit the band cap. A single source with no
+		// `max_denom_exclusive`
+		// covers the whole band (back-compat shorthand).
+		max_denom_exclusive?: null | int & >=0
+
+		// Policy for change events whose hilbert key falls outside every
+		// page
+		// range (i.e. the feature's centroid lies outside the bootstrap
+		// `combined_bbox`). `None` resolves to the substrate default
+		// ([`MissingPagePolicy::Truncate`]). See [`MissingPagePolicy`]
+		// for the
+		// trade-offs.
+		on_missing_page?: matchN(>=1, [#MissingPagePolicy, null])
+
+		// Byte-budget target per page artifact. None resolves to the
+		// substrate
+		// default (~5 MiB).
+		page_size_target_bytes?: null | int & >=0
+
+		// Cadence (in incremental cycles) of the full-source feature-id
+		// reconciliation pass that heals drift from missed change events
+		// (slot rewinds, pgoutput gaps). Page-membership sidecar.
+		// `None` resolves to the substrate default (24).
+		reconcile_every_cycles?: null | int & >=0
+
+		// Scale window this binding is active in.
+		scale?: matchN(>=1, [#ScaleWindow, null])
+
+		// Sidecar size threshold past which `REPLICA IDENTITY FULL`
+		// should be
+		// mandated for this binding. Operators see a runbook-pointing
+		// warning
+		// when the encoded sidecar exceeds this size. Unit-suffixed byte
+		// literal (`8GiB`). `None` resolves to the substrate default.
+		sidecar_size_warn_bytes?: null | string
+
+		// Geometry simplifier strategy applied at decimation time. `None`
+		// resolves to [`SimplifierKind::Naive`] (Douglas-Peucker per
+		// part).
+		// Kept as an enum so additional strategies can plug in without
+		// reshaping the binding surface.
+		simplifier?: matchN(>=1, [#SimplifierKind, null])
+
+		// Identifier of the configured source that feeds this binding.
+		// Must
+		// resolve against the service-level `sources:` list. Defaults to
+		// [`DEFAULT_SOURCE_ID`] so single-source configs don't need to
+		// name
+		// their one source.
+		source?: #SourceId
+		...
+	}
+
+	// stable identifier for a source collection (logical name shared
+	// between
+	// the binding, change feed, and compiled artifact metadata).
+	#SourceCollectionId: string
+
+	// Stable identifier for a configured source. Each entry in
+	// `Config.sources`
+	// carries a unique `id`; per-layer bindings reference it to route
+	// to the
+	// right backend.
+	#SourceId: string
+
+	// Stroke-along-line marker repeat policy. Used by line/polyline
+	// strokes
+	// that want to stamp a marker glyph along the path (e.g. arrow
+	// shafts).
+	// mapserver maps `GAP` -> `interval_px` (negative gap is treated
+	// as
+	// `|gap|`; the sign carries direction in mapserver but is not
+	// modelled
+	// here) and `INITIALGAP` -> `initial_px`.
+	#StrokeGap: {
+		// Arc-length offset from the path's start to the first stamp.
+		initial_px?: number
+
+		// Arc-length distance between successive marker stamps in pixels.
+		interval_px!: number
+		...
+	}
+
+	// Polygon / line / point fill+stroke style.
+	#Style: {
+		// Compositing operator for this pass. `None` means inherit the
+		// rasteriser default (source-over). mirrors mapserver's
+		// `COMPOSITE COMPOP <name>`.
+		blend_mode?: matchN(>=1, [#BlendMode, null])
+		fill?: matchN(>=1, [#FillPaint, null])
+
+		// Derive a synthetic point set from the input geometry before
+		// render.
+		// `None` means "render the geometry as is". mirrors mapserver's
+		// `GEOMTRANSFORM` (start | end | vertices subset).
+		geom_transform?: matchN(>=1, [#GeomTransform, null])
+
+		// Point marker. Only meaningful when this style applies to a
+		// point
+		// geometry; the runtime ignores it for line/polygon dispatch.
+		marker?: matchN(>=1, [#MarkerSymbol, null])
+
+		// Suppress this pass when the feature's pixel-space bbox extent
+		// (the
+		// longer of width / height in pixels) falls below this threshold.
+		// Applied per-pass before the renderer is invoked. Mirrors
+		// mapserver's
+		// `MINFEATURESIZE`.
+		min_feature_size_px?: null | number
+
+		// Style-wide alpha multiplier in `[0.0, 1.0]`. Applies to fill,
+		// stroke,
+		// marker, and label colours so partial transparency expressed at
+		// the
+		// style level composes with each paint's own colour alpha.
+		// mirrors
+		// mapserver's `COMPOSITE OPACITY <n>`.
+		opacity?: null | number
+		stroke?: matchN(>=1, [#Colour, null])
+		stroke_dasharray?: null | [...number]
+
+		// Marker stamp policy along the path. Each stamp uses
+		// `Style::marker`
+		// rotated to the local tangent. mirrors mapserver's `GAP` /
+		// `INITIALGAP`.
+		stroke_gap?: matchN(>=1, [#StrokeGap, null])
+		stroke_linecap?: matchN(>=1, [#LineCap, null])
+		stroke_linejoin?: matchN(>=1, [#LineJoin, null])
+
+		// Perpendicular stroke offset in pixels, positive = right of
+		// direction
+		// of travel. Used for parallel double-strokes (railway
+		// centrelines,
+		// road bevels). Closed paths reject the offset with a warning -
+		// self-intersection is acceptable for v1 on tight corners.
+		// mirrors
+		// mapserver's `OFFSET <x> -99`.
+		stroke_offset_px?: null | number
+
+		// Stroke width in pixels. `ScaledSize` so authored widths can
+		// attenuate
+		// with the scale denom (MINWIDTH / MAXWIDTH / SYMBOLSCALEDENOM);
+		// the
+		// renderer consumes the resolved `f32` via `ResolvedStyle`.
+		stroke_width?: matchN(>=1, [#ScaledSize, null])
+		...
+	}
+
+	// Style entry as seen on the YAML wire. The `type:` field
+	// discriminates
+	// (`line | polygon | point | label | passes`); geometry kinds all
+	// share
+	// the same flat single-pass shape, `passes` carries an ordered
+	// multi-pass
+	// stack, and `label` has its own field set.
+	#StyleEntry: matchN(1, [#LabelStyle & {
+		type!: "label"
+		...
+	}, #Style & {
+		type!: "line"
+		...
+	}, #Style & {
+		type!: "polygon"
+		...
+	}, #Style & {
+		type!: "point"
+		...
+	}, {
+		// Ordered list of style passes emitted per feature.
+		passes!: [...#Style]
+		type!: "passes"
+		...
+	}])
+
+	// Final tile cache configuration.
+	#TileCacheConfig: {
+		// Whether the tile cache is enabled.
+		enabled!: bool
+
+		// Max disk size (unit-suffixed).
+		max_size!: string
+
+		// Cache directory.
+		path!: string
+		...
+	}
+
+	// Single tile-matrix level.
+	#TileMatrixLevel: {
+		// Zoom-level index.
+		id!: int & >=0
+
+		// Height of the matrix in tiles. See `matrix_width`.
+		matrix_height?: int & >=0
+
+		// Width of the matrix in tiles. Required by OGC WMTS 1.0.0
+		// (07-057r7
+		// §6.1) and surfaced verbatim in `Capabilities`. Defaults to 1 so
+		// the
+		// minimum-viable single-tile setup needs no boilerplate.
+		matrix_width?: int & >=0
+
+		// Scale denominator at this level.
+		scale_denominator!: number
+		...
+	}
+
+	// Tile-matrix-set definition.
+	#TileMatrixSet: {
+		// CRS the matrix set is defined in.
+		crs!: #CrsCode
+
+		// Per-level definitions.
+		levels!: [...#TileMatrixLevel]
+
+		// Tile pixel dimensions.
+		tile_size!: list.MaxItems(2) & [...int & >=0] & [_, _, ...]
+
+		// Top-left corner in CRS units.
+		top_left!: list.MaxItems(2) & [...number] & [_, _, ...]
+		...
+	}
+
+	// Format hint for a vectorfile binding. Inferable from the URI
+	// extension
+	// at translation time; explicit on the wire so binding-time
+	// errors point
+	// at config, not at adapter probes.
+	#VectorFileFormat: matchN(1, ["flat_geobuf", "geo_json", "shapefile", "geo_package"])
+
+	// WMS endpoint configuration.
+	#WmsConfig: {
+		// Whether the endpoint is mounted.
+		enabled!: bool
+
+		// Supported MIME formats.
+		formats?: [...string]
+
+		// Optional `host:port` to bind the WMS HTTP edge on. When unset
+		// the bin
+		// falls back to `MARS_HTTP_LISTEN` and finally `0.0.0.0:8080`.
+		listen?: null | string
+
+		// Maximum width or height in pixels per GetMap request. Adapter
+		// default
+		// applies when unset.
+		max_image_dimension?: null | int & >=0
+
+		// Maximum `width * height` per GetMap request. Adapter default
+		// applies
+		// when unset.
+		max_pixels?: null | int & >=0
+
+		// Supported WMS versions.
+		versions?: [...string]
+		...
+	}
+
+	// WMTS endpoint configuration.
+	#WmtsConfig: {
+		// Whether the endpoint is mounted.
+		enabled!: bool
+
+		// Supported MIME formats.
+		formats?: [...string]
+
+		// Tile matrix set names exposed.
+		tile_matrix_sets?: [...string]
+
+		// Supported WMTS versions.
+		versions?: [...string]
+		...
+	}
+	...
+}
