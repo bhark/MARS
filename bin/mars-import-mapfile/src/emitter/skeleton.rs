@@ -34,6 +34,26 @@ pub(crate) struct Skeleton {
     /// `MAP RESOLUTION n` lifted to `service.scale_dpi`. None falls back to
     /// the config default (96).
     pub(crate) scale_dpi: Option<f64>,
+    /// declared `OUTPUTFORMAT { ... }` blocks, in declared order. consumed
+    /// by the emitter to feed both `interfaces.wms.formats` (served list)
+    /// and `service.wms.formats.get_map` (OWS-advertised list, unioned
+    /// with any `wms_getmap_formatlist` METADATA already on the skeleton).
+    pub(crate) output_formats: Vec<OutputFormat>,
+    /// MAP-level `IMAGETYPE` scalar. either an `OUTPUTFORMAT.name`
+    /// reference or a builtin format tag (`png`|`jpeg`|`webp`). captured
+    /// for future use; today the emitter only validates it resolves into
+    /// the served list and warns otherwise.
+    pub(crate) image_type: Option<String>,
+}
+
+/// mapfile `OUTPUTFORMAT { NAME ... MIMETYPE ... }` declaration. only fields
+/// the emitter actually consumes are kept; DRIVER, FORMATOPTION, IMAGEMODE,
+/// EXTENSION, TRANSPARENT are absorbed at parse time (mars renders RGBA via
+/// its own encoder dispatch, so the mapfile's driver tag doesn't reach us).
+#[derive(Debug, Clone)]
+pub(crate) struct OutputFormat {
+    pub(crate) name: String,
+    pub(crate) mimetype: String,
 }
 
 /// MAP-level service metadata harvested from the mapfile METADATA block.

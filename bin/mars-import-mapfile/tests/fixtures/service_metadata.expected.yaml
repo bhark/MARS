@@ -75,6 +75,7 @@ interfaces:
     formats:
     - image/png
     - image/jpeg
+    - image/webp
     listen: null
     max_image_dimension: null
     max_pixels: null

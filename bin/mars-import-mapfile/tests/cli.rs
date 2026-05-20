@@ -167,6 +167,11 @@ fn template_fixture_matches() {
 }
 
 #[test]
+fn outputformat_fixture_matches() {
+    assert_fixture_matches("outputformat");
+}
+
+#[test]
 fn multi_pass_does_not_emit_collapse_warning() {
     // the legacy importer collapsed multi-STYLE classes into one fill+stroke
     // and warned per occurrence. multi-pass attachments now preserve order

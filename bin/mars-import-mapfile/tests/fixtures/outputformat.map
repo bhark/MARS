@@ -1,0 +1,56 @@
+# OUTPUTFORMAT / IMAGETYPE coverage:
+# - PNG / JPEG / WEBP blocks resolve through ImageFormat::from_mime and land
+#   in both interfaces.wms.formats (served list) and service.wms.formats
+#   .get_map (OWS-advertised list).
+# - PDF block has an unrenderable MIMETYPE; emitter warns and drops it.
+# - IMAGETYPE references a declared OUTPUTFORMAT name; informational only.
+MAP
+  NAME "outputformat"
+  TITLE "OutputFormat Coverage"
+
+  OUTPUTFORMAT
+    NAME "png"
+    MIMETYPE "image/png"
+    DRIVER "AGG/PNG"
+    IMAGEMODE RGBA
+    EXTENSION "png"
+    TRANSPARENT ON
+  END
+
+  OUTPUTFORMAT
+    NAME "jpeg"
+    MIMETYPE "image/jpeg"
+    DRIVER "AGG/JPEG"
+    FORMATOPTION "QUALITY=85"
+  END
+
+  OUTPUTFORMAT
+    NAME "webp"
+    MIMETYPE "image/webp"
+    DRIVER "AGG/WEBP"
+  END
+
+  OUTPUTFORMAT
+    NAME "pdf"
+    MIMETYPE "application/pdf"
+    DRIVER "CAIRO/PDF"
+  END
+
+  IMAGETYPE jpeg
+
+  LAYER
+    NAME "roads"
+    TYPE LINE
+    STATUS ON
+    DATA "geom FROM roads"
+    PROCESSING "ITEMS=ogc_fid,name"
+
+    CLASS
+      NAME "all"
+      STYLE
+        COLOR 0 0 0
+        WIDTH 1.0
+      END
+    END
+  END
+END

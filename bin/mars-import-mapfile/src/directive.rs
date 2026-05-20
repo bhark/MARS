@@ -34,6 +34,16 @@ pub(crate) enum MapDirective<'a> {
     MaxSize(&'a Token),
     /// `MAP RESOLUTION n`: rendering DPI. Lifts to `service.scale_dpi`.
     Resolution(&'a Token),
+    /// `OUTPUTFORMAT { ... }` block at MAP scope. Declares a named output
+    /// format the WMS interface should serve. The parser lifts NAME +
+    /// MIMETYPE + DRIVER; the emitter filters MIMETYPEs through
+    /// `mars_types::ImageFormat::from_mime` so only PNG/JPEG/WebP reach
+    /// the served list.
+    OutputFormat,
+    /// `IMAGETYPE <name>`: MAP-scope default output format. Either an
+    /// `OUTPUTFORMAT.name` reference or a builtin tag. Captured for
+    /// future use; today the emitter only checks it resolves.
+    ImageType(&'a Token),
     /// Keyword present in the `UNSUPPORTED` list - the parser warns at use
     /// site and skips a matching block range when applicable.
     Unsupported(&'a Token),
@@ -52,6 +62,8 @@ impl<'a> MapDirective<'a> {
             "PROJECTION" => Self::Projection(t),
             "MAXSIZE" => Self::MaxSize(t),
             "RESOLUTION" => Self::Resolution(t),
+            "OUTPUTFORMAT" => Self::OutputFormat,
+            "IMAGETYPE" => Self::ImageType(t),
             other if is_unsupported(other) => Self::Unsupported(t),
             _ => Self::Unknown,
         }

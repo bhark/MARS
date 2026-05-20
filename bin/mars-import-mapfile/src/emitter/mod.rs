@@ -16,8 +16,8 @@ pub(crate) use bands::default_bands;
 
 pub(crate) use skeleton::{
     BindingSource, ClassSkeleton, ClassStyleAttach, IncludeItemsSkeleton, LabelSkeleton, LayerAttributionSkeleton,
-    LayerGatingSkeleton, LayerOwsSkeleton, LayerSkeleton, LayerWmsSkeleton, ServiceMetaSkeleton, Skeleton,
-    SourceSkeleton, VectorFileBinding,
+    LayerGatingSkeleton, LayerOwsSkeleton, LayerSkeleton, LayerWmsSkeleton, OutputFormat, ServiceMetaSkeleton,
+    Skeleton, SourceSkeleton, VectorFileBinding,
 };
 
 pub(crate) use style_model::{

@@ -13,13 +13,13 @@ use mars_style::{
     AnchorPosition, Colour, FillPaint, LabelStyle, MarkerShape, MarkerSymbol, NumericField, Placement, ScaledSize,
     StrokeGap, Style,
 };
-use mars_types::{CrsCode, LayerId};
+use mars_types::{CrsCode, ImageFormat, LayerId};
 use tracing::warn;
 
 use super::bands::{band_windows, split_layer_into_bands};
 use super::skeleton::{
     BindingSource, ClassSkeleton, ClassStyleAttach, IncludeItemsSkeleton, LabelSkeleton, LayerOwsSkeleton,
-    LayerSkeleton, LayerWmsSkeleton, ServiceMetaSkeleton, Skeleton, SourceSkeleton,
+    LayerSkeleton, LayerWmsSkeleton, OutputFormat, ServiceMetaSkeleton, Skeleton, SourceSkeleton,
 };
 use super::style_model::{EmitFill, EmitLinePlacement, EmitMarker, EmitNumeric, MarkerKind, StyleDef};
 
@@ -60,8 +60,12 @@ fn build_definition(skel: &Skeleton, bands: &[(String, u64)], source_ids: &Sourc
         .flat_map(|l| &l.sources)
         .any(|s| matches!(s.source, BindingSource::VectorFile(_)));
 
+    // computed once so the OUTPUTFORMAT MIMETYPE-filter warnings don't fire
+    // twice (build_interfaces + build_service_wms both consume the list).
+    let declared_formats = declared_served_formats(skel);
+
     RenderDefinition {
-        service: build_service_meta(skel),
+        service: build_service_meta(skel, &declared_formats),
         scales: Scales {
             bands: bands
                 .iter()
@@ -71,7 +75,7 @@ fn build_definition(skel: &Skeleton, bands: &[(String, u64)], source_ids: &Sourc
                 })
                 .collect(),
         },
-        interfaces: build_interfaces(skel),
+        interfaces: build_interfaces(skel, &declared_formats),
         tile_matrix_sets: BTreeMap::new(),
         reprojection: Reprojection::default(),
         styles: build_styles(skel),
@@ -79,7 +83,7 @@ fn build_definition(skel: &Skeleton, bands: &[(String, u64)], source_ids: &Sourc
     }
 }
 
-fn build_service_meta(skel: &Skeleton) -> ServiceMeta {
+fn build_service_meta(skel: &Skeleton, declared_formats: &[String]) -> ServiceMeta {
     let name = skel.service_name.clone().unwrap_or_else(|| "unnamed".to_string());
     let svc = &skel.service_meta;
     let title = svc
@@ -109,7 +113,7 @@ fn build_service_meta(skel: &Skeleton) -> ServiceMeta {
         scale_dpi: skel.scale_dpi.unwrap_or(96.0),
         contact: build_contact(svc),
         ows: build_service_ows(svc),
-        wms: build_service_wms(svc),
+        wms: build_service_wms(skel, declared_formats),
     }
 }
 
@@ -160,7 +164,9 @@ fn build_service_ows(svc: &ServiceMetaSkeleton) -> ServiceOws {
     }
 }
 
-fn build_service_wms(svc: &ServiceMetaSkeleton) -> ServiceWms {
+fn build_service_wms(skel: &Skeleton, declared_formats: &[String]) -> ServiceWms {
+    let svc = &skel.service_meta;
+    let get_map = union_mimetypes(declared_formats, &svc.getmap_formats);
     ServiceWms {
         bbox_extended: svc.bbox_extended.unwrap_or(false),
         advertised_crs: svc.advertised_crs.clone(),
@@ -182,19 +188,28 @@ fn build_service_wms(svc: &ServiceMetaSkeleton) -> ServiceWms {
             })
             .collect(),
         formats: mars_config::ServiceFormats {
-            get_map: svc.getmap_formats.clone(),
+            get_map,
             get_feature_info: svc.getfeatureinfo_formats.clone(),
             get_legend_graphic: svc.getlegend_formats.clone(),
         },
     }
 }
 
-fn build_interfaces(skel: &Skeleton) -> Interfaces {
+fn build_interfaces(skel: &Skeleton, declared_formats: &[String]) -> Interfaces {
+    let formats = served_formats(skel, declared_formats);
+    if let Some(image_type) = &skel.image_type
+        && !image_type_resolves(image_type, &formats, &skel.output_formats)
+    {
+        warn!(
+            image_type = %image_type,
+            "MAP IMAGETYPE does not resolve to a served format; ignored",
+        );
+    }
     Interfaces {
         wms: Some(WmsConfig {
             enabled: true,
             versions: vec!["1.3.0".to_string()],
-            formats: vec!["image/png".to_string(), "image/jpeg".to_string()],
+            formats,
             listen: None,
             max_image_dimension: skel.wms_max_image_dimension,
             max_pixels: None,
@@ -203,6 +218,68 @@ fn build_interfaces(skel: &Skeleton) -> Interfaces {
         tile_cache: None,
         cors: None,
     }
+}
+
+/// served-format list for `interfaces.wms.formats`. Composition:
+/// 1. union of declared OUTPUTFORMAT MIMETYPEs (already filtered through
+///    `ImageFormat::from_mime`) and `wms_getmap_formatlist` METADATA entries.
+/// 2. when the union is empty, fall back to the conservative `image/png +
+///    image/jpeg` pair MARS supports natively. preserves the no-declaration
+///    behaviour of the original hard-coded list across all golden fixtures.
+fn served_formats(skel: &Skeleton, declared_formats: &[String]) -> Vec<String> {
+    let combined = union_mimetypes(declared_formats, &skel.service_meta.getmap_formats);
+    if combined.is_empty() {
+        return vec!["image/png".to_string(), "image/jpeg".to_string()];
+    }
+    combined
+}
+
+/// pull MIMETYPEs from OUTPUTFORMAT blocks, filtering through
+/// `ImageFormat::from_mime`. Unrenderable formats (e.g. `application/pdf`,
+/// `image/svg+xml`) surface a warning and are dropped.
+fn declared_served_formats(skel: &Skeleton) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for of in &skel.output_formats {
+        let Some(fmt) = ImageFormat::from_mime(&of.mimetype) else {
+            warn!(
+                name = %of.name,
+                mimetype = %of.mimetype,
+                "OUTPUTFORMAT MIMETYPE not renderable by MARS; skipping",
+            );
+            continue;
+        };
+        let canonical = fmt.mime().to_string();
+        if !out.iter().any(|m| m.eq_ignore_ascii_case(&canonical)) {
+            out.push(canonical);
+        }
+    }
+    out
+}
+
+/// case-insensitive union preserving the order of `a` then `b`.
+fn union_mimetypes(a: &[String], b: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::with_capacity(a.len() + b.len());
+    for s in a.iter().chain(b.iter()) {
+        if !out.iter().any(|m| m.eq_ignore_ascii_case(s)) {
+            out.push(s.clone());
+        }
+    }
+    out
+}
+
+/// true when IMAGETYPE resolves to either a served MIMETYPE, a declared
+/// OUTPUTFORMAT name, or a builtin format tag (png|jpeg|webp).
+fn image_type_resolves(image_type: &str, served: &[String], declared: &[OutputFormat]) -> bool {
+    if served.iter().any(|m| m.eq_ignore_ascii_case(image_type)) {
+        return true;
+    }
+    if declared.iter().any(|of| of.name.eq_ignore_ascii_case(image_type)) {
+        return true;
+    }
+    matches!(
+        image_type.to_ascii_lowercase().as_str(),
+        "png" | "jpeg" | "jpg" | "webp"
+    )
 }
 
 fn build_styles(skel: &Skeleton) -> BTreeMap<String, StyleEntry> {

@@ -14,6 +14,7 @@ mod emit;
 mod fontset;
 mod label;
 mod layer;
+mod output_format;
 mod resolved;
 mod style_block;
 mod symbol;
@@ -33,6 +34,7 @@ use self::emit::emit_symbol;
 use self::fontset::FontAliases;
 use self::layer::handle_layer;
 use self::map_metadata::parse_map_metadata;
+use self::output_format::parse_output_format;
 use self::resolved::resolve_symbol;
 use self::symbol::parse_symbol;
 
@@ -42,18 +44,11 @@ mod map_metadata;
 /// keywords whose presence we don't translate yet. some are block openers,
 /// some are scalar directives - `walk` handles both.
 ///
-/// METADATA is intentionally absent: MAP-level METADATA flows through
-/// `parse_map_metadata` (service-side OWS keys) and LAYER-level METADATA
-/// flows through `parse_layer_metadata` (per-layer WMS keys).
-const UNSUPPORTED: &[&str] = &[
-    "LEGEND",
-    "OUTPUTFORMAT",
-    "FEATURE",
-    "JOIN",
-    "CLUSTER",
-    "GRID",
-    "VALIDATION",
-];
+/// METADATA and OUTPUTFORMAT are intentionally absent: MAP-level METADATA
+/// flows through `parse_map_metadata`, LAYER-level METADATA flows through
+/// `parse_layer_metadata`, and OUTPUTFORMAT blocks flow through
+/// `parse_output_format` + `Skeleton.output_formats`.
+const UNSUPPORTED: &[&str] = &["LEGEND", "FEATURE", "JOIN", "CLUSTER", "GRID", "VALIDATION"];
 
 pub(crate) fn is_unsupported(kw: &str) -> bool {
     let up = kw.to_ascii_uppercase();
@@ -213,6 +208,26 @@ fn walk(tokens: &[Token], skel: &mut Skeleton, include_layers: Option<&HashSet<S
             MapDirective::Resolution(t) => {
                 if let Some(v) = parse_map_positive_f64(t) {
                     skel.scale_dpi = Some(v);
+                }
+            }
+            MapDirective::OutputFormat => {
+                let range = block_range(tokens, i).unwrap_or(i..i + 1);
+                let body: &[Token] = if range.end > range.start + 1 {
+                    &tokens[range.start + 1..range.end - 1]
+                } else {
+                    &[]
+                };
+                if let Some(of) = parse_output_format(body, t.line) {
+                    skel.output_formats.push(of);
+                }
+                i = range.end;
+                continue;
+            }
+            MapDirective::ImageType(t) => {
+                if skel.image_type.is_none()
+                    && let Some(v) = t.args.first()
+                {
+                    skel.image_type = Some(v.clone());
                 }
             }
             // fontset is resolved up front in `translate_tokens`; absorb the
