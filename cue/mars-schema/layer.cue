@@ -112,8 +112,8 @@ _#SourceBindingCommon: {
 	kind: "vectorfile"
 	// object-store uri.
 	uri: string
-	// decoder format.
-	format: "fgb" | "geojson" | "shapefile" | "geopackage"
+	// decoder format (snake_case to match the rust wire form).
+	format: "flat_geobuf" | "geo_json" | "shapefile" | "geo_package"
 	// source crs of the file's coordinates.
 	source_crs: string
 }
