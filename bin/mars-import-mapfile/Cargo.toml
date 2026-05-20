@@ -7,7 +7,7 @@ repository.workspace  = true
 authors.workspace     = true
 publish.workspace     = true
 rust-version.workspace = true
-description = "Translate a MapServer mapfile into a MARS YAML config. Best-effort; no tokio."
+description = "Translate a MapServer mapfile into a MARS CUE config. Best-effort; no tokio."
 
 [[bin]]
 name = "mars-import-mapfile"
@@ -26,5 +26,5 @@ mars-config        = { workspace = true }
 mars-expr          = { workspace = true }
 mars-style         = { workspace = true }
 mars-types         = { workspace = true }
-serde_yaml_ng      = { workspace = true }
+serde_json         = { workspace = true }
 thiserror          = { workspace = true }

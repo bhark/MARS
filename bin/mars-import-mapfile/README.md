@@ -1,6 +1,9 @@
 # mars-import-mapfile
 
-Translates a MapServer mapfile to a MARS YAML service config.
+Translates a MapServer mapfile to a MARS CUE service config. The emitted file
+imports `github.com/forn/mars-schema` and wraps the body in
+`render: mars.#RenderDefinition & { ... }`; evaluate it under a `cue.mod/` that
+exposes the schema package (see `docs/cue-authoring.md`).
 
 The translator is **opinionated** and covers the subset of mapfile
 constructs the parity harness fixture exercises. Anything outside that
@@ -16,6 +19,7 @@ cargo run -p mars-import-mapfile --locked -- \
   [--include-layer NAME ...] \
   [--postgis-source-id ID] \
   [--vectorfile-source-id ID] \
+  [--package NAME] \
   [--output PATH] \
   [--strict] \
   <mapfile>
@@ -30,7 +34,10 @@ cargo run -p mars-import-mapfile --locked -- \
 - `--postgis-source-id ID` / `--vectorfile-source-id ID`: override the
   default `pg` / `ogr` source ids the emitter binds layers to. Must
   match the operator's `MarsServiceCluster.sourcesCatalog[].id`.
-- `--output PATH`: write to `PATH` instead of stdout.
+- `--package NAME`: cue package name to emit. Defaults to the slugified
+  input file stem, falling back to `service` when the stem is empty or
+  starts with a digit.
+- `--output PATH`: write to `PATH` (recommended `.cue`) instead of stdout.
 - `--strict`: exit with code 2 if any warning was emitted. Useful for
   CI gating; the still-unsupported constructs are `LEGEND`, `FEATURE`,
   `JOIN`, `CLUSTER`, `GRID`, `VALIDATION`.

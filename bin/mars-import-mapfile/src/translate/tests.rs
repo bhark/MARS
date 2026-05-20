@@ -739,14 +739,15 @@ END
 "#;
     let skel = translate(src);
     assert_eq!(skel.scale_dpi, Some(96.0));
-    let yaml = crate::emitter::render(
+    let cue = crate::emitter::render(
         &skel,
         &crate::emitter::default_bands(),
         &crate::emitter::SourceIds::default(),
+        "demo",
     );
     assert!(
-        yaml.contains("scale_dpi: 96"),
-        "rendered yaml missing scale_dpi field; got:\n{yaml}"
+        cue.contains("scale_dpi: 96"),
+        "rendered cue missing scale_dpi field; got:\n{cue}"
     );
 }
 
@@ -764,14 +765,15 @@ END
 "#;
     let skel = translate(src);
     assert_eq!(skel.wms_max_image_dimension, Some(8192));
-    let yaml = crate::emitter::render(
+    let cue = crate::emitter::render(
         &skel,
         &crate::emitter::default_bands(),
         &crate::emitter::SourceIds::default(),
+        "demo",
     );
     assert!(
-        yaml.contains("max_image_dimension: 8192"),
-        "rendered yaml missing max_image_dimension field; got:\n{yaml}"
+        cue.contains("max_image_dimension: 8192"),
+        "rendered cue missing max_image_dimension field; got:\n{cue}"
     );
 }
 

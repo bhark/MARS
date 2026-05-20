@@ -1,4 +1,4 @@
-//! mars-import-mapfile: opinionated translator from MapServer mapfile to MARS YAML.
+//! mars-import-mapfile: opinionated translator from MapServer mapfile to MARS CUE.
 //!
 //! coverage is the subset exercised by the parity harness.
 //! Synchronous; no tokio.
@@ -30,14 +30,20 @@ use crate::translate::translate_tokens;
 #[command(
     name = "mars-import-mapfile",
     version,
-    about = "Translate a MapServer mapfile to a MARS YAML config."
+    about = "Translate a MapServer mapfile to a MARS CUE config."
 )]
 struct Cli {
     /// path to the input mapfile.
     input: PathBuf,
-    /// path to write the output YAML to (defaults to stdout).
+    /// path to write the output `.cue` file to (defaults to stdout). Evaluate
+    /// the result under a `cue.mod/` that exposes `mars-schema`; see
+    /// `docs/cue-authoring.md`.
     #[arg(long)]
     output: Option<PathBuf>,
+    /// cue package name to emit. defaults to the slugified input file stem,
+    /// falling back to `service` when the stem is empty or starts with a digit.
+    #[arg(long = "package")]
+    package: Option<String>,
     /// exit non-zero (code 2) if any warnings were emitted.
     #[arg(long)]
     strict: bool,
@@ -150,13 +156,17 @@ fn main() -> Result<()> {
         postgis: cli.postgis_source_id,
         vectorfile: cli.vectorfile_source_id,
     };
-    let yaml = emitter::render(&skeleton, &bands, &source_ids);
+    let package = cli.package.unwrap_or_else(|| {
+        let stem = cli.input.file_stem().and_then(|s| s.to_str()).unwrap_or_default();
+        emitter::package_name_from(stem)
+    });
+    let cue = emitter::render(&skeleton, &bands, &source_ids, &package);
 
     match &cli.output {
-        Some(p) => fs::write(p, &yaml).with_context(|| format!("writing {}", p.display()))?,
+        Some(p) => fs::write(p, &cue).with_context(|| format!("writing {}", p.display()))?,
         None => {
             let mut stdout = io::stdout().lock();
-            stdout.write_all(yaml.as_bytes())?;
+            stdout.write_all(cue.as_bytes())?;
         }
     }
 

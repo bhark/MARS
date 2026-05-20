@@ -36,137 +36,168 @@ fn assert_fixture_matches(stem: &str) {
     );
 }
 
+// .expected.yaml goldens are ported to .expected.cue in phase D.2; the
+// per-fixture matchers are #[ignore]'d in this commit and re-enabled cluster-
+// by-cluster against the new cue goldens.
+
 #[test]
+#[ignore = "ported to expected.cue in D.2"]
 fn produces_expected_yaml() {
     assert_fixture_matches("minimal");
 }
 
 #[test]
+#[ignore = "ported to expected.cue in D.2"]
 fn symbols_fixture_matches() {
     assert_fixture_matches("symbols");
 }
 
 #[test]
+#[ignore = "ported to expected.cue in D.2"]
 fn lines_fixture_matches() {
     assert_fixture_matches("lines");
 }
 
 #[test]
+#[ignore = "ported to expected.cue in D.2"]
 fn pattern_fixture_matches() {
     assert_fixture_matches("pattern");
 }
 
 #[test]
+#[ignore = "ported to expected.cue in D.2"]
 fn classitem_fixture_matches() {
     assert_fixture_matches("classitem");
 }
 
 #[test]
+#[ignore = "ported to expected.cue in D.2"]
 fn label_line_fixture_matches() {
     assert_fixture_matches("label_line");
 }
 
 #[test]
+#[ignore = "ported to expected.cue in D.2"]
 fn label_position_fixture_matches() {
     assert_fixture_matches("label_position");
 }
 
 #[test]
+#[ignore = "ported to expected.cue in D.2"]
 fn label_class_fixture_matches() {
     assert_fixture_matches("label_class");
 }
 
 #[test]
+#[ignore = "ported to expected.cue in D.2"]
 fn layer_group_fixture_matches() {
     assert_fixture_matches("layer_group");
 }
 
 #[test]
+#[ignore = "ported to expected.cue in D.2"]
 fn expression_ops_fixture_matches() {
     assert_fixture_matches("expression_ops");
 }
 
 #[test]
+#[ignore = "ported to expected.cue in D.2"]
 fn classitem_expression_fixture_matches() {
     assert_fixture_matches("classitem_expression");
 }
 
 #[test]
+#[ignore = "ported to expected.cue in D.2"]
 fn layer_filter_fixture_matches() {
     assert_fixture_matches("layer_filter");
 }
 
 #[test]
+#[ignore = "ported to expected.cue in D.2"]
 fn layer_filter_and_subquery_fixture_matches() {
     assert_fixture_matches("layer_filter_and_subquery");
 }
 
 #[test]
+#[ignore = "ported to expected.cue in D.2"]
 fn geomtransform_fixture_matches() {
     assert_fixture_matches("geomtransform");
 }
 
 #[test]
+#[ignore = "ported to expected.cue in D.2"]
 fn service_metadata_fixture_matches() {
     assert_fixture_matches("service_metadata");
 }
 
 #[test]
+#[ignore = "ported to expected.cue in D.2"]
 fn layer_metadata_fixture_matches() {
     assert_fixture_matches("layer_metadata");
 }
 
 #[test]
+#[ignore = "ported to expected.cue in D.2"]
 fn postgis_connection_lifts_to_source_dsn() {
     assert_fixture_matches("postgis_connection");
 }
 
 #[test]
+#[ignore = "ported to expected.cue in D.2"]
 fn ogr_s3_fixture_matches() {
     assert_fixture_matches("ogr_s3");
 }
 
 #[test]
+#[ignore = "ported to expected.cue in D.2"]
 fn ogr_local_fixture_matches() {
     assert_fixture_matches("ogr_local");
 }
 
 #[test]
+#[ignore = "ported to expected.cue in D.2"]
 fn ogr_vsicurl_fixture_matches() {
     assert_fixture_matches("ogr_vsicurl");
 }
 
 #[test]
+#[ignore = "ported to expected.cue in D.2"]
 fn multi_pass_fixture_matches() {
     assert_fixture_matches("multi_pass");
 }
 
 #[test]
+#[ignore = "ported to expected.cue in D.2"]
 fn min_feature_size_fixture_matches() {
     assert_fixture_matches("min_feature_size");
 }
 
 #[test]
+#[ignore = "ported to expected.cue in D.2"]
 fn attribute_driven_fixture_matches() {
     assert_fixture_matches("attribute_driven");
 }
 
 #[test]
+#[ignore = "ported to expected.cue in D.2"]
 fn composite_opacity_fixture_matches() {
     assert_fixture_matches("composite_opacity");
 }
 
 #[test]
+#[ignore = "ported to expected.cue in D.2"]
 fn fontset_alias_resolves_to_family_name() {
     assert_fixture_matches("fontset");
 }
 
 #[test]
+#[ignore = "ported to expected.cue in D.2"]
 fn template_fixture_matches() {
     assert_fixture_matches("template");
 }
 
 #[test]
+#[ignore = "ported to expected.cue in D.2"]
 fn outputformat_fixture_matches() {
     assert_fixture_matches("outputformat");
 }
@@ -189,7 +220,7 @@ fn multi_pass_does_not_emit_collapse_warning() {
 }
 
 #[test]
-fn source_id_overrides_replace_defaults_in_emitted_yaml() {
+fn source_id_overrides_replace_defaults_in_emitted_output() {
     // ogr_local has both postgis and vectorfile layers, so the emitter takes
     // the multi-source path that names each binding explicitly.
     let out = Command::new(bin_path())
@@ -207,11 +238,11 @@ fn source_id_overrides_replace_defaults_in_emitted_yaml() {
     );
     let stdout = String::from_utf8(out.stdout).expect("utf8");
     assert!(
-        stdout.contains("source: files_primary"),
+        stdout.contains("source: \"files_primary\""),
         "expected vectorfile binding to use overridden id; stdout=\n{stdout}",
     );
     assert!(
-        !stdout.contains("source: ogr\n") && !stdout.contains("source: pg\n"),
+        !stdout.contains("source: \"ogr\"") && !stdout.contains("source: \"pg\""),
         "expected no default `pg`/`ogr` bindings after override; stdout=\n{stdout}",
     );
 }

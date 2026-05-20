@@ -2909,7 +2909,7 @@ dependencies = [
  "mars-expr",
  "mars-style",
  "mars-types",
- "serde_yaml_ng",
+ "serde_json",
  "thiserror 2.0.18",
  "tracing",
  "tracing-subscriber",
