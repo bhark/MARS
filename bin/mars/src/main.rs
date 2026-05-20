@@ -69,7 +69,7 @@ async fn async_main(cli: Cli, cfg: Option<Arc<Config>>) -> Result<()> {
             let shutdown = boot::shutdown::install_signal_handler();
             boot::compiler::run_all_in_one(cfg, shutdown).await
         }
-        (None, Some(Tool::Validate { path })) => tooling::validate(&path),
+        (None, Some(Tool::Validate { path, deployment })) => tooling::validate(&path, deployment.as_deref()),
         (None, Some(Tool::Inspect { path })) => tooling::inspect(&path),
         (None, Some(Tool::Healthcheck { .. })) => {
             unreachable!("healthcheck is handled in main() before the tokio runtime is built")

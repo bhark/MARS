@@ -5,15 +5,117 @@
 use std::path::Path;
 
 use anyhow::{Context, Result, anyhow};
-use mars_config::Config;
+use mars_config::{Config, Deployment, RenderDefinition, compose};
+use mars_config_cue::{ConfigCueError, CueEntry};
 
 use crate::composition::load_and_validate;
 
-pub(crate) fn validate(path: &Path) -> Result<()> {
-    let mut cfg = mars_config::load(path).with_context(|| format!("load {}", path.display()))?;
+pub(crate) fn validate(path: &Path, deployment: Option<&Path>) -> Result<()> {
+    let mut cfg = load_for_validate(path, deployment)?;
     mars_config::validate(&mut cfg, &mars_config::config_dir(path)).context("validate")?;
     println!("ok");
     Ok(())
+}
+
+/// Resolve `path` (and an optional CUE deployment companion) into a Config
+/// without running cross-cutting validation. Path shape picks the loader:
+/// `.yaml` / `.yml` go through the existing YAML pipeline; `.cue` files and
+/// directories evaluate via `mars-config-cue`. Mixing YAML primary with a
+/// CUE `--deployment` (or vice versa) is rejected up front.
+fn load_for_validate(path: &Path, deployment: Option<&Path>) -> Result<Config> {
+    let primary_kind = path_kind(path)?;
+    match (primary_kind, deployment) {
+        (PathKind::Yaml, None) => mars_config::load(path).with_context(|| format!("load {}", path.display())),
+        (PathKind::Yaml, Some(_)) => Err(anyhow!(
+            "--deployment is only valid when the primary path is a CUE file or module directory"
+        )),
+        (PathKind::Cue, None) => evaluate_cue_config(path),
+        (PathKind::Cue, Some(dep)) => {
+            if path_kind(dep)? != PathKind::Cue {
+                return Err(anyhow!("--deployment must point at a CUE file or module directory"));
+            }
+            let def = evaluate_cue_render_definition(path)?;
+            let dep_value = evaluate_cue_deployment(dep)?;
+            Ok(compose(def, dep_value))
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PathKind {
+    Yaml,
+    Cue,
+}
+
+fn path_kind(path: &Path) -> Result<PathKind> {
+    if path.is_dir() {
+        return Ok(PathKind::Cue);
+    }
+    match path.extension().and_then(|e| e.to_str()) {
+        Some("yaml" | "yml") => Ok(PathKind::Yaml),
+        Some("cue") => Ok(PathKind::Cue),
+        _ => Err(anyhow!(
+            "{}: unsupported config format; expected .yaml, .yml, .cue, or a module directory",
+            path.display()
+        )),
+    }
+}
+
+// cue convention: top-level field `config:` carries a `#Config`,
+// `render:` carries a `#RenderDefinition`, `deployment:` carries a
+// `#Deployment`. evaluate the whole module and extract the requested field.
+fn evaluate_cue_config(path: &Path) -> Result<Config> {
+    let value = extract_field(evaluate_cue_module(path)?, "config", path)?;
+    serde_json::from_value(value).with_context(|| format!("{}: deserialize top-level `config:` field", path.display()))
+}
+
+fn evaluate_cue_render_definition(path: &Path) -> Result<RenderDefinition> {
+    let value = extract_field(evaluate_cue_module(path)?, "render", path)?;
+    serde_json::from_value(value).with_context(|| format!("{}: deserialize top-level `render:` field", path.display()))
+}
+
+fn evaluate_cue_deployment(path: &Path) -> Result<Deployment> {
+    let value = extract_field(evaluate_cue_module(path)?, "deployment", path)?;
+    serde_json::from_value(value)
+        .with_context(|| format!("{}: deserialize top-level `deployment:` field", path.display()))
+}
+
+fn evaluate_cue_module(path: &Path) -> Result<serde_json::Value> {
+    let entry = if path.is_dir() {
+        CueEntry::ModuleDir(path.to_path_buf())
+    } else {
+        CueEntry::File(path.to_path_buf())
+    };
+    mars_config_cue::evaluate(entry).map_err(|e| format_cue_error(e, path))
+}
+
+fn extract_field(value: serde_json::Value, field: &str, path: &Path) -> Result<serde_json::Value> {
+    value.get(field).cloned().ok_or_else(|| {
+        anyhow!(
+            "{}: CUE evaluation produced no top-level `{}:` field",
+            path.display(),
+            field
+        )
+    })
+}
+
+// surface cue-side diagnostics with file:line:col positions when present.
+// other variants get a clear one-line context tag pointing at the source path.
+fn format_cue_error(err: ConfigCueError, path: &Path) -> anyhow::Error {
+    match err {
+        ConfigCueError::Eval { diagnostics } => {
+            let mut out = format!("CUE evaluation failed for {}:", path.display());
+            for diag in &diagnostics {
+                out.push('\n');
+                out.push_str(&format!("  {diag}"));
+            }
+            anyhow!(out)
+        }
+        ConfigCueError::CueNotFound => {
+            anyhow!("`cue` binary not found on PATH; install cuelang.org/go/cmd/cue (see docs/cue-authoring.md)")
+        }
+        other => anyhow!("{}: {}", path.display(), other),
+    }
 }
 
 pub(crate) fn inspect(path: &Path) -> Result<()> {

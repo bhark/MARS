@@ -26,6 +26,7 @@ integration = []
 [dependencies]
 # composition root: names every concrete adapter
 mars-config         = { workspace = true }
+mars-config-cue     = { workspace = true }
 mars-observability  = { workspace = true }
 mars-runtime        = { workspace = true }
 mars-compiler       = { workspace = true }

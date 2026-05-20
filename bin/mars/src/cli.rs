@@ -43,10 +43,18 @@ pub(crate) enum Mode {
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum Tool {
-    /// Validate a configuration file: parse YAML and run cross-cutting checks.
+    /// Validate a configuration file. Accepts a `.yaml` / `.yml` document, a
+    /// `.cue` file, or a CUE module directory. When `--deployment` is given,
+    /// the primary path is a CUE `RenderDefinition` module and the deployment
+    /// path supplies the `Deployment` half; both are composed before
+    /// validation (mirrors the operator's compose step).
     Validate {
-        /// Path to the configuration file.
+        /// Path to the configuration file or CUE module directory.
         path: PathBuf,
+        /// Optional CUE `Deployment` module composed with `path` (which is
+        /// then interpreted as a `RenderDefinition`).
+        #[arg(long)]
+        deployment: Option<PathBuf>,
     },
     /// Inspect a `.mars` artifact: footer, sections, hashes, bbox, schema.
     Inspect {
