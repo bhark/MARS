@@ -19,36 +19,19 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # release gate: run the full CI suite, the full e2e suite (including parity
-  # + kind e2e), and the criterion bench suite against the tagged sha.
-  # nothing is built or published unless all three pass. baseline_name is
-  # the tag, so each release lands a named criterion baseline.
-  verify-ci:
-    name: verify (ci)
-    uses: ./.github/workflows/ci.yml
-
-  verify-e2e:
-    name: verify (e2e)
-    uses: ./.github/workflows/e2e.yml
-    with:
-      run_all: true
-
-  verify-bench:
-    name: verify (bench)
-    uses: ./.github/workflows/bench.yml
-    with:
-      baseline_name: ${{ github.ref_name }}
-
-  binary:
+  # build the release binaries up front, exactly once, and upload them as
+  # an artifact. downstream jobs (verify-e2e, binary, container) pull from
+  # the artifact instead of re-compiling. ubuntu-22.04 pins glibc to 2.35
+  # so the binaries load on distroless/cc-debian12 (glibc 2.36).
+  build-binaries:
     name: build binaries (${{ matrix.target }})
-    needs: [verify-ci, verify-e2e, verify-bench]
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - target: x86_64-unknown-linux-gnu
-            runner: ubuntu-latest
+            runner: ubuntu-22.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v6
@@ -77,6 +60,62 @@ jobs:
         run: |
           cargo build --release --locked --target ${{ matrix.target }} \
             -p mars -p mars-compile -p mars-import-mapfile -p mars-operator
+      - name: stage binaries for upload
+        run: |
+          set -euo pipefail
+          mkdir -p staging
+          cp target/${{ matrix.target }}/release/mars \
+             target/${{ matrix.target }}/release/mars-compile \
+             target/${{ matrix.target }}/release/mars-import-mapfile \
+             target/${{ matrix.target }}/release/mars-operator \
+             staging/
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mars-binaries-${{ matrix.target }}
+          path: staging/
+          if-no-files-found: error
+          retention-days: 7
+
+  # release gate: run the full CI suite, the full e2e suite (including
+  # parity + kind e2e), and the criterion bench suite against the tagged
+  # sha. nothing is built or published unless all three pass. baseline_name
+  # is the tag, so each release lands a named criterion baseline. verify-e2e
+  # gets the prebuilt-binaries artifact name so kind e2e can skip its
+  # in-job docker build of the workspace.
+  verify-ci:
+    name: verify (ci)
+    uses: ./.github/workflows/ci.yml
+
+  verify-e2e:
+    name: verify (e2e)
+    needs: [build-binaries]
+    uses: ./.github/workflows/e2e.yml
+    with:
+      run_all: true
+      binaries_artifact: mars-binaries-x86_64-unknown-linux-gnu
+
+  verify-bench:
+    name: verify (bench)
+    uses: ./.github/workflows/bench.yml
+    with:
+      baseline_name: ${{ github.ref_name }}
+
+  binary:
+    name: package binaries (${{ matrix.target }})
+    needs: [build-binaries, verify-ci, verify-e2e, verify-bench]
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-gnu
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
+        with:
+          name: mars-binaries-${{ matrix.target }}
+          path: bin/
       - name: package
         id: pkg
         env:
@@ -86,11 +125,12 @@ jobs:
           ver="${REF_NAME#v}"
           stage="mars-${ver}-${{ matrix.target }}"
           mkdir -p "dist/${stage}"
-          cp target/${{ matrix.target }}/release/mars \
-             target/${{ matrix.target }}/release/mars-compile \
-             target/${{ matrix.target }}/release/mars-import-mapfile \
-             target/${{ matrix.target }}/release/mars-operator \
+          cp bin/mars \
+             bin/mars-compile \
+             bin/mars-import-mapfile \
+             bin/mars-operator \
              "dist/${stage}/"
+          chmod +x "dist/${stage}/"*
           cp LICENSE-MIT LICENSE-APACHE README.md "dist/${stage}/"
           tar -C dist -czf "dist/${stage}.tar.gz" "${stage}"
           ( cd dist && sha256sum "${stage}.tar.gz" > "${stage}.tar.gz.sha256" )
@@ -105,9 +145,9 @@ jobs:
 
   container:
     name: build + push container (${{ matrix.bin }})
-    needs: [verify-ci, verify-e2e, verify-bench]
+    needs: [build-binaries, verify-ci, verify-e2e, verify-bench]
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -119,18 +159,10 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - uses: docker/setup-buildx-action@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: taiki-e/install-action@v2
+      - uses: actions/download-artifact@v7
         with:
-          tool: cargo-edit
-      - name: patch versions to tag
-        env:
-          REF_NAME: ${{ github.ref_name }}
-        run: |
-          set -euo pipefail
-          VER="${REF_NAME#v}"
-          cargo set-version --workspace "$VER"
-          VER="$VER" yq -i '.version = strenv(VER) | .appVersion = strenv(VER)' charts/mars-operator/Chart.yaml
+          name: mars-binaries-x86_64-unknown-linux-gnu
+          path: ctx/
       - name: log in to ghcr.io
         uses: docker/login-action@v4
         with:
@@ -147,17 +179,21 @@ jobs:
             type=semver,pattern={{major}}.{{minor}}
             type=semver,pattern={{major}}
             type=raw,value=latest,enable=${{ !contains(github.ref_name, '-') }}
+      - name: stage build context
+        run: |
+          set -euo pipefail
+          chmod +x ctx/*
+          cp Dockerfile ctx/Dockerfile
       - name: build + push
         uses: docker/build-push-action@v7
         with:
-          context: .
+          context: ctx
+          file: ctx/Dockerfile
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
             BIN=${{ matrix.bin }}
-          cache-from: type=gha,scope=${{ matrix.bin }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.bin }}
 
   chart:
     name: package + push helm chart

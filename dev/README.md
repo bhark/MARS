@@ -23,7 +23,7 @@ First cold start builds images (~5-8 min); subsequent starts use caches and are 
 
 | image | purpose |
 |-------|---------|
-| `localhost/mars:dev` | MARS runtime + compiler (root `Dockerfile`, cargo-chef) |
+| `localhost/mars:dev` | MARS runtime + compiler (`dev/Dockerfile`, cargo-chef) |
 | `localhost/mars-seed:dev` | Debian-slim OSM fetcher / loader |
 | `localhost/mars-viewer:dev` | nginx + static OpenLayers page |
 
@@ -32,6 +32,7 @@ First cold start builds images (~5-8 min); subsequent starts use caches and are 
 ```
 dev/
 ├── compose.yml             # stack definition
+├── Dockerfile              # cargo-chef build for the mars runtime/compiler image
 ├── Makefile                # wrapper targets
 ├── config/mars.yaml        # canonical MARS config used by the local stack
 ├── postgis/init.sql        # postgis bootstrap (extension + schema + slot)

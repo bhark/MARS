@@ -9,7 +9,7 @@ x-mars-image: &mars-image
   image: localhost/mars:dev
   build:
     context: ..
-    dockerfile: Dockerfile
+    dockerfile: dev/Dockerfile
 
 services:
   postgis:

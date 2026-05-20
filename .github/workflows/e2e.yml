@@ -4,13 +4,22 @@ on:
   pull_request:
     branches: [main]
   # callable from release.yml on tag push. run_all forces parity + e2e-k8s
-  # to run unconditionally as part of the release gate.
+  # to run unconditionally as part of the release gate. binaries_artifact
+  # threads the prebuilt release binaries through so kind e2e can skip its
+  # in-job docker build of the whole workspace.
   workflow_call:
     inputs:
       run_all:
         description: run parity and e2e-k8s unconditionally (release gate)
         type: boolean
         default: false
+      binaries_artifact:
+        description: |
+          name of an upload-artifact bundle containing the four release
+          binaries (mars, mars-compile, mars-import-mapfile, mars-operator).
+          when set, the images job downloads it instead of compiling.
+        type: string
+        default: ''
 
 concurrency:
   group: e2e-${{ github.ref }}
@@ -71,9 +80,98 @@ jobs:
           path: target/parity-output/
           retention-days: 7
 
+  # prepare the two container images for the kind e2e job. either pulls the
+  # prebuilt release binaries from the upstream `build-binaries` job (release
+  # gate) or compiles them inline (label-gated PR). either way the images
+  # are built via the slim Dockerfile (no rust toolchain inside docker) and
+  # saved as a single tarball for `e2e-k8s` to `docker load`.
+  #
+  # pinned to ubuntu-22.04 (glibc 2.35) so the inline-built binaries stay
+  # loadable on distroless/cc-debian12 (glibc 2.36); when downloading the
+  # prebuilt artifact the runner only needs docker, but the version match
+  # is kept for consistency.
+  images:
+    name: prepare images
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    if: |
+      inputs.run_all ||
+      (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'e2e-k8s'))
+    outputs:
+      bundle_name: ${{ steps.bundle.outputs.name }}
+      tag: ${{ steps.ver.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+      - name: download prebuilt binaries
+        if: inputs.binaries_artifact != ''
+        uses: actions/download-artifact@v7
+        with:
+          name: ${{ inputs.binaries_artifact }}
+          path: bin/
+      # fallback (label-gated PR): no upstream binaries, build them here.
+      - name: install rust (fallback)
+        if: inputs.binaries_artifact == ''
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-gnu
+      - name: rust cache (fallback)
+        if: inputs.binaries_artifact == ''
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release-x86_64-unknown-linux-gnu
+      - name: install proj build deps (fallback)
+        if: inputs.binaries_artifact == ''
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq build-essential clang cmake pkg-config libsqlite3-dev sqlite3
+      - name: build binaries (fallback)
+        if: inputs.binaries_artifact == ''
+        run: |
+          set -euo pipefail
+          cargo build --release --locked --target x86_64-unknown-linux-gnu \
+            -p mars -p mars-operator
+          mkdir -p bin
+          cp target/x86_64-unknown-linux-gnu/release/mars \
+             target/x86_64-unknown-linux-gnu/release/mars-operator \
+             bin/
+      - name: read workspace version
+        id: ver
+        # run-e2e.sh extracts the same value from Cargo.toml via awk; tag
+        # the images at exactly that so `--skip-image-build` finds them.
+        run: |
+          v=$(awk -F'"' '/^version[[:space:]]*=/ { print $2; exit }' Cargo.toml)
+          [ -n "$v" ] || { echo "could not read workspace version"; exit 2; }
+          echo "version=${v}" >> "$GITHUB_OUTPUT"
+      - name: build slim images
+        env:
+          TAG: ${{ steps.ver.outputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir -p ctx
+          chmod +x bin/mars bin/mars-operator
+          cp bin/mars bin/mars-operator ctx/
+          cp Dockerfile ctx/Dockerfile
+          docker build --build-arg BIN=mars          -t "localhost/mars:${TAG}"          ctx
+          docker build --build-arg BIN=mars-operator -t "localhost/mars-operator:${TAG}" ctx
+      - name: bundle images
+        id: bundle
+        env:
+          TAG: ${{ steps.ver.outputs.version }}
+        run: |
+          set -euo pipefail
+          docker save "localhost/mars:${TAG}" "localhost/mars-operator:${TAG}" -o images.tar
+          echo "name=mars-images-${{ github.run_id }}" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.bundle.outputs.name }}
+          path: images.tar
+          if-no-files-found: error
+          retention-days: 1
+
   e2e-k8s:
     name: kind e2e (operator + chart + S3 + http smoke)
     runs-on: ubuntu-latest
+    needs: [images]
     timeout-minutes: 60
     # gated: PRs with the `e2e-k8s` label and the release gate (workflow_call
     # from release.yml with run_all=true). mandatory-on-every-PR is gated
@@ -95,8 +193,17 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq build-essential clang cmake pkg-config libsqlite3-dev sqlite3
+      - name: download image bundle
+        uses: actions/download-artifact@v7
+        with:
+          name: ${{ needs.images.outputs.bundle_name }}
+      - name: load images into local docker
+        run: docker load -i images.tar
       - name: run e2e
-        run: scripts/run-e2e.sh
+        # images are already tagged at WORKSPACE_VERSION and present in the
+        # local docker daemon; --skip-image-build keeps run-e2e.sh from
+        # re-compiling the workspace via cargo-chef.
+        run: scripts/run-e2e.sh --skip-image-build
       - name: upload diagnostics on failure
         if: failure()
         uses: actions/upload-artifact@v7
