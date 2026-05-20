@@ -51,7 +51,12 @@ fn svc() -> MarsService {
         spec: MarsServiceSpec {
             cluster_ref: ClusterRef { name: "prod-eu".into() },
             definition: DefinitionSpec {
-                inline: Some("ignored: used via FakeDefinitionSource".into()),
+                // cue payload is shipped via FakeDefinitionSource; the field
+                // only has to be non-empty to satisfy variant counting.
+                inline: Some(std::collections::BTreeMap::from([(
+                    "service.cue".into(),
+                    "ignored: used via FakeDefinitionSource".into(),
+                )])),
                 ..DefinitionSpec::default()
             },
             sources: vec!["kf_postgis".into()],

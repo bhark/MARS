@@ -6,7 +6,7 @@ use serde_json::json;
 
 use super::*;
 use crate::crd::cluster::{ClusterDefaults, MarsServiceCluster, MarsServiceClusterSpec};
-use crate::crd::definition::{ConfigMapKeyRef, DefinitionSpec};
+use crate::crd::definition::{ConfigMapRef, DefinitionSpec};
 use crate::crd::spec::{MarsService, MarsServiceSpec};
 
 fn cluster_with(spec: MarsServiceClusterSpec) -> MarsServiceCluster {
@@ -47,9 +47,9 @@ fn svc_with(sources: Vec<String>, reprojection: Option<serde_json::Value>) -> Ma
         spec: MarsServiceSpec {
             cluster_ref: crate::crd::definition::ClusterRef { name: "prod-eu".into() },
             definition: DefinitionSpec {
-                config_map_ref: Some(ConfigMapKeyRef {
+                config_map_ref: Some(ConfigMapRef {
                     name: "dagi-definition".into(),
-                    key: "definition.yaml".into(),
+                    entry: None,
                 }),
                 ..DefinitionSpec::default()
             },

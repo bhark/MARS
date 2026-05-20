@@ -56,7 +56,10 @@ pub(crate) fn cr(name: &str, namespace: &str) -> MarsService {
                 name: "demo-cluster".into(),
             },
             definition: DefinitionSpec {
-                inline: Some("service: { name: demo }\n".into()),
+                inline: Some(std::collections::BTreeMap::from([(
+                    "service.cue".into(),
+                    "package service\nrender: { service: { name: \"demo\" } }\n".into(),
+                )])),
                 ..DefinitionSpec::default()
             },
             sources: vec!["default".into()],

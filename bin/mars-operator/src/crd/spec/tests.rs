@@ -4,7 +4,7 @@ use kube::CustomResourceExt;
 
 use super::*;
 use crate::crd::cluster::MarsServiceCluster;
-use crate::crd::definition::{ConfigMapKeyRef, DefinitionSpec, GitRef, GitRevision, S3Ref, SecretRef};
+use crate::crd::definition::{ConfigMapRef, DefinitionSpec, GitRef, GitRevision, S3Ref, SecretRef};
 
 const SHAPE_YAML: &str = r#"
 compiler:
@@ -16,7 +16,7 @@ clusterRef:
 definition:
   configMapRef:
     name: dagi-definition
-    key: definition.yaml
+    entry: service.cue
 sources: ["kf_postgis"]
 reprojection:
   allowlist: ["EPSG:25832"]
@@ -26,9 +26,9 @@ fn baseline_spec() -> MarsServiceSpec {
     MarsServiceSpec {
         cluster_ref: ClusterRef { name: "prod-eu".into() },
         definition: DefinitionSpec {
-            config_map_ref: Some(ConfigMapKeyRef {
+            config_map_ref: Some(ConfigMapRef {
                 name: "dagi-definition".into(),
-                key: "definition.yaml".into(),
+                entry: Some("service.cue".into()),
             }),
             ..DefinitionSpec::default()
         },
@@ -56,7 +56,10 @@ fn spec_round_trips_through_yaml() {
 fn validate_spec_accepts_each_definition_variant() {
     let inline = MarsServiceSpec {
         definition: DefinitionSpec {
-            inline: Some("service: { name: x }".into()),
+            inline: Some(std::collections::BTreeMap::from([(
+                "service.cue".into(),
+                "package service\nrender: { service: { name: \"x\" } }\n".into(),
+            )])),
             ..DefinitionSpec::default()
         },
         ..baseline_spec()
@@ -74,7 +77,7 @@ fn validate_spec_accepts_each_definition_variant() {
                     branch: Some("main".into()),
                     ..GitRevision::default()
                 },
-                path: "definition.yaml".into(),
+                path: "definitions/dagi".into(),
                 interval: None,
                 secret_ref: Some(SecretRef {
                     name: "git-creds".into(),
@@ -92,7 +95,7 @@ fn validate_spec_accepts_each_definition_variant() {
                 endpoint: None,
                 region: "us-east-1".into(),
                 bucket: "defs".into(),
-                key: "dagi.yaml".into(),
+                key: "dagi.tar.gz".into(),
                 interval: None,
                 secret_ref: None,
             }),
@@ -117,10 +120,10 @@ fn validate_spec_rejects_definition_with_zero_variants() {
 fn validate_spec_rejects_definition_with_multiple_variants() {
     let spec = MarsServiceSpec {
         definition: DefinitionSpec {
-            inline: Some("x".into()),
-            config_map_ref: Some(ConfigMapKeyRef {
+            inline: Some(std::collections::BTreeMap::from([("service.cue".into(), "x".into())])),
+            config_map_ref: Some(ConfigMapRef {
                 name: "a".into(),
-                key: "b".into(),
+                entry: Some("b".into()),
             }),
             ..DefinitionSpec::default()
         },
@@ -160,7 +163,6 @@ mod fixtures {
 
     use std::path::PathBuf;
 
-    use mars_config::RenderDefinition;
     use serde::Deserialize;
 
     use super::*;
@@ -211,9 +213,14 @@ mod fixtures {
             .unwrap_or_else(|e| panic!("{rel}: service spec deserialise: {e}"));
         validate_spec(&service_spec).unwrap_or_else(|e| panic!("{rel}: validate_spec: {e}"));
 
+        // structural probe: every inline file is non-empty utf-8. cue eval
+        // happens at operator reconcile (covered by effective_config tests),
+        // not here - this test only catches wire-format drift on the cr.
         if let Some(inline) = service_spec.definition.inline.as_ref() {
-            let _def =
-                RenderDefinition::from_yaml(inline).unwrap_or_else(|e| panic!("{rel}: inline RenderDefinition: {e}"));
+            assert!(!inline.is_empty(), "{rel}: inline module is empty");
+            for (path, body) in inline {
+                assert!(!body.trim().is_empty(), "{rel}: inline file {path:?} is empty");
+            }
         }
     }
 

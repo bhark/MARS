@@ -300,19 +300,24 @@ spec:
                   `gitRef`, `s3Ref`). Exactly one variant must be set.
                 properties:
                   configMapRef:
-                    description: In-cluster `ConfigMap` carrying the `RenderDefinition` under `key`.
+                    description: |-
+                      In-cluster `ConfigMap` whose data keys form the CUE module. Each
+                      ConfigMap key is interpreted as a relative file path inside the
+                      module; `entry` names the module entry file (default `service.cue`
+                      when omitted).
                     nullable: true
                     properties:
-                      key:
+                      entry:
+                        description: Module entry file (default `service.cue` when omitted).
+                        nullable: true
                         type: string
                       name:
                         type: string
                     required:
-                    - key
                     - name
                     type: object
                   gitRef:
-                    description: Git repository hosting the `RenderDefinition` file.
+                    description: Git repository hosting the CUE module.
                     nullable: true
                     properties:
                       gitRef:
@@ -333,6 +338,7 @@ spec:
                         nullable: true
                         type: string
                       path:
+                        description: Directory inside the repository containing a CUE module.
                         type: string
                       secretRef:
                         description: Credential bundle. Omit for public repos.
@@ -351,11 +357,17 @@ spec:
                     - url
                     type: object
                   inline:
-                    description: Literal `RenderDefinition` YAML embedded on the CR.
+                    additionalProperties:
+                      type: string
+                    description: |-
+                      Inline CUE module as a multi-file map. Keys are relative file paths
+                      inside the module (e.g. `service.cue`, `tokens.cue`,
+                      `cue.mod/module.cue`); values are the raw CUE bytes. The operator
+                      evaluates the module via the bundled `cue` binary.
                     nullable: true
-                    type: string
+                    type: object
                   s3Ref:
-                    description: S3-compatible object store hosting the `RenderDefinition` file.
+                    description: S3-compatible object store hosting a tarball of the CUE module.
                     nullable: true
                     properties:
                       bucket:
@@ -369,6 +381,9 @@ spec:
                         nullable: true
                         type: string
                       key:
+                        description: |-
+                          Object key for a tarball containing the CUE module; the adapter
+                          extracts it to a tmp dir before evaluation.
                         type: string
                       region:
                         type: string

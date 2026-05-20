@@ -2,12 +2,14 @@
 //!
 //! `ClusterRef` points the namespaced `MarsService` at its cluster-scoped
 //! `MarsServiceCluster` catalog. `DefinitionSpec` is a sibling-key oneOf
-//! (`Volume`-style, not `type:`-discriminated) carrying the
+//! (`Volume`-style, not `type:`-discriminated) carrying the CUE-module
 //! `RenderDefinition` source: inline literal, in-cluster `ConfigMap`,
 //! git repository, or S3-compatible object store.
 //!
 //! Mutual exclusivity inside `DefinitionSpec` is enforced by
 //! `super::spec::validate_spec`.
+
+use std::collections::BTreeMap;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -25,28 +27,36 @@ pub(crate) struct ClusterRef {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct DefinitionSpec {
-    /// Literal `RenderDefinition` YAML embedded on the CR.
+    /// Inline CUE module as a multi-file map. Keys are relative file paths
+    /// inside the module (e.g. `service.cue`, `tokens.cue`,
+    /// `cue.mod/module.cue`); values are the raw CUE bytes. The operator
+    /// evaluates the module via the bundled `cue` binary.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) inline: Option<String>,
+    pub(crate) inline: Option<BTreeMap<String, String>>,
 
-    /// In-cluster `ConfigMap` carrying the `RenderDefinition` under `key`.
+    /// In-cluster `ConfigMap` whose data keys form the CUE module. Each
+    /// ConfigMap key is interpreted as a relative file path inside the
+    /// module; `entry` names the module entry file (default `service.cue`
+    /// when omitted).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) config_map_ref: Option<ConfigMapKeyRef>,
+    pub(crate) config_map_ref: Option<ConfigMapRef>,
 
-    /// Git repository hosting the `RenderDefinition` file.
+    /// Git repository hosting the CUE module.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) git_ref: Option<GitRef>,
 
-    /// S3-compatible object store hosting the `RenderDefinition` file.
+    /// S3-compatible object store hosting a tarball of the CUE module.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) s3_ref: Option<S3Ref>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct ConfigMapKeyRef {
+pub(crate) struct ConfigMapRef {
     pub(crate) name: String,
-    pub(crate) key: String,
+    /// Module entry file (default `service.cue` when omitted).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) entry: Option<String>,
 }
 
 /// Opaque pointer to a same-namespace `Secret`. Each definition-source
@@ -63,6 +73,7 @@ pub(crate) struct SecretRef {
 pub(crate) struct GitRef {
     pub(crate) url: String,
     pub(crate) git_ref: GitRevision,
+    /// Directory inside the repository containing a CUE module.
     pub(crate) path: String,
     /// Poll cadence. Defaults to `1m` at the adapter when unset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -92,6 +103,8 @@ pub(crate) struct S3Ref {
     pub(crate) endpoint: Option<String>,
     pub(crate) region: String,
     pub(crate) bucket: String,
+    /// Object key for a tarball containing the CUE module; the adapter
+    /// extracts it to a tmp dir before evaluation.
     pub(crate) key: String,
     /// Poll cadence. Defaults to `1m` at the adapter when unset.
     #[serde(default, skip_serializing_if = "Option::is_none")]

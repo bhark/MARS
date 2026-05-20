@@ -57,120 +57,169 @@ spec:
     name: mars-e2e-cluster
   sources: [default]
   definition:
-    inline: |
-      service:
-        name: mars-e2e
-        title: "MARS kind e2e"
-        abstract: "Kind end-to-end test service."
-        contact_email: ops@example.org
-      scales:
-        bands:
-          - { name: detail, max_denom_exclusive: 12500 }
-          - { name: hi,     max_denom_exclusive: 25000 }
-          - { name: mid,    max_denom_exclusive: 250000 }
-          - { name: lo,     max_denom_exclusive: 10000000 }
-      interfaces:
-        wms:  { enabled: true }
-        wmts:
-          enabled: true
-          versions: ["1.0.0"]
-          formats: ["image/png"]
-          tile_matrix_sets: [e2e_25832]
-      tile_matrix_sets:
-        e2e_25832:
-          crs: EPSG:25832
-          top_left: [535000, 5264000]
-          tile_size: [256, 256]
-          levels:
-            - { id: 0, scale_denominator: 25000000 }
-            - { id: 1, scale_denominator: 12500000 }
-      styles:
-        poly_land:           { type: polygon, fill: "#ffffff" }
-        poly_pattern:        { type: polygon, fill: { kind: image, name: stripe } }
-        poly_water:          { type: polygon, fill: "#dcf0ff", stroke: "#2896e6", stroke_width: 0.15 }
-        poly_settlement:     { type: polygon, fill: "#f2f2f2" }
-        poly_building:       { type: polygon, fill: "#d2d2d2", stroke: "#a0a0a0", stroke_width: 0.6 }
-        poly_building_temp:  { type: polygon, fill: "#ebebeb", stroke: "#a0a0a0", stroke_width: 0.6, stroke_dasharray: [5, 3], stroke_linecap: butt }
-        line_road_major:     { type: line, stroke: "#bebebe", stroke_width: 1.6 }
-        line_road_minor:     { type: line, stroke: "#c8c8c8", stroke_width: 0.8 }
-        line_waterway_wide:  { type: line, stroke: "#dcf0ff", stroke_width: 1.2 }
-        line_waterway_narrow: { type: line, stroke: "#dcf0ff", stroke_width: 0.5 }
-        marker_poi:
-          type: point
-          fill: "#222222"
-          stroke: "#ffffff"
-          stroke_width: 1.0
-          marker: { kind: triangle, size: 10 }
-        label_poi:
-          type: label
-          font_family: "DejaVu Sans"
-          font_size: 12
-          fill: "#000000"
-          halo: { colour: "#ffffff", width: 1.5 }
-          priority: 100
-      layers:
-        - name: land
-          title: "Land"
-          type: polygon
-          sources:
-            - { kind: postgis_table, band: lo, from: e2e_source.land, geometry_column: geom, id_column: id }
-          classes:
-            - { name: default, title: "Land", style: { type: ref, name: poly_land } }
-        - name: water
-          title: "Water"
-          type: polygon
-          sources:
-            - { kind: postgis_table, band: mid, from: e2e_source.water, geometry_column: geom, id_column: id }
-          classes:
-            - { name: default, title: "Water", style: { type: ref, name: poly_water } }
-        - name: settlements
-          title: "Settlements"
-          type: polygon
-          sources:
-            - { kind: postgis_table, band: mid, from: e2e_source.settlements, geometry_column: geom, id_column: id }
-          classes:
-            - { name: default, title: "Settlements", style: { type: ref, name: poly_settlement } }
-        - name: roads
-          title: "Roads"
-          type: line
-          sources:
-            - { kind: postgis_table, band: hi, from: e2e_source.roads, geometry_column: geom, id_column: id, attributes: [kind] }
-          classes:
-            - { name: major, title: "Major roads", when: "kind = 'major'", style: { type: ref, name: line_road_major } }
-            - { name: minor, title: "Minor roads", style: { type: ref, name: line_road_minor } }
-        - name: buildings
-          title: "Buildings"
-          type: polygon
-          sources:
-            - { kind: postgis_table, band: detail, from: e2e_source.buildings, geometry_column: geom, id_column: id, attributes: [kind, status] }
-          classes:
-            - { name: temporary, title: "Temporary buildings", when: "status = 'temporary'", style: { type: ref, name: poly_building_temp } }
-            - { name: default, title: "Buildings", style: { type: ref, name: poly_building } }
-        - name: waterways
-          title: "Waterways"
-          type: line
-          sources:
-            - { kind: postgis_table, band: hi, from: e2e_source.waterways, geometry_column: geom, id_column: id, attributes: [width_class] }
-          classes:
-            - { name: wide, title: "Wide waterways", when: "width_class = 'wide'", style: { type: ref, name: line_waterway_wide } }
-            - { name: narrow, title: "Waterways", style: { type: ref, name: line_waterway_narrow } }
-        - name: pattern_zone
-          title: "Pattern zone"
-          type: polygon
-          sources:
-            - { kind: postgis_table, band: lo, from: e2e_source.pattern_zone, geometry_column: geom, id_column: id }
-          classes:
-            - { name: default, title: "Pattern zone", style: { type: ref, name: poly_pattern } }
-        - name: poi
-          title: "Points of interest"
-          type: point
-          sources:
-            - { kind: postgis_table, band: hi, from: e2e_source.poi, geometry_column: geom, id_column: id, attributes: [kind, name] }
-          classes:
-            - { name: default, title: "POI", style: { type: ref, name: marker_poi } }
-          label:
-            style: { type: ref, name: label_poi }
-            text: "{name}"
+    inline:
+      service.cue: |
+        package service
+
+        render: {
+          service: {
+            name:          "mars-e2e"
+            title:         "MARS kind e2e"
+            abstract:      "Kind end-to-end test service."
+            contact_email: "ops@example.org"
+          }
+          scales: bands: [
+            {name: "detail", max_denom_exclusive: 12500},
+            {name: "hi",     max_denom_exclusive: 25000},
+            {name: "mid",    max_denom_exclusive: 250000},
+            {name: "lo",     max_denom_exclusive: 10000000},
+          ]
+          interfaces: {
+            wms: enabled: true
+            wmts: {
+              enabled:          true
+              versions:         ["1.0.0"]
+              formats:          ["image/png"]
+              tile_matrix_sets: ["e2e_25832"]
+            }
+          }
+          tile_matrix_sets: e2e_25832: {
+            crs:       "EPSG:25832"
+            top_left:  [535000, 5264000]
+            tile_size: [256, 256]
+            levels: [
+              {id: 0, scale_denominator: 25000000},
+              {id: 1, scale_denominator: 12500000},
+            ]
+          }
+          styles: {
+            poly_land: {type: "polygon", fill: "#ffffff"}
+            poly_pattern: {type: "polygon", fill: {kind: "image", name: "stripe"}}
+            poly_water: {type:                "polygon", fill: "#dcf0ff", stroke: "#2896e6", stroke_width: 0.15}
+            poly_settlement: {type:           "polygon", fill: "#f2f2f2"}
+            poly_building: {type:             "polygon", fill: "#d2d2d2", stroke: "#a0a0a0", stroke_width: 0.6}
+            poly_building_temp: {type:        "polygon", fill: "#ebebeb", stroke: "#a0a0a0", stroke_width: 0.6, stroke_dasharray: [5, 3], stroke_linecap: "butt"}
+            line_road_major: {type:           "line", stroke: "#bebebe", stroke_width: 1.6}
+            line_road_minor: {type:           "line", stroke: "#c8c8c8", stroke_width: 0.8}
+            line_waterway_wide: {type:        "line", stroke: "#dcf0ff", stroke_width: 1.2}
+            line_waterway_narrow: {type:      "line", stroke: "#dcf0ff", stroke_width: 0.5}
+            marker_poi: {
+              type:         "point"
+              fill:         "#222222"
+              stroke:       "#ffffff"
+              stroke_width: 1.0
+              marker: {kind: "triangle", size: 10}
+            }
+            label_poi: {
+              type:        "label"
+              font_family: "DejaVu Sans"
+              font_size:   12
+              fill:        "#000000"
+              halo: {colour: "#ffffff", width: 1.5}
+              priority: 100
+            }
+          }
+          layers: [
+            {
+              name:  "land"
+              title: "Land"
+              type:  "polygon"
+              sources: [
+                {kind: "postgis_table", band: "lo", from: "e2e_source.land", geometry_column: "geom", id_column: "id"},
+              ]
+              classes: [
+                {name: "default", title: "Land", style: {type: "ref", name: "poly_land"}},
+              ]
+            },
+            {
+              name:  "water"
+              title: "Water"
+              type:  "polygon"
+              sources: [
+                {kind: "postgis_table", band: "mid", from: "e2e_source.water", geometry_column: "geom", id_column: "id"},
+              ]
+              classes: [
+                {name: "default", title: "Water", style: {type: "ref", name: "poly_water"}},
+              ]
+            },
+            {
+              name:  "settlements"
+              title: "Settlements"
+              type:  "polygon"
+              sources: [
+                {kind: "postgis_table", band: "mid", from: "e2e_source.settlements", geometry_column: "geom", id_column: "id"},
+              ]
+              classes: [
+                {name: "default", title: "Settlements", style: {type: "ref", name: "poly_settlement"}},
+              ]
+            },
+            {
+              name:  "roads"
+              title: "Roads"
+              type:  "line"
+              sources: [
+                {kind: "postgis_table", band: "hi", from: "e2e_source.roads", geometry_column: "geom", id_column: "id", attributes: ["kind"]},
+              ]
+              classes: [
+                {name: "major", title: "Major roads", when: "kind = 'major'", style: {type: "ref", name: "line_road_major"}},
+                {name: "minor", title: "Minor roads", style: {type:                                  "ref", name: "line_road_minor"}},
+              ]
+            },
+            {
+              name:  "buildings"
+              title: "Buildings"
+              type:  "polygon"
+              sources: [
+                {kind: "postgis_table", band: "detail", from: "e2e_source.buildings", geometry_column: "geom", id_column: "id", attributes: ["kind", "status"]},
+              ]
+              classes: [
+                {name: "temporary", title: "Temporary buildings", when: "status = 'temporary'", style: {type: "ref", name: "poly_building_temp"}},
+                {name: "default", title: "Buildings", style: {type:                                              "ref", name: "poly_building"}},
+              ]
+            },
+            {
+              name:  "waterways"
+              title: "Waterways"
+              type:  "line"
+              sources: [
+                {kind: "postgis_table", band: "hi", from: "e2e_source.waterways", geometry_column: "geom", id_column: "id", attributes: ["width_class"]},
+              ]
+              classes: [
+                {name: "wide", title: "Wide waterways", when: "width_class = 'wide'", style: {type: "ref", name: "line_waterway_wide"}},
+                {name: "narrow", title: "Waterways", style: {type:                                          "ref", name: "line_waterway_narrow"}},
+              ]
+            },
+            {
+              name:  "pattern_zone"
+              title: "Pattern zone"
+              type:  "polygon"
+              sources: [
+                {kind: "postgis_table", band: "lo", from: "e2e_source.pattern_zone", geometry_column: "geom", id_column: "id"},
+              ]
+              classes: [
+                {name: "default", title: "Pattern zone", style: {type: "ref", name: "poly_pattern"}},
+              ]
+            },
+            {
+              name:  "poi"
+              title: "Points of interest"
+              type:  "point"
+              sources: [
+                {kind: "postgis_table", band: "hi", from: "e2e_source.poi", geometry_column: "geom", id_column: "id", attributes: ["kind", "name"]},
+              ]
+              classes: [
+                {name: "default", title: "POI", style: {type: "ref", name: "marker_poi"}},
+              ]
+              label: {
+                style: {type: "ref", name: "label_poi"}
+                text:  "{name}"
+              }
+            },
+          ]
+        }
+      cue.mod/module.cue: |
+        module: "mars.local/mars-e2e"
+        language: version: "v0.16.1"
 
   compiler:
     resources:

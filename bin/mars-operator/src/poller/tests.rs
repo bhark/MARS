@@ -13,7 +13,7 @@ use mars_test_support::definition_source::FakeDefinitionSource;
 use tokio::time::timeout;
 
 use super::*;
-use crate::crd::definition::{ConfigMapKeyRef, GitRef, GitRevision, S3Ref, SecretRef};
+use crate::crd::definition::{ConfigMapRef, GitRef, GitRevision, S3Ref, SecretRef};
 
 // thin instrumentation wrapper around the shared fake: counts watch-stream
 // drops so tests can verify the poll loop exits (and thus drops the stream)
@@ -75,17 +75,19 @@ impl DefinitionSource for InstrumentedSource {
 }
 
 fn spec_inline(payload: &str) -> DefinitionSpec {
+    let mut files = std::collections::BTreeMap::new();
+    files.insert("service.cue".to_string(), payload.to_string());
     DefinitionSpec {
-        inline: Some(payload.into()),
+        inline: Some(files),
         ..Default::default()
     }
 }
 
-fn spec_config_map(name: &str, key: &str) -> DefinitionSpec {
+fn spec_config_map(name: &str, entry: &str) -> DefinitionSpec {
     DefinitionSpec {
-        config_map_ref: Some(ConfigMapKeyRef {
+        config_map_ref: Some(ConfigMapRef {
             name: name.into(),
-            key: key.into(),
+            entry: Some(entry.into()),
         }),
         ..Default::default()
     }

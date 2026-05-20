@@ -23,6 +23,10 @@ use mars_definition_source_s3::{S3ConfigError, S3Credentials, S3DefinitionSource
 
 use crate::crd::definition::{DefinitionSpec, GitRef, GitRevision, S3Ref};
 
+// module entry default; mirrors the configmap adapter's own DEFAULT_ENTRY
+// and the CRD documentation for `configMapRef.entry`.
+const DEFAULT_ENTRY: &str = "service.cue";
+
 /// Errors raised while translating a CRD `DefinitionSpec` into a live adapter.
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum ResolveError {
@@ -79,11 +83,14 @@ pub(crate) async fn resolve(
     }
 
     if let Some(cm) = &spec.config_map_ref {
+        // entry default is `service.cue`; applied here so the CRD type stays
+        // explicit (Option) and the adapter sees a non-empty hint.
+        let entry = cm.entry.clone().unwrap_or_else(|| DEFAULT_ENTRY.into());
         return Ok(Box::new(ConfigMapDefinitionSource::new(
             kube.clone(),
             ns.to_string(),
             cm.name.clone(),
-            cm.key.clone(),
+            entry,
         )));
     }
 
@@ -105,8 +112,16 @@ pub(crate) fn resolve_from_resolved(
         return Err(ResolveError::ExactlyOneVariant { got });
     }
 
-    if let Some(payload) = &spec.inline {
-        return Ok(Box::new(InlineDefinitionSource::new(payload.clone().into_bytes())));
+    if let Some(files) = &spec.inline {
+        // map<path, str> → map<path, bytes>; pick `service.cue` when present,
+        // else the first key alphabetically (BTreeMap iteration order).
+        let files: BTreeMap<String, Vec<u8>> = files.iter().map(|(k, v)| (k.clone(), v.clone().into_bytes())).collect();
+        let entry = if files.contains_key(DEFAULT_ENTRY) {
+            DEFAULT_ENTRY.to_string()
+        } else {
+            files.keys().next().cloned().unwrap_or_else(|| DEFAULT_ENTRY.into())
+        };
+        return Ok(Box::new(InlineDefinitionSource::from_module(files, entry)));
     }
     if let Some(git_ref) = &spec.git_ref {
         return build_git_adapter(git_ref, bundle.as_ref());

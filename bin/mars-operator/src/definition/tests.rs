@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use super::*;
-use crate::crd::definition::{ConfigMapKeyRef, GitRef, GitRevision, S3Ref, SecretRef};
+use crate::crd::definition::{ConfigMapRef, GitRef, GitRevision, S3Ref, SecretRef};
 
 fn bytes(s: &str) -> Vec<u8> {
     s.as_bytes().to_vec()
@@ -21,17 +21,19 @@ fn make_bundle(name: &str, entries: &[(&str, &str)]) -> ResolvedSecret {
 }
 
 fn spec_inline(payload: &str) -> DefinitionSpec {
+    let mut files = BTreeMap::new();
+    files.insert("service.cue".to_string(), payload.to_string());
     DefinitionSpec {
-        inline: Some(payload.into()),
+        inline: Some(files),
         ..Default::default()
     }
 }
 
-fn spec_config_map(name: &str, key: &str) -> DefinitionSpec {
+fn spec_config_map(name: &str, entry: &str) -> DefinitionSpec {
     DefinitionSpec {
-        config_map_ref: Some(ConfigMapKeyRef {
+        config_map_ref: Some(ConfigMapRef {
             name: name.into(),
-            key: key.into(),
+            entry: Some(entry.into()),
         }),
         ..Default::default()
     }
@@ -110,9 +112,9 @@ fn zero_variants_rejected() {
 #[test]
 fn two_variants_rejected() {
     let mut spec = spec_inline("hello");
-    spec.config_map_ref = Some(ConfigMapKeyRef {
+    spec.config_map_ref = Some(ConfigMapRef {
         name: "x".into(),
-        key: "y".into(),
+        entry: Some("y".into()),
     });
     let err = err_of(resolve_from_resolved(&spec, None));
     assert!(matches!(err, ResolveError::ExactlyOneVariant { got: 2 }));
