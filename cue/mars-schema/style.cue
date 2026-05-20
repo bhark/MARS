@@ -1,0 +1,250 @@
+package mars_schema
+
+// named style entry as seen on the wire. tagged on `type:` (label | line |
+// polygon | point | passes). geometry kinds share the same flat #Style shape;
+// `passes` carries an ordered list; `label` has its own #LabelStyle body.
+#StyleEntry:
+	#StyleEntryLabel |
+	#StyleEntryLine |
+	#StyleEntryPolygon |
+	#StyleEntryPoint |
+	#StyleEntryPasses
+
+#StyleEntryLabel: {
+	#LabelStyle
+	type: "label"
+}
+
+#StyleEntryLine: {
+	#Style
+	type: "line"
+}
+
+#StyleEntryPolygon: {
+	#Style
+	type: "polygon"
+}
+
+#StyleEntryPoint: {
+	#Style
+	type: "point"
+}
+
+#StyleEntryPasses: {
+	type: "passes"
+	passes: [#Style, ...#Style]
+}
+
+// geometry style (polygon / line / point fill+stroke). all fields optional.
+// numeric ranges that rust enforces (finite, positive base sizes) are
+// reproduced where expressible.
+#Style: {
+	fill?:             #FillPaint
+	stroke?:           #Colour
+	stroke_width?:     #ScaledSize
+	stroke_dasharray?: [...float & >=0]
+	stroke_linecap?:  #LineCap
+	stroke_linejoin?: #LineJoin
+	marker?:          #MarkerSymbol
+	// alpha multiplier in [0, 1].
+	opacity?: float & >=0 & <=1
+	// perpendicular stroke offset in pixels.
+	stroke_offset_px?:    float
+	stroke_gap?:          #StrokeGap
+	geom_transform?:      "start" | "end" | "vertices"
+	// minimum feature pixel-bbox extent threshold. positive when set.
+	min_feature_size_px?: float & >0
+	blend_mode?:          #BlendMode
+}
+
+// label-typed style.
+#LabelStyle: {
+	font_family: string
+	font_size:   #ScaledSize
+	fill:        #Colour
+	halo?:       #Halo
+	// label priority. wire type is u16; validated 0..=65535 here.
+	priority?: int & >=0 & <=65535 | *0
+	// min spacing between this label's bbox and every other placed label's bbox.
+	min_distance?: float & >=0 | *0
+	position?:     #AnchorPosition
+	// offset in pixels [dx, dy].
+	offset_px?: [float, float]
+	// rotation in degrees ccw. either a number or `"[col]"` attribute ref.
+	angle?:    #NumericField
+	partials?: bool | *false
+	force?:    bool | *false
+}
+
+// label halo.
+#Halo: {
+	// accept either `colour` or `color`; rust supports both via serde alias.
+	// schema lists the canonical spelling; consumers may also use `color`.
+	colour: #Colour
+	// halo width in pixels. positive when set; rust validates finite.
+	width: float & >=0
+}
+
+// anchor position keyword.
+#AnchorPosition:
+	"ul" | "uc" | "ur" |
+	"cl" | "cc" | "cr" |
+	"ll" | "lc" | "lr" |
+	"auto"
+
+// line cap keyword.
+#LineCap: "butt" | "round" | "square"
+
+// line join keyword.
+#LineJoin: "miter" | "round" | "bevel"
+
+// per-pass compositing operator. `source-over` is the default and may be
+// omitted from authored configs. wire form is kebab-case (matches rust serde).
+#BlendMode: "source-over" | "multiply" | "screen" | "overlay" | "darken" | "lighten"
+
+// stroke-along-line marker repeat policy.
+#StrokeGap: {
+	// arc-length between successive stamps in pixels. >0 (validated in rust).
+	interval_px: float & >0
+	// arc-length offset from path start to first stamp. >=0 (validated in rust).
+	initial_px?: float & >=0 | *0
+}
+
+// hex colour `#rrggbb` or `#rrggbbaa`. wire is a lowercase hex string;
+// pattern intentionally permissive so authoring tools can accept upper-case
+// pre-normalisation. exact validation lives in rust.
+#Colour: =~"^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$"
+
+// polygon fill paint. either a bare hex string (solid) or a tagged map.
+#FillPaint:
+	#Colour |
+	#FillPaintSolid |
+	#FillPaintHatch |
+	#FillPaintImage
+
+// tagged solid (legacy form: bare `#Colour` string above is the canonical wire).
+#FillPaintSolid: {
+	kind:   "solid"
+	colour: #Colour
+}
+
+// hatched fill.
+#FillPaintHatch: {
+	kind: "hatch"
+	// spacing in pixels. > 0 (validated in rust).
+	spacing: float & >0
+	// hatch angle in degrees. finite (validated in rust).
+	angle_deg: float
+	// line width in pixels. > 0 (validated in rust).
+	line_width: float & >0
+	colour:     #Colour
+}
+
+// tiled image pattern.
+#FillPaintImage: {
+	kind: "image"
+	// keys into renderer-side image registry. resolved via compiler `images_dir`.
+	name: string
+}
+
+// pixel size with optional clamp + linear scaling with the scale denom.
+// accepted wire forms: bare number, `"[col]"` attribute ref, or tagged map.
+#ScaledSize:
+	float |
+	int |
+	=~"^\\[[A-Za-z_][A-Za-z0-9_]*\\]$" |
+	#ScaledSizeMap
+
+#ScaledSizeMap: {
+	// authored base in pixels. positive-finite when no attribute (validated rust).
+	base_px?: float
+	min_px?:  float & >=0
+	max_px?:  float & >=0
+	ref_denom?: int & >0
+	// attribute column ident: `[A-Za-z_][A-Za-z0-9_]*`. validated in rust.
+	attribute?: string
+}
+
+// numeric style field: literal or `[col]` attribute reference.
+#NumericField:
+	float |
+	int |
+	=~"^\\[[A-Za-z_][A-Za-z0-9_]*\\]$" |
+	#NumericFieldStatic |
+	#NumericFieldAttribute
+
+#NumericFieldStatic: {
+	kind:  "static"
+	value: float
+}
+
+#NumericFieldAttribute: {
+	kind:   "attribute"
+	column: string
+}
+
+// point marker symbol. shape-tagged on `kind:`; common knobs (`size`,
+// `angle`) live alongside.
+#MarkerSymbol:
+	#MarkerCircle |
+	#MarkerSquare |
+	#MarkerTriangle |
+	#MarkerCross |
+	#MarkerX |
+	#MarkerPin |
+	#MarkerVectorShape |
+	#MarkerGlyph
+
+_#MarkerCommon: {
+	size?:  #ScaledSize
+	angle?: #NumericField
+}
+
+#MarkerCircle: {
+	_#MarkerCommon
+	kind: "circle"
+}
+
+#MarkerSquare: {
+	_#MarkerCommon
+	kind: "square"
+}
+
+#MarkerTriangle: {
+	_#MarkerCommon
+	kind: "triangle"
+}
+
+#MarkerCross: {
+	_#MarkerCommon
+	kind: "cross"
+}
+
+#MarkerX: {
+	_#MarkerCommon
+	kind: "x"
+}
+
+#MarkerPin: {
+	_#MarkerCommon
+	kind: "pin"
+}
+
+#MarkerVectorShape: {
+	_#MarkerCommon
+	kind: "vector_shape"
+	// vertices in `[0,1] x [0,1]` local frame.
+	points: [...[float, float]]
+	// local-frame anchor mapping to the feature anchor. defaults to centre.
+	anchor?: [float, float] | *[0.5, 0.5]
+	// true for filled polygon, false for open polyline stroke.
+	filled?: bool | *true
+}
+
+#MarkerGlyph: {
+	_#MarkerCommon
+	kind:        "glyph"
+	font_family: string
+	// glyph character (or grapheme cluster). non-empty (validated in rust).
+	ch: string
+}
