@@ -20,7 +20,7 @@ use crate::metrics::Metrics;
 use crate::owner::owner_reference;
 
 mod jobs;
-mod plan;
+pub(crate) mod plan;
 mod secrets;
 
 use plan::plan_jobs;

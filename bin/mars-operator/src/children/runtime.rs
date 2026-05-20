@@ -19,8 +19,9 @@ use crate::children::labels::{
 };
 use crate::children::pod::{
     container_security_context, env_from, env_vars, extra_volume_mounts, extra_volumes, optional_affinity,
-    optional_btree_map, optional_tolerations, pod_security_context, resource_requirements,
+    optional_btree_map, optional_tolerations, pod_security_context, resource_requirements, runtime_password_env_vars,
 };
+use crate::children::runtime_credentials::RuntimeCredential;
 use crate::crd::spec::MarsService;
 use crate::error::Result;
 
@@ -29,6 +30,7 @@ pub(crate) fn build(
     config_checksum: &str,
     fs_store: bool,
     image: &str,
+    runtime_credentials: &[RuntimeCredential],
     owner_ref: OwnerReference,
 ) -> Result<Deployment> {
     let svc = cr
@@ -146,7 +148,7 @@ pub(crate) fn build(
             "--config".into(),
             "/etc/mars/mars.json".into(),
         ]),
-        env: Some(env_vars(&cr.spec.runtime.env)),
+        env: Some(merge_env(runtime_credentials, &cr.spec.runtime.env)),
         env_from: Some(env_from(&cr.spec.runtime.env_from)),
         ports: Some(vec![ContainerPort {
             name: Some("http".into()),
@@ -201,6 +203,17 @@ pub(crate) fn build(
     };
 
     Ok(deployment)
+}
+
+/// projected runtime password env first, then user-supplied env (which wins on
+/// duplicate names per kubernetes' last-entry semantics).
+fn merge_env(
+    runtime_credentials: &[RuntimeCredential],
+    user: &[crate::crd::k8s::EnvVarSpec],
+) -> Vec<k8s_openapi::api::core::v1::EnvVar> {
+    let mut out = runtime_password_env_vars(runtime_credentials);
+    out.extend(env_vars(user));
+    out
 }
 
 #[cfg(test)]

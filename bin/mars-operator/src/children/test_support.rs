@@ -40,6 +40,19 @@ pub(crate) fn pod_spec(dep: &Deployment) -> &PodSpec {
         .expect("pod template has spec")
 }
 
+pub(crate) fn runtime_credential(
+    source_id: &str,
+    secret_name: &str,
+) -> crate::children::runtime_credentials::RuntimeCredential {
+    crate::children::runtime_credentials::RuntimeCredential {
+        source_id: source_id.into(),
+        secret_ref: crate::crd::cluster::SecretKeyRef {
+            name: secret_name.into(),
+            key: "password".into(),
+        },
+    }
+}
+
 pub(crate) fn cr(name: &str, namespace: &str) -> MarsService {
     MarsService {
         metadata: ObjectMeta {

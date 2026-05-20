@@ -12,6 +12,7 @@ use k8s_openapi::api::core::v1::{
 };
 use k8s_openapi::apimachinery::pkg::api::resource::Quantity;
 
+use crate::children::runtime_credentials::RuntimeCredential;
 use crate::crd::k8s::{EnvFromSourceSpec, EnvVarSpec, ResourceRequirementsSpec, TolerationSpec};
 use crate::error::Result;
 
@@ -131,6 +132,62 @@ pub(crate) fn env_vars(specs: &[EnvVarSpec]) -> Vec<EnvVar> {
                 }),
                 resource_field_ref: None,
             }),
+        })
+        .collect()
+}
+
+/// Project MARS_RUNTIME_PASSWORD env vars from the per-service mirrored
+/// runtime credential Secrets. With one bootstrap source we emit both the
+/// unsuffixed `MARS_RUNTIME_PASSWORD` and the per-source suffixed form so a
+/// DSN template can use either; with multiple sources we emit only the
+/// suffixed forms to avoid ambiguity.
+pub(crate) fn runtime_password_env_vars(creds: &[RuntimeCredential]) -> Vec<EnvVar> {
+    let mut out = Vec::with_capacity(creds.len() * 2);
+    for c in creds {
+        let suffix = sanitise_env_suffix(&c.source_id);
+        out.push(secret_env_var(
+            &format!("MARS_RUNTIME_PASSWORD_{suffix}"),
+            &c.secret_ref.name,
+            &c.secret_ref.key,
+        ));
+    }
+    if creds.len() == 1 {
+        let c = &creds[0];
+        out.push(secret_env_var(
+            "MARS_RUNTIME_PASSWORD",
+            &c.secret_ref.name,
+            &c.secret_ref.key,
+        ));
+    }
+    out
+}
+
+fn secret_env_var(name: &str, secret_name: &str, secret_key: &str) -> EnvVar {
+    EnvVar {
+        name: name.into(),
+        value: None,
+        value_from: Some(EnvVarSource {
+            secret_key_ref: Some(SecretKeySelector {
+                name: secret_name.into(),
+                key: secret_key.into(),
+                optional: Some(false),
+            }),
+            ..Default::default()
+        }),
+    }
+}
+
+/// Uppercase + non-alphanumeric -> `_`. Env var names cannot contain
+/// `-`/`.`/etc.; the source id is operator-chosen and rarely needs
+/// transforming, but a clean fallback keeps us valid for arbitrary inputs.
+fn sanitise_env_suffix(s: &str) -> String {
+    s.chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() {
+                c.to_ascii_uppercase()
+            } else {
+                '_'
+            }
         })
         .collect()
 }

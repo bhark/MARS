@@ -14,6 +14,7 @@ use tracing::{error, info, warn};
 use crate::apply;
 use crate::children::labels::{self, artifact_store_pvc_name};
 use crate::children::pvc::{self, PvcSpec};
+use crate::children::runtime_credentials;
 use crate::children::{compiler, configmap, pdb, runtime, service};
 use crate::compose::ComposeError;
 use crate::crd::spec::{MarsService, SpecValidationError, validate_spec};
@@ -31,6 +32,10 @@ pub(crate) struct Ctx {
     /// startup from CLI/env + operator's own CARGO_PKG_VERSION; identical
     /// for every reconcile.
     pub(crate) runtime_image: String,
+    /// Namespace the operator runs in. Cluster-owned bootstrap Secrets live
+    /// here; the per-service reconcile mirrors them into the MarsService
+    /// namespace so pods can project `MARS_RUNTIME_PASSWORD`.
+    pub(crate) operator_namespace: String,
     /// Per-CR poller table for `gitRef` / `s3Ref` definition sources.
     /// Registered on every reconcile pass; unregistered on deletion.
     pub(crate) poller: Arc<PollerManager>,
@@ -140,6 +145,22 @@ async fn reconcile_inner(cr: Arc<MarsService>, ctx: Arc<Ctx>) -> Result<Action> 
         return Ok(Action::requeue(Duration::from_secs(30)));
     }
 
+    // mirror cluster-owned runtime password Secrets into this MarsService's
+    // namespace so the compiler / runtime can project them as env. on first
+    // reconcile (cluster bootstrap may not yet have produced the upstream
+    // Secret) ensure() returns an empty list and we proceed without the env
+    // - DSN templates that reference MARS_RUNTIME_PASSWORD will fail at pod
+    // start and surface clearly via crashloop, which the next reconcile heals
+    // once the upstream Secret lands.
+    let credentials = runtime_credentials::ensure(
+        &ctx.client,
+        &resolved.cluster,
+        &ctx.operator_namespace,
+        &ns,
+        owner_ref.clone(),
+    )
+    .await?;
+
     let (cm, checksum) = configmap::build(&cr, &resolved.config, owner_ref.clone())?;
     apply::configmap(&ctx, &ns, &cm).await?;
 
@@ -159,12 +180,26 @@ async fn reconcile_inner(cr: Arc<MarsService>, ctx: Arc<Ctx>) -> Result<Action> 
         apply::pvc(&ctx, &ns, &art_pvc).await?;
     }
 
-    let compiler_children = compiler::build(&cr, &checksum, fs_store, &ctx.runtime_image, owner_ref.clone())?;
+    let compiler_children = compiler::build(
+        &cr,
+        &checksum,
+        fs_store,
+        &ctx.runtime_image,
+        &credentials,
+        owner_ref.clone(),
+    )?;
     apply::pvc(&ctx, &ns, &compiler_children.cache_pvc).await?;
     apply::pvc(&ctx, &ns, &compiler_children.work_pvc).await?;
     apply::deployment(&ctx, &ns, &compiler_children.deployment).await?;
 
-    let runtime_deployment = runtime::build(&cr, &checksum, fs_store, &ctx.runtime_image, owner_ref.clone())?;
+    let runtime_deployment = runtime::build(
+        &cr,
+        &checksum,
+        fs_store,
+        &ctx.runtime_image,
+        &credentials,
+        owner_ref.clone(),
+    )?;
     apply::deployment(&ctx, &ns, &runtime_deployment).await?;
 
     let runtime_service = service::build(&cr, owner_ref.clone())?;

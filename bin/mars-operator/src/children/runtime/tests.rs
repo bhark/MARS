@@ -11,6 +11,7 @@ fn build_sets_replicas_and_selector() {
         "abc123",
         false,
         test_support::TEST_IMAGE,
+        &[],
         test_support::owner_ref(),
     )
     .unwrap();
@@ -37,6 +38,7 @@ fn build_propagates_config_checksum_to_pod_template_annotation() {
         "deadbeef",
         false,
         test_support::TEST_IMAGE,
+        &[],
         test_support::owner_ref(),
     )
     .unwrap();
@@ -65,6 +67,7 @@ fn build_appends_extra_volumes_and_mounts_after_managed_entries() {
         "deadbeef",
         false,
         test_support::TEST_IMAGE,
+        &[],
         test_support::owner_ref(),
     )
     .unwrap();
@@ -83,6 +86,59 @@ fn build_appends_extra_volumes_and_mounts_after_managed_entries() {
     assert_eq!(mounts[2].name, "fonts");
     assert_eq!(mounts[2].mount_path, "/var/lib/mars/fonts");
     assert_eq!(mounts[2].read_only, Some(true));
+}
+
+#[test]
+fn build_projects_runtime_password_env_for_single_source() {
+    let cr = test_support::cr("demo", "svc-ns");
+    let creds = vec![test_support::runtime_credential(
+        "pg",
+        "demo-cluster-pg-runtime-credentials",
+    )];
+    let dep = build(
+        &cr,
+        "abc",
+        false,
+        test_support::TEST_IMAGE,
+        &creds,
+        test_support::owner_ref(),
+    )
+    .unwrap();
+    let env = test_support::pod_spec(&dep).containers[0].env.as_ref().unwrap();
+    let names: Vec<&str> = env.iter().map(|e| e.name.as_str()).collect();
+    assert!(names.contains(&"MARS_RUNTIME_PASSWORD"), "got {names:?}");
+    assert!(names.contains(&"MARS_RUNTIME_PASSWORD_PG"), "got {names:?}");
+    // points at the per-service mirrored Secret, not the cluster-owned one.
+    let entry = env.iter().find(|e| e.name == "MARS_RUNTIME_PASSWORD").unwrap();
+    let secret_ref = entry.value_from.as_ref().unwrap().secret_key_ref.as_ref().unwrap();
+    assert_eq!(secret_ref.name, "demo-cluster-pg-runtime-credentials");
+    assert_eq!(secret_ref.key, "password");
+}
+
+#[test]
+fn build_projects_only_suffixed_env_for_multiple_sources() {
+    let cr = test_support::cr("demo", "svc-ns");
+    let creds = vec![
+        test_support::runtime_credential("pg-main", "demo-cluster-pg-main-runtime-credentials"),
+        test_support::runtime_credential("pg-warm", "demo-cluster-pg-warm-runtime-credentials"),
+    ];
+    let dep = build(
+        &cr,
+        "abc",
+        false,
+        test_support::TEST_IMAGE,
+        &creds,
+        test_support::owner_ref(),
+    )
+    .unwrap();
+    let env = test_support::pod_spec(&dep).containers[0].env.as_ref().unwrap();
+    let names: Vec<&str> = env.iter().map(|e| e.name.as_str()).collect();
+    assert!(
+        !names.contains(&"MARS_RUNTIME_PASSWORD"),
+        "ambiguous unsuffixed env must be omitted: {names:?}"
+    );
+    assert!(names.contains(&"MARS_RUNTIME_PASSWORD_PG_MAIN"), "got {names:?}");
+    assert!(names.contains(&"MARS_RUNTIME_PASSWORD_PG_WARM"), "got {names:?}");
 }
 
 #[test]
@@ -115,6 +171,7 @@ fn build_propagates_scheduling_fields_into_pod_spec() {
         "deadbeef",
         false,
         test_support::TEST_IMAGE,
+        &[],
         test_support::owner_ref(),
     )
     .unwrap();

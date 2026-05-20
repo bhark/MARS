@@ -36,6 +36,10 @@ pub(crate) struct ResolvedDefinition {
 pub(crate) struct EffectiveConfig {
     pub(crate) config: JsonValue,
     pub(crate) definition: ResolvedDefinition,
+    /// The cluster CR that backed this resolve. Surfaced so the per-service
+    /// reconcile can mirror cluster-owned bootstrap credentials into the
+    /// service namespace without re-fetching.
+    pub(crate) cluster: MarsServiceCluster,
 }
 
 /// Fetch cluster CR, resolve the definition source, fetch the payload, parse,
@@ -91,6 +95,7 @@ pub(crate) async fn compose_from_source(
     Ok(EffectiveConfig {
         config: composed,
         definition: ResolvedDefinition { adapter, revision },
+        cluster: cluster.clone(),
     })
 }
 

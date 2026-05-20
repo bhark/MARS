@@ -8,6 +8,7 @@ pub(crate) mod pdb;
 pub(crate) mod pod;
 pub(crate) mod pvc;
 pub(crate) mod runtime;
+pub(crate) mod runtime_credentials;
 pub(crate) mod service;
 
 #[cfg(test)]

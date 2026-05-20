@@ -74,6 +74,7 @@ pub(crate) async fn run(cli: Cli) -> Result<()> {
         client: client.clone(),
         metrics: metrics_svc.clone(),
         runtime_image: runtime_image.clone(),
+        operator_namespace: cli.namespace.clone(),
         poller,
     });
     let cluster_ctx = Arc::new(ClusterCtx {

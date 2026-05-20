@@ -15,9 +15,10 @@ use crate::children::labels::{
 };
 use crate::children::pod::{
     container_security_context, env_from, env_vars, optional_affinity, optional_btree_map, optional_tolerations,
-    pod_security_context, resource_requirements,
+    pod_security_context, resource_requirements, runtime_password_env_vars,
 };
 use crate::children::pvc::{self, PvcSpec};
+use crate::children::runtime_credentials::RuntimeCredential;
 use crate::crd::spec::MarsService;
 use crate::error::Result;
 
@@ -32,6 +33,7 @@ pub(crate) fn build(
     config_checksum: &str,
     fs_store: bool,
     image: &str,
+    runtime_credentials: &[RuntimeCredential],
     owner_ref: OwnerReference,
 ) -> Result<CompilerChildren> {
     let svc = cr
@@ -156,7 +158,7 @@ pub(crate) fn build(
             "--config".into(),
             "/etc/mars/mars.json".into(),
         ]),
-        env: Some(env_vars(&cr.spec.compiler.env)),
+        env: Some(merge_env(runtime_credentials, &cr.spec.compiler.env)),
         env_from: Some(env_from(&cr.spec.compiler.env_from)),
         resources: cr.spec.compiler.resources.as_ref().map(resource_requirements),
         security_context: Some(container_security_context()),
@@ -211,6 +213,19 @@ pub(crate) fn build(
         cache_pvc,
         work_pvc,
     })
+}
+
+/// projected runtime password env first (so user-supplied env can still
+/// override on name collision, since later entries don't replace earlier ones
+/// at apply time - kubernetes resolves a duplicate name by taking the last
+/// entry's value, which is the user-supplied form).
+fn merge_env(
+    runtime_credentials: &[RuntimeCredential],
+    user: &[crate::crd::k8s::EnvVarSpec],
+) -> Vec<k8s_openapi::api::core::v1::EnvVar> {
+    let mut out = runtime_password_env_vars(runtime_credentials);
+    out.extend(env_vars(user));
+    out
 }
 
 #[cfg(test)]

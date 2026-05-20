@@ -4,6 +4,34 @@ use super::*;
 use crate::children::test_support;
 
 #[test]
+fn build_projects_runtime_password_env_for_single_source() {
+    let cr = test_support::cr("demo", "svc-ns");
+    let creds = vec![test_support::runtime_credential(
+        "pg",
+        "demo-cluster-pg-runtime-credentials",
+    )];
+    let kids = build(
+        &cr,
+        "abc",
+        false,
+        test_support::TEST_IMAGE,
+        &creds,
+        test_support::owner_ref(),
+    )
+    .unwrap();
+    let env = test_support::pod_spec(&kids.deployment).containers[0]
+        .env
+        .as_ref()
+        .unwrap();
+    let names: Vec<&str> = env.iter().map(|e| e.name.as_str()).collect();
+    assert!(names.contains(&"MARS_RUNTIME_PASSWORD"), "got {names:?}");
+    assert!(names.contains(&"MARS_RUNTIME_PASSWORD_PG"), "got {names:?}");
+    let entry = env.iter().find(|e| e.name == "MARS_RUNTIME_PASSWORD").unwrap();
+    let secret_ref = entry.value_from.as_ref().unwrap().secret_key_ref.as_ref().unwrap();
+    assert_eq!(secret_ref.name, "demo-cluster-pg-runtime-credentials");
+}
+
+#[test]
 fn build_yields_three_children_named_per_instance() {
     let cr = test_support::cr("demo", "svc-ns");
     let kids = build(
@@ -11,6 +39,7 @@ fn build_yields_three_children_named_per_instance() {
         "deadbeef",
         false,
         test_support::TEST_IMAGE,
+        &[],
         test_support::owner_ref(),
     )
     .unwrap();
@@ -34,6 +63,7 @@ fn build_propagates_config_checksum_to_pod_template_annotation() {
         "abc123",
         false,
         test_support::TEST_IMAGE,
+        &[],
         test_support::owner_ref(),
     )
     .unwrap();
@@ -54,6 +84,7 @@ fn build_missing_metadata_name_errors() {
         "abc123",
         false,
         test_support::TEST_IMAGE,
+        &[],
         test_support::owner_ref(),
     ) {
         Err(crate::error::OperatorError::MissingField(f)) => assert_eq!(f, "metadata.name"),
@@ -70,6 +101,7 @@ fn build_without_images_config_map_omits_images_volume() {
         "deadbeef",
         false,
         test_support::TEST_IMAGE,
+        &[],
         test_support::owner_ref(),
     )
     .unwrap();
@@ -88,6 +120,7 @@ fn build_with_images_config_map_mounts_read_only() {
         "deadbeef",
         false,
         test_support::TEST_IMAGE,
+        &[],
         test_support::owner_ref(),
     )
     .unwrap();
@@ -120,6 +153,7 @@ fn build_omits_scheduling_fields_when_unset() {
         "deadbeef",
         false,
         test_support::TEST_IMAGE,
+        &[],
         test_support::owner_ref(),
     )
     .unwrap();
@@ -159,6 +193,7 @@ fn build_propagates_node_selector_tolerations_and_affinity() {
         "deadbeef",
         false,
         test_support::TEST_IMAGE,
+        &[],
         test_support::owner_ref(),
     )
     .unwrap();
@@ -189,6 +224,7 @@ fn build_surfaces_malformed_affinity_as_json_error() {
         "deadbeef",
         false,
         test_support::TEST_IMAGE,
+        &[],
         test_support::owner_ref(),
     ) {
         Err(crate::error::OperatorError::Json(_)) => {}
