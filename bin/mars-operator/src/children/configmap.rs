@@ -1,6 +1,6 @@
-//! ConfigMap builder. The rendered `mars.yaml` carries `${VAR}` placeholders
-//! verbatim so the pod's `mars_config::load` substitutes against the real
-//! environment at startup.
+//! ConfigMap builder. The rendered `mars.json` carries `${VAR}` placeholders
+//! verbatim so the pod's loader substitutes against the real environment at
+//! startup.
 
 use std::collections::BTreeMap;
 
@@ -24,11 +24,11 @@ pub(crate) fn build(cr: &MarsService, config: &JsonValue, owner_ref: OwnerRefere
         .ok_or_else(|| crate::error::OperatorError::MissingField("metadata.name".into()))?;
     let ns = cr.metadata.namespace.clone();
 
-    let yaml = crate::config::canonicalize_yaml(config)?;
-    let checksum = blake3::hash(yaml.as_bytes()).to_hex().to_string();
+    let json = crate::config::canonicalize_json(config)?;
+    let checksum = blake3::hash(json.as_bytes()).to_hex().to_string();
 
     let mut data: BTreeMap<String, String> = BTreeMap::new();
-    data.insert("mars.yaml".into(), yaml);
+    data.insert("mars.json".into(), json);
 
     let cm = ConfigMap {
         metadata: ObjectMeta {

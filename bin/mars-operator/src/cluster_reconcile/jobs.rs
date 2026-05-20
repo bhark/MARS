@@ -134,9 +134,9 @@ fn build_configmap(
     config: &JsonValue,
     owner: OwnerReference,
 ) -> Result<ConfigMap> {
-    let yaml = crate::config::canonicalize_yaml(config)?;
+    let json = crate::config::canonicalize_json(config)?;
     let mut data: BTreeMap<String, String> = BTreeMap::new();
-    data.insert("mars.yaml".into(), yaml);
+    data.insert("mars.json".into(), json);
     Ok(ConfigMap {
         metadata: ObjectMeta {
             name: Some(cluster_bootstrap_configmap_name(cluster_name, source_id)),
@@ -172,7 +172,7 @@ fn build_job(
     let container = Container {
         name: "bootstrap".into(),
         image: Some(image.into()),
-        args: Some(vec!["setup".into(), "--config".into(), "/etc/mars/mars.yaml".into()]),
+        args: Some(vec!["setup".into(), "--config".into(), "/etc/mars/mars.json".into()]),
         env: Some(vec![
             EnvVar {
                 name: "MARS_ADMIN_DSN".into(),
@@ -201,8 +201,8 @@ fn build_job(
         ]),
         volume_mounts: Some(vec![VolumeMount {
             name: "config".into(),
-            mount_path: "/etc/mars/mars.yaml".into(),
-            sub_path: Some("mars.yaml".into()),
+            mount_path: "/etc/mars/mars.json".into(),
+            sub_path: Some("mars.json".into()),
             read_only: Some(true),
             ..Default::default()
         }]),

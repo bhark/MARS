@@ -82,8 +82,8 @@ pub(crate) fn build(
     let mut mounts = vec![
         VolumeMount {
             name: "config".into(),
-            mount_path: "/etc/mars/mars.yaml".into(),
-            sub_path: Some("mars.yaml".into()),
+            mount_path: "/etc/mars/mars.json".into(),
+            sub_path: Some("mars.json".into()),
             read_only: Some(true),
             ..Default::default()
         },
@@ -144,7 +144,7 @@ pub(crate) fn build(
             "--mode".into(),
             "runtime".into(),
             "--config".into(),
-            "/etc/mars/mars.yaml".into(),
+            "/etc/mars/mars.json".into(),
         ]),
         env: Some(env_vars(&cr.spec.runtime.env)),
         env_from: Some(env_from(&cr.spec.runtime.env_from)),

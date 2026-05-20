@@ -2937,6 +2937,7 @@ dependencies = [
  "kube",
  "kube-lease-manager",
  "mars-config",
+ "mars-config-cue",
  "mars-definition-source",
  "mars-definition-source-configmap",
  "mars-definition-source-git",

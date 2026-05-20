@@ -1,11 +1,16 @@
 //! Produce the effective `mars_config::Config` payload for one reconcile.
 //!
-//! Resolves the `MarsServiceCluster` catalog + the `RenderDefinition` source,
-//! composes them into a `Config`, and returns a `serde_json::Value` so the
-//! ConfigMap builder and downstream validators consume one shape.
+//! Resolves the `MarsServiceCluster` catalog + the CUE-module
+//! `RenderDefinition` source, evaluates it via `mars-config-cue`, composes
+//! the result against the cluster catalog into a `Config`, and returns a
+//! `serde_json::Value` so the ConfigMap builder and downstream validators
+//! consume one shape.
+
+use std::collections::BTreeMap;
 
 use kube::api::Api;
 use mars_config::RenderDefinition;
+use mars_config_cue::{ConfigCueError, CueEntry};
 use mars_definition_source::DefinitionSource;
 use serde_json::Value as JsonValue;
 use tracing::info;
@@ -56,30 +61,44 @@ pub(crate) async fn compose_from_source(
     definition_spec: &DefinitionSpec,
     source: &dyn DefinitionSource,
 ) -> Result<EffectiveConfig> {
-    // C.1 bridge: the port now returns a multi-file module, but CUE
-    // evaluation (C.2) is not wired yet. Read the entry file only and
-    // continue parsing it as YAML; sibling files are intentionally
-    // ignored until the evaluator lands.
     let module = source.fetch().await?;
     let revision = module.revision.clone();
-    let entry = module
-        .entry_bytes()
-        .map_err(|e| OperatorError::DefinitionDecode(format!("missing entry: {e}")))?;
-    let yaml = std::str::from_utf8(entry)
-        .map_err(|e| OperatorError::DefinitionDecode(format!("definition payload not utf-8: {e}")))?;
-    let def = RenderDefinition::from_yaml(yaml)
-        .map_err(|e| OperatorError::DefinitionDecode(format!("parse RenderDefinition: {e}")))?;
+
+    // every file in the module must be utf-8: cue source is text. decode up
+    // front so the cue adapter sees a clean `BTreeMap<String, String>`.
+    let mut files: BTreeMap<String, String> = BTreeMap::new();
+    for (name, bytes) in &module.files {
+        let text = std::str::from_utf8(bytes)
+            .map_err(|e| OperatorError::DefinitionDecode(format!("module file {name:?} is not utf-8: {e}")))?;
+        files.insert(name.clone(), text.to_string());
+    }
+    let entry = module.entry.clone();
+
+    let value = mars_config_cue::evaluate(CueEntry::MultiFile { files, entry }).map_err(map_cue_error)?;
+
+    let render_value = value.get("render").cloned().ok_or_else(|| {
+        OperatorError::DefinitionDecode("CUE evaluation produced no top-level `render:` field".into())
+    })?;
+    let def: RenderDefinition = serde_json::from_value(render_value)
+        .map_err(|e| OperatorError::DefinitionDecode(format!("deserialize RenderDefinition: {e}")))?;
 
     let adapter = definition_adapter_label(definition_spec);
     info!(adapter = adapter, revision = %revision, "resolved RenderDefinition");
 
     let config = compose_config(cr, cluster, def)?;
-    let value = serde_json::to_value(&config)?;
+    let composed = serde_json::to_value(&config)?;
 
     Ok(EffectiveConfig {
-        config: value,
+        config: composed,
         definition: ResolvedDefinition { adapter, revision },
     })
+}
+
+fn map_cue_error(err: ConfigCueError) -> OperatorError {
+    match err {
+        ConfigCueError::Eval { diagnostics } => OperatorError::DefinitionEval { diagnostics },
+        other => OperatorError::DefinitionDecode(format!("cue evaluate: {other}")),
+    }
 }
 
 fn definition_adapter_label(spec: &DefinitionSpec) -> &'static str {

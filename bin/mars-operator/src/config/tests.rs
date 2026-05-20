@@ -1,4 +1,4 @@
-#![allow(clippy::unwrap_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use super::*;
 
@@ -39,12 +39,12 @@ fn strip_placeholders_leaves_unclosed_placeholder_literal() {
 }
 
 #[test]
-fn canonicalize_yaml_round_trips() {
+fn canonicalize_json_sorts_keys() {
     let v = serde_json::json!({"b": 1, "a": 2});
-    let s = canonicalize_yaml(&v).unwrap();
-    // both keys present; serialisation succeeds. exact ordering depends
-    // on serde_json::Value which preserves insertion order in our deps,
-    // so we don't assert key ordering here.
-    assert!(s.contains("a:"));
-    assert!(s.contains("b:"));
+    let s = canonicalize_json(&v).unwrap();
+    // serde_json's default Map is BTreeMap-backed in this workspace, so
+    // keys come out in lexical order at every level.
+    let a_at = s.find("\"a\"").expect("a present");
+    let b_at = s.find("\"b\"").expect("b present");
+    assert!(a_at < b_at, "expected a before b in {s}");
 }

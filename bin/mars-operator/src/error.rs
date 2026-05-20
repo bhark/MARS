@@ -1,5 +1,7 @@
 //! Error type used by the reconcile loop.
 
+use mars_config_cue::CueDiagnostic;
+
 use crate::compose::ComposeError;
 use crate::crd::spec::SpecValidationError;
 use crate::definition::ResolveError;
@@ -40,8 +42,28 @@ pub(crate) enum OperatorError {
     #[error("definition decode: {0}")]
     DefinitionDecode(String),
 
+    #[error("definition eval: {}", FormatDiagnostics(diagnostics))]
+    DefinitionEval { diagnostics: Vec<CueDiagnostic> },
+
     #[error("compose: {0}")]
     Compose(#[from] ComposeError),
+}
+
+struct FormatDiagnostics<'a>(&'a [CueDiagnostic]);
+
+impl std::fmt::Display for FormatDiagnostics<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.0.is_empty() {
+            return write!(f, "CUE evaluation failed (no diagnostics)");
+        }
+        for (i, d) in self.0.iter().enumerate() {
+            if i > 0 {
+                writeln!(f)?;
+            }
+            write!(f, "{d}")?;
+        }
+        Ok(())
+    }
 }
 
 impl From<ManagerError> for OperatorError {
@@ -67,6 +89,7 @@ impl OperatorError {
             OperatorError::DefinitionResolve(_) => "definition_resolve",
             OperatorError::DefinitionFetch(_) => "definition_fetch",
             OperatorError::DefinitionDecode(_) => "definition_decode",
+            OperatorError::DefinitionEval { .. } => "definition_eval",
             OperatorError::Compose(_) => "compose",
         }
     }
