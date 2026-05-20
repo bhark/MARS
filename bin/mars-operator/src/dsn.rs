@@ -160,7 +160,7 @@ fn accept_non_sentinel(s: &str) -> Option<String> {
 }
 
 /// Replace `${VAR}` / `${VAR:-default}` tokens with a sentinel so a templated
-/// DSN still parses. Mirrors the parser in `crate::config::strip_placeholders`
+/// DSN still parses. Mirrors the parser in `crate::config_json::strip_placeholders`
 /// but emits a private sentinel we recognise on the way out.
 fn strip_placeholders(src: &str) -> String {
     let bytes = src.as_bytes();

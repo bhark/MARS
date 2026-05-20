@@ -24,7 +24,7 @@ pub(crate) fn build(cr: &MarsService, config: &JsonValue, owner_ref: OwnerRefere
         .ok_or_else(|| crate::error::OperatorError::MissingField("metadata.name".into()))?;
     let ns = cr.metadata.namespace.clone();
 
-    let json = crate::config::canonicalize_json(config)?;
+    let json = crate::config_json::canonicalize_json(config)?;
     let checksum = blake3::hash(json.as_bytes()).to_hex().to_string();
 
     let mut data: BTreeMap<String, String> = BTreeMap::new();

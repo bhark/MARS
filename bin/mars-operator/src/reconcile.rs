@@ -112,7 +112,7 @@ async fn reconcile_inner(cr: Arc<MarsService>, ctx: Arc<Ctx>) -> Result<Action> 
         resolved.definition.adapter, resolved.definition.revision
     );
 
-    if let Err(e) = crate::config::validate(&resolved.config) {
+    if let Err(e) = crate::config_json::validate(&resolved.config) {
         let msg = e.to_string();
         warn!(svc = %svc_name, "effective config invalid: {msg}");
         return surface_config_invalid(&ctx, &svc_name, &ns, generation, &resolved.definition, &msg).await;

@@ -113,7 +113,7 @@ async fn happy_path_composes_round_trippable_config() {
 
     assert_eq!(out.definition.adapter, "inline");
     assert_eq!(out.definition.revision, "rev-1");
-    let json = crate::config::canonicalize_json(&out.config).expect("canonicalise");
+    let json = crate::config_json::canonicalize_json(&out.config).expect("canonicalise");
     let _: mars_config::Config = serde_json::from_str(&json).expect("re-parse composed config");
 }
 
@@ -135,7 +135,7 @@ async fn configmap_dry_run_matches_composed_config_byte_for_byte() {
     let out = compose_from_source(&cr, &cluster, &spec, &fake)
         .await
         .expect("compose ok");
-    let expected_json = crate::config::canonicalize_json(&out.config).expect("canonicalise");
+    let expected_json = crate::config_json::canonicalize_json(&out.config).expect("canonicalise");
 
     let (cm, _) = configmap::build(&cr, &out.config, test_support::owner_ref()).expect("build cm");
     let data = cm.data.expect("cm has data");

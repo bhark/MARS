@@ -123,7 +123,7 @@ pub(crate) fn synthesise_config(plan: &CatalogBootstrapPlan) -> Result<JsonValue
     });
     // structural validation: keeps a malformed catalog from rolling a
     // crashlooping Job. mirrors the per-service validate flow.
-    crate::config::validate(&cfg)?;
+    crate::config_json::validate(&cfg)?;
     Ok(cfg)
 }
 
@@ -134,7 +134,7 @@ fn build_configmap(
     config: &JsonValue,
     owner: OwnerReference,
 ) -> Result<ConfigMap> {
-    let json = crate::config::canonicalize_json(config)?;
+    let json = crate::config_json::canonicalize_json(config)?;
     let mut data: BTreeMap<String, String> = BTreeMap::new();
     data.insert("mars.json".into(), json);
     Ok(ConfigMap {
