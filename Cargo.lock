@@ -2764,6 +2764,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "mars-config-cue"
+version = "0.0.0-dev"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.18",
+]
+
+[[package]]
 name = "mars-definition-source"
 version = "0.0.0-dev"
 dependencies = [
