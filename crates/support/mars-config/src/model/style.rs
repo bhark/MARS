@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 /// stack, and `label` has its own field set.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum StyleEntry {
     /// `type: label` - label glyph style.
     Label(LabelStyle),

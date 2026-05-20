@@ -10,6 +10,7 @@ use crate::stroke::{BlendMode, GeomTransform, LineCap, LineJoin, StrokeGap};
 
 /// Polygon / line / point fill+stroke style.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Style {
     #[serde(default)]
     pub fill: Option<FillPaint>,

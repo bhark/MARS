@@ -20,6 +20,7 @@ pub fn default_binding_source_id() -> SourceId {
 /// at config, not at adapter probes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum VectorFileFormat {
     /// FlatGeobuf (`.fgb`). Cloud-native, spatially indexed.
     FlatGeobuf,
@@ -44,6 +45,7 @@ pub enum VectorFileFormat {
 /// under [`Self::kind`] and is selected by the `kind:` discriminator on the
 /// wire.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct SourceBinding {
     /// Identifier of the configured source that feeds this binding. Must
     /// resolve against the service-level `sources:` list. Defaults to
@@ -131,6 +133,7 @@ pub struct SourceBinding {
 /// malformed inputs at deserialize time rather than runtime validation.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum BindingKind {
     /// PostGIS table reference. Pulls from `<schema>.<table>` (single-segment
     /// names route to `public`); change-feed compatible.
@@ -198,6 +201,7 @@ pub const DEFAULT_SIDECAR_SIZE_WARN_BYTES: u64 = 8 * 1024 * 1024 * 1024;
 /// incident.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum MissingPagePolicy {
     /// Log a warning and proceed; the next reconciliation pass will heal
     /// the binding when it scans the source.
@@ -220,6 +224,7 @@ pub enum MissingPagePolicy {
 /// can land without reshaping the binding surface.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum SimplifierKind {
     /// Per-part Douglas-Peucker. The default; produces independent simplified
     /// parts per feature without considering shared edges between features.
@@ -302,6 +307,7 @@ impl SourceBinding {
 /// `geometry_min_size_m`, simplified to `vertex_tolerance_m`) and a label
 /// set (candidates retained at or above `label_min_priority`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct DecimationLevelConfig {
     /// Decimation level index. Level 0 is the raw (canonical) materialisation.
     pub level: u8,

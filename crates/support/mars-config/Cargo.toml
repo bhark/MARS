@@ -22,6 +22,19 @@ thiserror   = { workspace = true }
 serde_yaml_ng = { workspace = true }
 humantime   = { workspace = true }
 regex       = { workspace = true }
+schemars    = { workspace = true, optional = true }
+# emit-schema bin writes the rendered schema as pretty json.
+serde_json  = { workspace = true, optional = true }
+
+[features]
+# json-schema emission for the wire-format DTOs. opt-in: default builds keep
+# schemars out of the dependency graph. enables the `emit-schema` bin.
+schema = ["dep:schemars", "dep:serde_json", "mars-types/schema", "mars-style/schema"]
+
+[[bin]]
+name = "emit-schema"
+path = "src/bin/emit-schema.rs"
+required-features = ["schema"]
 
 [dev-dependencies]
 tempfile = { workspace = true }

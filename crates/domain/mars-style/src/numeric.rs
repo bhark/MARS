@@ -11,9 +11,32 @@ use std::fmt;
 /// Numeric source: a static literal, or a column reference resolved at
 /// render time.
 #[derive(Debug, Clone, PartialEq)]
+// hand-coded visitor accepts a number, `"[col]"` string, or tagged map.
+// schema stub captures the three accepted shapes as an untagged union.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(with = "NumericFieldSchema"))]
 pub enum NumericField {
     Static(f32),
     Attribute(String),
+}
+
+#[cfg(feature = "schema")]
+#[derive(schemars::JsonSchema)]
+#[schemars(untagged)]
+#[allow(dead_code)]
+enum NumericFieldSchema {
+    Static(f32),
+    AttributeRef(String),
+    Tagged(NumericFieldSchemaTagged),
+}
+
+#[cfg(feature = "schema")]
+#[derive(schemars::JsonSchema)]
+#[schemars(tag = "kind", rename_all = "snake_case")]
+#[allow(dead_code)]
+enum NumericFieldSchemaTagged {
+    Static { value: f32 },
+    Attribute { column: String },
 }
 
 impl NumericField {

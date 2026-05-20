@@ -5,6 +5,7 @@ use crate::units;
 
 /// External interface toggles.
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Interfaces {
     /// WMS endpoint config.
     #[serde(default)]
@@ -25,6 +26,7 @@ pub struct Interfaces {
 /// otherwise the listed exact origins are reflected when the request
 /// `Origin` header matches.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct CorsConfig {
     /// Permitted origins. Use `["*"]` for a wildcard policy or an explicit
     /// list of `scheme://host[:port]` strings. Empty = effectively no
@@ -47,6 +49,7 @@ fn default_cors_methods() -> Vec<String> {
 
 /// WMS endpoint configuration.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct WmsConfig {
     /// Whether the endpoint is mounted.
     pub enabled: bool,
@@ -72,6 +75,7 @@ pub struct WmsConfig {
 
 /// WMTS endpoint configuration.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct WmtsConfig {
     /// Whether the endpoint is mounted.
     pub enabled: bool,
@@ -88,6 +92,7 @@ pub struct WmtsConfig {
 
 /// Final tile cache configuration.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct TileCacheConfig {
     /// Whether the tile cache is enabled.
     pub enabled: bool,

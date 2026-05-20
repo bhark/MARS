@@ -2756,7 +2756,9 @@ dependencies = [
  "mars-style",
  "mars-types",
  "regex",
+ "schemars 1.2.1",
  "serde",
+ "serde_json",
  "serde_yaml_ng",
  "temp-env",
  "tempfile",
@@ -3190,6 +3192,7 @@ name = "mars-style"
 version = "0.0.0-dev"
 dependencies = [
  "mars-expr",
+ "schemars 1.2.1",
  "serde",
  "serde_json",
  "serde_yaml_ng",
@@ -3235,6 +3238,7 @@ dependencies = [
 name = "mars-types"
 version = "0.0.0-dev"
 dependencies = [
+ "schemars 1.2.1",
  "serde",
  "serde_json",
  "thiserror 2.0.18",

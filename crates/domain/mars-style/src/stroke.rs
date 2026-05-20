@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum LineCap {
     Butt,
     Round,
@@ -12,6 +13,7 @@ pub enum LineCap {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum LineJoin {
     Miter,
     Round,
@@ -24,6 +26,7 @@ pub enum LineJoin {
 /// rasteriser's blend-mode enum (tiny-skia today).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "kebab-case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum BlendMode {
     #[default]
     SourceOver,
@@ -40,6 +43,7 @@ pub enum BlendMode {
 /// `|gap|`; the sign carries direction in mapserver but is not modelled
 /// here) and `INITIALGAP` -> `initial_px`.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct StrokeGap {
     /// Arc-length distance between successive marker stamps in pixels.
     pub interval_px: f32,
@@ -54,6 +58,7 @@ pub struct StrokeGap {
 /// (when set) at each derived position; line/polygon paint is suppressed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum GeomTransform {
     /// First vertex of every part / ring.
     Start,

@@ -5,6 +5,7 @@ use super::{LayerLabel, ScaleWindow};
 
 /// Layer class.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Class {
     /// Class identifier.
     pub name: String,
@@ -38,6 +39,7 @@ pub struct Class {
 /// `DrawOp` per pass in declared order.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum ClassStyle {
     /// Reference to a named style entry (`type: ref`, `name: <id>`).
     Ref {

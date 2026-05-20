@@ -10,6 +10,7 @@ use super::wms::{Attribution, AuthorityRef, IdentifierRef, IncludeItems, Metadat
 
 /// Service-level OWS metadata. Surfaced into both WMS and WMTS capabilities.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ServiceOws {
     /// Service-level keywords surfaced in WMS `<KeywordList>` and WMTS
     /// `ows:Keywords`. Empty = element omitted.
@@ -46,6 +47,7 @@ impl ServiceOws {
 /// grep-able.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Ord, PartialOrd, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum ServiceOp {
     WmsGetMap,
     WmsGetCapabilities,
@@ -81,6 +83,7 @@ impl ServiceOp {
 /// shared across every OWS-family protocol; WMS-only extras (opaque,
 /// advertised CRS list, GFI legacy opt-in) live on [`super::LayerWms`].
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct LayerOws {
     /// Per-layer keywords surfaced into both WMS `<KeywordList>` and WMTS
     /// `ows:Keywords`. Empty = element omitted.

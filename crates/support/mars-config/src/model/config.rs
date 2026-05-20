@@ -12,6 +12,7 @@ use crate::model::{
 /// and the runtime-facing struct consumed by `bin/mars`. Also the composition
 /// target of `compose(RenderDefinition, Deployment)`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Config {
     /// Service identity and capabilities metadata.
     pub service: ServiceMeta,
@@ -59,6 +60,7 @@ pub struct Config {
 ///
 /// Composed back into a runnable [`Config`] via [`compose`].
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct RenderDefinition {
     /// Service identity and capabilities metadata.
     pub service: ServiceMeta,
@@ -86,6 +88,7 @@ pub struct RenderDefinition {
 /// state: source DSNs, artifact store endpoint, cache config, observability,
 /// runtime/compiler tuning, and the cluster-default reprojection allowlist.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Deployment {
     /// Configured data sources (DSN, change_feed, bootstrap, pool tuning,
     /// vectorfile cache_dir/polling).

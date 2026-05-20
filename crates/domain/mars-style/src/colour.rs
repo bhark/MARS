@@ -10,6 +10,9 @@ use crate::StyleError;
 /// Hex colour as parsed from `#rrggbb` or `#rrggbbaa`. Serialises back to the
 /// canonical `#rrggbb` form when alpha is opaque, `#rrggbbaa` otherwise.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+// hand-coded ser/de emits a hex string; schema mirrors that wire form.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(with = "String"))]
 pub struct Colour {
     pub r: u8,
     pub g: u8,
@@ -84,6 +87,10 @@ impl<'de> Deserialize<'de> for Colour {
 /// and the `pattern/` dispatcher; the runtime is responsible for picking
 /// the right DrawOp variant per fill paint.
 #[derive(Debug, Clone, PartialEq)]
+// hand-coded ser/de accepts a hex string or a tagged map; the schema stub
+// captures the tagged-map shape and falls back to string for `Solid`.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(with = "FillPaintSchema"))]
 pub enum FillPaint {
     Solid(Colour),
     Hatch {
@@ -195,6 +202,36 @@ impl<'de> serde::de::Visitor<'de> for FillPaintVisitor {
             Tagged::Image { name } => FillPaint::Image { name },
         })
     }
+}
+
+// stub mirroring the runtime visitor's accepted shapes (hex string or tagged
+// map). only compiled when emitting json-schema so it carries no runtime cost.
+#[cfg(feature = "schema")]
+#[derive(schemars::JsonSchema)]
+#[schemars(untagged)]
+#[allow(dead_code)]
+enum FillPaintSchema {
+    Hex(String),
+    Tagged(FillPaintSchemaTagged),
+}
+
+#[cfg(feature = "schema")]
+#[derive(schemars::JsonSchema)]
+#[schemars(tag = "kind", rename_all = "snake_case")]
+#[allow(dead_code)]
+enum FillPaintSchemaTagged {
+    Solid {
+        colour: Colour,
+    },
+    Hatch {
+        spacing: f32,
+        angle_deg: f32,
+        line_width: f32,
+        colour: Colour,
+    },
+    Image {
+        name: String,
+    },
 }
 
 #[cfg(test)]

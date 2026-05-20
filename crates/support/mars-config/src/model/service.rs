@@ -7,6 +7,7 @@ use super::wms::ServiceWms;
 /// operator contact and rendering settings; capabilities-shaped metadata
 /// lives on [`Self::ows`] (cross-protocol) and [`Self::wms`] (WMS-only).
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ServiceMeta {
     /// Service slug used in URLs and manifest paths.
     pub name: String,
@@ -94,6 +95,7 @@ fn default_scale_dpi() -> f64 {
 /// scans for TrueType faces, and whether the vendored DejaVu Sans fallback
 /// is registered last so labels never depend on system fontconfig.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Fonts {
     /// Directories to walk for `.ttf` / `.otf` faces.
     #[serde(default)]
@@ -119,6 +121,7 @@ fn default_bundle_default() -> bool {
 /// Full operator contact block. All fields optional; empty fields drop out of
 /// the emitted XML. Mirrors MapServer's `ows_contact*` / `ows_address*` keys.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ContactInfo {
     #[serde(default)]
     pub person: String,
@@ -153,6 +156,7 @@ impl ContactInfo {
 
 /// Postal address fields. Matches MapServer `ows_address*` keys 1:1.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Address {
     #[serde(default, rename = "type")]
     pub type_: String,

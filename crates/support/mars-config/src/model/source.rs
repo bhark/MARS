@@ -20,6 +20,7 @@ fn default_source_id() -> SourceId {
 /// service (e.g. a postgis source alongside a vectorfile source) and each
 /// layer binding picks which one feeds it via [`super::layer::SourceBinding::source`].
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Source {
     /// Stable identifier referenced by per-layer bindings. Must be unique
     /// across the `sources:` list. Defaults to [`DEFAULT_SOURCE_ID`] when
@@ -41,6 +42,7 @@ pub struct Source {
 /// new backend.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum SourceBackend {
     /// PostGIS-backed source. Logical-replication aware.
     Postgis(PostgisBackend),
@@ -53,6 +55,7 @@ pub enum SourceBackend {
 
 /// PostGIS-backed source configuration.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct PostgisBackend {
     /// Database connection string.
     pub dsn: String,
@@ -74,6 +77,7 @@ pub struct PostgisBackend {
 /// binding via `uri:` / `format:` / `source_crs:`; this block carries only
 /// adapter-wide settings (cache location, polling cadence).
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct VectorFileBackend {
     /// Local on-disk cache root. Keyed by (uri, etag); repeated compile
     /// passes reuse cached bodies. Required.
@@ -141,6 +145,7 @@ impl Source {
 /// Connection-pool tuning surface for source adapters. All fields are optional;
 /// adapters fall back to library defaults when a value is not set.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct SourcePool {
     /// Maximum number of connections held by the pool.
     #[serde(default)]
@@ -166,6 +171,7 @@ pub struct SourcePool {
 
 /// Change-feed configuration.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ChangeFeed {
     /// Change-feed kind (e.g. `pgoutput`, `polling`).
     #[serde(rename = "type")]
@@ -193,6 +199,7 @@ impl ChangeFeed {
 /// publication and slot names themselves live on [`ChangeFeed`] so the
 /// subscriber and bootstrap cannot drift.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Bootstrap {
     /// Login role to provision with REPLICATION + SELECT on the listed schemas.
     pub role: String,

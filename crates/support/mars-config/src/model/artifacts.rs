@@ -5,6 +5,7 @@ use crate::units;
 
 /// Artifact storage configuration.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Artifacts {
     /// Long-term artifact store.
     pub store: ArtifactStore,
@@ -14,6 +15,7 @@ pub struct Artifacts {
 
 /// Long-term artifact store config.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ArtifactStore {
     /// Store kind (`s3`, `fs`, ...).
     #[serde(rename = "type")]
@@ -49,6 +51,7 @@ pub struct ArtifactStore {
 
 /// Local artifact cache config.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ArtifactCache {
     /// Cache directory.
     pub path: String,

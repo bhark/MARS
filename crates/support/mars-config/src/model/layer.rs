@@ -18,6 +18,7 @@ use super::wms::LayerWms;
 /// Layer definition. Carries identity, geometry binding and rendering data;
 /// WMS-protocol metadata and per-operation gating live on [`Self::wms`].
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Layer {
     /// Stable layer identifier.
     pub name: LayerId,
@@ -97,6 +98,7 @@ impl Layer {
 /// Half-open scale window with denominator bounds. Shared by [`Layer`],
 /// [`Class`] and [`SourceBinding`].
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ScaleWindow {
     /// Inclusive lower bound on scale denominator.
     #[serde(default)]

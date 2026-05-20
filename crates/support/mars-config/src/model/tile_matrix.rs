@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 
 /// Tile-matrix-set definition.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct TileMatrixSet {
     /// CRS the matrix set is defined in.
     pub crs: CrsCode,
@@ -16,6 +17,7 @@ pub struct TileMatrixSet {
 
 /// Single tile-matrix level.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct TileMatrixLevel {
     /// Zoom-level index.
     pub id: u32,

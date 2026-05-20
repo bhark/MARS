@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 
 /// Observability settings.
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Observability {
     /// `info`, `debug`, ...
     #[serde(default)]
@@ -19,6 +20,7 @@ pub struct Observability {
 
 /// OTLP tracing configuration.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct TracingConfig {
     /// Tracing kind (`otlp`).
     #[serde(rename = "type")]

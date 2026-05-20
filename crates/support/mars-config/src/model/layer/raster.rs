@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 /// compositing knobs. The `locator` is opaque at this layer; the adapter
 /// chosen by the bin interprets it (URL template, COG key, etc.).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct RasterLayerSpec {
     /// Tile source binding.
     pub source: RasterSourceBinding,
@@ -17,6 +18,7 @@ pub struct RasterLayerSpec {
 /// onto a backend-side locator interpreted by whichever `RasterSource`
 /// adapter the bin registers for that collection.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct RasterSourceBinding {
     /// Logical collection identifier the bin maps to a `RasterSource` impl.
     pub collection: SourceCollectionId,

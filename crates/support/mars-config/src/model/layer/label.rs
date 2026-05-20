@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 
 /// Label declaration on a layer.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct LayerLabel {
     /// Reference or inline label style.
     pub style: LabelStyleAttach,
@@ -18,6 +19,7 @@ pub struct LayerLabel {
 /// `type: ref` plus `name`, or `type: inline` plus all `LabelStyle` fields flat.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum LabelStyleAttach {
     /// Reference to a named label style (`type: ref`).
     Ref {

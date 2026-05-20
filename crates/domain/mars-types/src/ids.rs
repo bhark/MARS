@@ -11,6 +11,8 @@ macro_rules! impl_string_newtype {
         $(#[$meta])*
         #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, ::serde::Serialize)]
         #[serde(transparent)]
+        #[cfg_attr(feature = "schema", derive(::schemars::JsonSchema))]
+        #[cfg_attr(feature = "schema", schemars(transparent))]
         $vis struct $name(::std::sync::Arc<str>);
 
         impl $name {

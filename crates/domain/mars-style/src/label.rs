@@ -8,6 +8,7 @@ use crate::scaled::ScaledSize;
 
 /// Label-typed style.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct LabelStyle {
     pub font_family: String,
     /// Font size in pixels. `ScaledSize` so authored sizes can attenuate
@@ -121,6 +122,7 @@ pub struct ResolvedLabelStyle {
 /// perimeter positions in mapserver order. Mirrors mapserver's `POSITION`.
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum AnchorPosition {
     Ul,
     Uc,
@@ -136,6 +138,7 @@ pub enum AnchorPosition {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Halo {
     // accept either `colour` or `color`; examples use the US spelling.
     #[serde(alias = "color")]
@@ -146,6 +149,7 @@ pub struct Halo {
 /// Label placement strategy.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum Placement {
     /// Single-anchor placement at the geometry's representative point.
     Point,
@@ -186,6 +190,7 @@ impl Placement {
 /// local tangent.
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum LineAngleMode {
     /// Rotate the whole run as a single block at the sample's local
     /// tangent. Cheap; mirrors mapserver's `ANGLE AUTO`.
@@ -199,6 +204,7 @@ pub enum LineAngleMode {
 /// Polygon-label anchor strategy.
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum PolygonStrategy {
     /// Pole-of-inaccessibility (Mapbox polylabel): iterative interior-point
     /// search. Always lands inside the polygon, even on L-shapes, donuts, and
@@ -219,6 +225,7 @@ pub enum PolygonStrategy {
 /// geometry is meaningless.
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum LabelSurvival {
     /// Label retained at this level regardless of geometry pruning.
     #[default]

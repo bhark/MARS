@@ -7,6 +7,7 @@ use crate::units;
 
 /// Compiler settings.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Compiler {
     /// Window over which incremental change events are batched before
     /// publishing a manifest. Unit-suffixed duration (`5min`, `30s`).
@@ -138,6 +139,7 @@ pub struct Compiler {
 /// it (capped by `compiler.reconcile_max_age` when set).
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum BindingFailurePolicy {
     /// Log, meter, and continue. Other bindings still publish their
     /// incremental progress.
@@ -245,6 +247,7 @@ fn default_dirty_page_ceiling_per_binding() -> Option<usize> {
 /// decoupled from the hot edit path; it runs at most once per binding per
 /// maintenance window or on operator command.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Rebalance {
     /// Whether the periodic rebalance window is active. Off by default
     /// (opportunistic-only; operator command path remains usable).

@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 /// service/root-layer scope (via [`ServiceWms::authorities`]) and per-layer
 /// scope (via [`LayerWms::authorities`]).
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct AuthorityRef {
     pub name: String,
     pub href: String,
@@ -19,6 +20,7 @@ pub struct AuthorityRef {
 
 /// `(authority, value)` pair for `<Identifier authority="...">value</Identifier>`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct IdentifierRef {
     pub authority: String,
     pub value: String,
@@ -29,6 +31,7 @@ pub struct IdentifierRef {
 /// linked document, and `href` the URL. Mirrors MapServer
 /// `wms_metadataurl_type` / `_format` / `_href` triples.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct MetadataUrl {
     #[serde(rename = "type")]
     pub type_: String,
@@ -38,6 +41,7 @@ pub struct MetadataUrl {
 
 /// `<Attribution>` block for a layer. All fields optional.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Attribution {
     #[serde(default)]
     pub title: String,
@@ -50,6 +54,7 @@ pub struct Attribution {
 /// `<LogoURL format="..." width="..." height="..."><OnlineResource ../></LogoURL>`
 /// surfaced from MapServer `wms_attribution_logourl_*` keys.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct LogoUrl {
     pub format: String,
     pub href: String,
@@ -62,6 +67,7 @@ pub struct LogoUrl {
 /// `ows_include_items` policy controlling which attributes flow into
 /// GetFeatureInfo (and future WFS) output. Default is `All`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct IncludeItems {
     #[serde(default)]
     pub mode: IncludeMode,
@@ -81,6 +87,7 @@ impl Default for IncludeItems {
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum IncludeMode {
     #[default]
     All,
@@ -95,6 +102,7 @@ pub enum IncludeMode {
 /// `wms_getmap_formatlist`, `wms_feature_info_mime_type`,
 /// `wms_getlegendgraphic_formatlist`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ServiceFormats {
     #[serde(default)]
     pub get_map: Vec<String>,
@@ -110,6 +118,7 @@ pub struct ServiceFormats {
 /// fields whose semantics are WMS-specific: `<Opaque>`, the per-layer
 /// `<CRS>` list, and the legacy GFI opt-in.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct LayerWms {
     /// MapServer `wms_opaque`. When true the layer is advertised as
     /// non-transparent (clients composite it as a base layer).
@@ -130,6 +139,7 @@ pub struct LayerWms {
 /// Service-level WMS-only metadata. Anything WMTS or other OWS-family
 /// protocols also consume lives on [`super::ServiceOws`] instead.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ServiceWms {
     /// MapServer `ows_bbox_extended`: when true, WMS 1.3.0 GetMap accepts and
     /// emits BBOX with explicit CRS axis ordering hints.

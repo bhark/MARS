@@ -13,6 +13,11 @@ use crate::scaled::ScaledSize;
 /// scale denom; bare-`f32` wire forms remain accepted via `ScaledSize`'s
 /// serde.
 #[derive(Debug, Clone, PartialEq)]
+// hand-coded ser/de emits a flat tagged map carrying the marker shape's
+// fields plus a top-level `size` and `angle`. schema stub captures the same
+// shape per-variant; the lockstep check will tighten this if needed.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(with = "MarkerSymbolSchema"))]
 pub struct MarkerSymbol {
     pub shape: MarkerShape,
     pub size: ScaledSize,
@@ -22,12 +27,34 @@ pub struct MarkerSymbol {
     pub angle: Option<NumericField>,
 }
 
+#[cfg(feature = "schema")]
+#[derive(schemars::JsonSchema)]
+#[allow(dead_code)]
+struct MarkerSymbolSchema {
+    kind: String,
+    #[schemars(default)]
+    size: Option<ScaledSize>,
+    #[schemars(default)]
+    angle: Option<NumericField>,
+    #[schemars(default)]
+    points: Option<Vec<(f32, f32)>>,
+    #[schemars(default)]
+    anchor: Option<(f32, f32)>,
+    #[schemars(default)]
+    filled: Option<bool>,
+    #[schemars(default)]
+    font_family: Option<String>,
+    #[schemars(default)]
+    ch: Option<String>,
+}
+
 /// Point marker shape. Shape-specific bodies stay inside the variant; common
 /// knobs (`size`) live on the enclosing `MarkerSymbol`. Dispatch is
 /// exhaustive on purpose so a new variant breaks the build at every match
 /// site (see `docs/EXTENDING.md` principle 2).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum MarkerShape {
     Circle,
     Square,

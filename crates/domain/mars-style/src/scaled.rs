@@ -19,6 +19,10 @@ use std::fmt;
 /// optionally clamped to `[min_px, max_px]`. Resolves to a concrete `f32` at
 /// render time.
 #[derive(Debug, Clone, Default, PartialEq)]
+// hand-coded visitor accepts a number, `"[col]"` string, or tagged map.
+// schema stub captures the three accepted shapes as an untagged union.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(with = "ScaledSizeSchema"))]
 pub struct ScaledSize {
     pub base_px: f32,
     pub min_px: Option<f32>,
@@ -219,6 +223,32 @@ impl<'de> serde::de::Visitor<'de> for ScaledSizeVisitor {
             attribute: t.attribute,
         })
     }
+}
+
+#[cfg(feature = "schema")]
+#[derive(schemars::JsonSchema)]
+#[schemars(untagged)]
+#[allow(dead_code)]
+enum ScaledSizeSchema {
+    Number(f32),
+    AttributeRef(String),
+    Map(ScaledSizeSchemaMap),
+}
+
+#[cfg(feature = "schema")]
+#[derive(schemars::JsonSchema)]
+#[allow(dead_code)]
+struct ScaledSizeSchemaMap {
+    #[schemars(default)]
+    base_px: f32,
+    #[schemars(default)]
+    min_px: Option<f32>,
+    #[schemars(default)]
+    max_px: Option<f32>,
+    #[schemars(default)]
+    ref_denom: Option<u64>,
+    #[schemars(default)]
+    attribute: Option<String>,
 }
 
 // matches mars_expr's interpolate ident rules: `[A-Za-z_][A-Za-z0-9_]*`.

@@ -10,6 +10,7 @@ use crate::units;
 /// tile output: ~5-10x quicker than `Balanced` for ~10-15% larger payloads.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, Default, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum PngCompression {
     /// No compression. Largest files, fastest encode.
     None,
@@ -26,6 +27,7 @@ pub enum PngCompression {
 
 /// Renderer / encoder configuration.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Render {
     /// JPEG quality, 1-100. Defaults to 85.
     #[serde(default = "default_jpeg_quality")]
@@ -59,6 +61,7 @@ pub struct Render {
 /// and feeds them into the `reqwest::ClientBuilder`. Durations are humantime
 /// strings (`"30s"`, `"1min"`); the empty string falls back to the default.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct XyzClient {
     /// End-to-end request timeout (sent -> body received). Defaults to `30s`.
     #[serde(default = "default_xyz_timeout")]
