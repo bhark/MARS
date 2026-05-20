@@ -6,7 +6,7 @@
 
 use kube::api::Api;
 use mars_config::RenderDefinition;
-use mars_definition_source::{DefinitionBytes, DefinitionSource};
+use mars_definition_source::DefinitionSource;
 use serde_json::Value as JsonValue;
 use tracing::info;
 
@@ -56,8 +56,16 @@ pub(crate) async fn compose_from_source(
     definition_spec: &DefinitionSpec,
     source: &dyn DefinitionSource,
 ) -> Result<EffectiveConfig> {
-    let DefinitionBytes { data, revision } = source.fetch().await?;
-    let yaml = std::str::from_utf8(&data)
+    // C.1 bridge: the port now returns a multi-file module, but CUE
+    // evaluation (C.2) is not wired yet. Read the entry file only and
+    // continue parsing it as YAML; sibling files are intentionally
+    // ignored until the evaluator lands.
+    let module = source.fetch().await?;
+    let revision = module.revision.clone();
+    let entry = module
+        .entry_bytes()
+        .map_err(|e| OperatorError::DefinitionDecode(format!("missing entry: {e}")))?;
+    let yaml = std::str::from_utf8(entry)
         .map_err(|e| OperatorError::DefinitionDecode(format!("definition payload not utf-8: {e}")))?;
     let def = RenderDefinition::from_yaml(yaml)
         .map_err(|e| OperatorError::DefinitionDecode(format!("parse RenderDefinition: {e}")))?;

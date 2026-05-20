@@ -8,7 +8,7 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use futures_core::stream::BoxStream;
 use futures_util::StreamExt;
-use mars_definition_source::{Change, DefinitionBytes, DefinitionSource, DefinitionSourceError};
+use mars_definition_source::{Change, DefinitionModule, DefinitionSource, DefinitionSourceError};
 use mars_test_support::definition_source::FakeDefinitionSource;
 use tokio::time::timeout;
 
@@ -61,7 +61,7 @@ impl Drop for CountedStream {
 
 #[async_trait]
 impl DefinitionSource for InstrumentedSource {
-    async fn fetch(&self) -> Result<DefinitionBytes, DefinitionSourceError> {
+    async fn fetch(&self) -> Result<DefinitionModule, DefinitionSourceError> {
         self.inner.fetch().await
     }
 

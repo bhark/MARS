@@ -126,6 +126,7 @@ rusqlite            = { version = "0.37.0", default-features = false, features =
 # for transport, so only the bytes integration is needed.
 flatgeobuf          = { version = "6.0.1", default-features = false, features = ["bytes"] }
 flate2              = "1.1.9"
+tar                 = { version = "0.4.46", default-features = false }
 fontdb              = { version = "0.23.0", default-features = false }
 # geo-types is the bridge type the shapefile crate hands geometries through
 # on its way to geozero's WKB writer. version is pinned to the range

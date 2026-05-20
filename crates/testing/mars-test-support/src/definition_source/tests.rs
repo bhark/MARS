@@ -7,10 +7,11 @@ use tokio::time::timeout;
 use super::FakeDefinitionSource;
 
 #[tokio::test]
-async fn fetch_returns_initial_payload() {
+async fn fetch_returns_initial_payload_wrapped_as_module() {
     let src = FakeDefinitionSource::new(Bytes::from_static(b"hi"), "r1");
     let got = src.fetch().await.unwrap();
-    assert_eq!(got.data.as_ref(), b"hi");
+    assert_eq!(got.entry, "service.cue");
+    assert_eq!(got.entry_bytes().unwrap(), b"hi");
     assert_eq!(got.revision, "r1");
 }
 
@@ -27,7 +28,7 @@ async fn set_payload_updates_fetch_and_queues_change() {
     assert_eq!(evt, Change { revision: "r2".into() });
 
     let got = src.fetch().await.unwrap();
-    assert_eq!(got.data.as_ref(), b"b");
+    assert_eq!(got.entry_bytes().unwrap(), b"b");
     assert_eq!(got.revision, "r2");
 }
 

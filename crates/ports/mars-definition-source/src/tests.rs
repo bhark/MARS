@@ -1,18 +1,50 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use bytes::Bytes;
+use std::collections::BTreeMap;
 
-use crate::{Change, DefinitionBytes, DefinitionSourceError};
+use crate::{Change, DefinitionModule, DefinitionSourceError};
+
+fn module_with(entries: &[(&str, &[u8])], entry: &str, revision: &str) -> DefinitionModule {
+    let mut files = BTreeMap::new();
+    for (k, v) in entries {
+        files.insert((*k).to_string(), v.to_vec());
+    }
+    DefinitionModule {
+        files,
+        entry: entry.to_string(),
+        revision: revision.to_string(),
+    }
+}
 
 #[test]
-fn definition_bytes_round_trip() {
+fn module_round_trip() {
     let payload = b"layers: []\n";
-    let d = DefinitionBytes {
-        data: Bytes::from_static(payload),
-        revision: "abc123".into(),
-    };
-    assert_eq!(d.data.as_ref(), payload);
-    assert_eq!(d.revision, "abc123");
+    let m = module_with(&[("service.cue", payload)], "service.cue", "abc123");
+    assert_eq!(m.files.len(), 1);
+    assert_eq!(m.entry_bytes().unwrap(), payload);
+    assert_eq!(m.revision, "abc123");
+}
+
+#[test]
+fn entry_bytes_missing_entry_returns_not_found() {
+    let m = module_with(&[("tokens.cue", b"x")], "service.cue", "r1");
+    match m.entry_bytes() {
+        Err(DefinitionSourceError::NotFound { what }) => {
+            assert!(what.contains("service.cue"), "{what}");
+        }
+        other => panic!("expected NotFound, got {other:?}"),
+    }
+}
+
+#[test]
+fn module_preserves_btree_ordering() {
+    let m = module_with(
+        &[("zeta.cue", b"z"), ("alpha.cue", b"a"), ("middle.cue", b"m")],
+        "alpha.cue",
+        "r",
+    );
+    let keys: Vec<&str> = m.files.keys().map(String::as_str).collect();
+    assert_eq!(keys, ["alpha.cue", "middle.cue", "zeta.cue"]);
 }
 
 #[test]

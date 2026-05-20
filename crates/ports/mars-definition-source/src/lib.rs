@@ -13,27 +13,55 @@
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
+use std::collections::BTreeMap;
+
 use async_trait::async_trait;
-use bytes::Bytes;
 use futures_core::stream::BoxStream;
 
-/// Bytes of a fetched render-definition payload, plus a backend-stable identity
-/// for the fetched revision.
+/// Multi-file CUE module fetched from a backend, plus a backend-stable
+/// identity for the fetched revision.
+///
+/// `files` keys are module-relative paths (e.g. `"service.cue"`,
+/// `"cue.mod/module.cue"`); values are the raw file bytes. `BTreeMap`
+/// guarantees deterministic iteration order — load-bearing for downstream
+/// JSON canonicalisation in the operator.
+///
+/// `entry` names the file inside `files` the operator should treat as the
+/// CUE evaluation entrypoint. During the C.1 bridge phase the operator
+/// reads only `entry`'s bytes and parses them as YAML; once CUE evaluation
+/// lands in C.2 the entry drives `cue export` instead.
 #[derive(Debug, Clone)]
-pub struct DefinitionBytes {
-    /// Raw payload bytes (typically YAML).
-    pub data: Bytes,
+pub struct DefinitionModule {
+    /// Module-relative file path -> raw file bytes. Deterministic order.
+    pub files: BTreeMap<String, Vec<u8>>,
+    /// Name of the entry file inside `files`.
+    pub entry: String,
     /// Backend-stable identity for the fetched payload: commit SHA (git), ETag
     /// (s3), ConfigMap `resourceVersion` (configmap), or a content hash prefix
     /// (inline). Surfaced into `MarsService.status.definition.observed`.
     pub revision: String,
 }
 
+impl DefinitionModule {
+    /// Borrow the bytes of the entry file. Returns [`DefinitionSourceError::NotFound`]
+    /// when `entry` does not name a key in `files`. Bridge used by the
+    /// operator while CUE evaluation is still pending (C.2); after that the
+    /// caller switches to feeding the whole map into `mars-config-cue`.
+    pub fn entry_bytes(&self) -> Result<&[u8], DefinitionSourceError> {
+        self.files
+            .get(&self.entry)
+            .map(Vec::as_slice)
+            .ok_or_else(|| DefinitionSourceError::NotFound {
+                what: format!("entry file {:?} not in module", self.entry),
+            })
+    }
+}
+
 /// Change notification emitted by [`DefinitionSource::watch`]. Carries only the
 /// new revision identity; the reconciler does the actual re-fetch + compose.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Change {
-    /// Backend-stable identity for the new payload (see [`DefinitionBytes::revision`]).
+    /// Backend-stable identity for the new payload (see [`DefinitionModule::revision`]).
     pub revision: String,
 }
 
@@ -47,7 +75,7 @@ pub struct Change {
 #[async_trait]
 pub trait DefinitionSource: Send + Sync {
     /// Fetch the current payload and its revision identity.
-    async fn fetch(&self) -> Result<DefinitionBytes, DefinitionSourceError>;
+    async fn fetch(&self) -> Result<DefinitionModule, DefinitionSourceError>;
 
     /// Stream change notifications. Each [`Change`] carries the new revision;
     /// the reconciler re-fetches on receipt.

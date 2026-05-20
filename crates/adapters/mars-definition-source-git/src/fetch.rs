@@ -1,22 +1,24 @@
 //! Blocking libgit2 ops. Driven from `tokio::task::spawn_blocking`; nothing
 //! here is async-aware.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use bytes::Bytes;
 use git2::cert::Cert;
 use git2::{
     CertificateCheckStatus, Cred, CredentialType, FetchOptions, ProxyOptions, Remote, RemoteCallbacks, Repository,
 };
-use mars_definition_source::{DefinitionBytes, DefinitionSourceError};
+use mars_definition_source::{DefinitionModule, DefinitionSourceError};
 use tempfile::TempDir;
 
 use crate::auth::{GitAuth, GitReference};
-use crate::{Inner, map_git2_error, map_tls_io, write_secret_file};
+use crate::{DEFAULT_ENTRY, Inner, map_git2_error, map_tls_io, write_secret_file};
 
 /// Full fetch + read. Creates a bare repo in a temp dir, fetches just the
-/// required refspec, resolves the target commit, reads the blob at `path`.
-pub(crate) fn fetch_blocking(inner: &Inner) -> Result<DefinitionBytes, DefinitionSourceError> {
+/// required refspec, resolves the target commit, walks the tree at `path`
+/// (expected to be a directory containing a CUE module), and collects every
+/// blob beneath it into a multi-file module keyed by module-relative path.
+pub(crate) fn fetch_blocking(inner: &Inner) -> Result<DefinitionModule, DefinitionSourceError> {
     let tmp = TempDir::with_prefix("mars-definition-source-git-").map_err(|e| map_tls_io("tempdir", e))?;
     let secrets = SecretFiles::materialise(tmp.path(), inner)?;
     let repo = Repository::init_bare(tmp.path().join("repo")).map_err(|e| map_git2_error("git init bare", e))?;
@@ -47,21 +49,88 @@ pub(crate) fn fetch_blocking(inner: &Inner) -> Result<DefinitionBytes, Definitio
         .find_commit(oid)
         .map_err(|e| map_git2_error("git find_commit", e))?;
     let tree = commit.tree().map_err(|e| map_git2_error("git commit tree", e))?;
-    let entry = tree
-        .get_path(Path::new(&inner.path))
-        .map_err(|e| map_git2_error("git tree get_path", e))?;
-    let obj = entry
-        .to_object(&repo)
-        .map_err(|e| map_git2_error("git entry to_object", e))?;
-    let blob = obj.as_blob().ok_or(DefinitionSourceError::Decode {
-        what: "git path is not a blob",
-        source: Box::new(NotABlob),
-    })?;
 
-    Ok(DefinitionBytes {
-        data: Bytes::copy_from_slice(blob.content()),
+    let files = read_module_files(&repo, &tree, &inner.path)?;
+    if files.is_empty() {
+        return Err(DefinitionSourceError::NotFound {
+            what: format!("git module at {} contained no files", inner.path),
+        });
+    }
+
+    Ok(DefinitionModule {
+        files,
+        entry: DEFAULT_ENTRY.to_string(),
         revision: oid.to_string(),
     })
+}
+
+/// Walk `module_path` inside `tree` and return every blob beneath it keyed
+/// by its path relative to `module_path`. `module_path` may be `"."` /
+/// `""` to denote the repo root, or a directory like `"config/dagi"`.
+fn read_module_files(
+    repo: &Repository,
+    tree: &git2::Tree<'_>,
+    module_path: &str,
+) -> Result<BTreeMap<String, Vec<u8>>, DefinitionSourceError> {
+    let normalised = module_path.trim_matches('/');
+    let module_tree = if normalised.is_empty() || normalised == "." {
+        tree.clone()
+    } else {
+        let entry = tree
+            .get_path(Path::new(normalised))
+            .map_err(|e| map_git2_error("git tree get_path", e))?;
+        let obj = entry
+            .to_object(repo)
+            .map_err(|e| map_git2_error("git entry to_object", e))?;
+        obj.into_tree().map_err(|_| DefinitionSourceError::Decode {
+            what: "git module path is not a tree",
+            source: Box::new(NotATree),
+        })?
+    };
+
+    let mut files = BTreeMap::new();
+    let mut err: Option<DefinitionSourceError> = None;
+    module_tree
+        .walk(git2::TreeWalkMode::PreOrder, |dir, entry| {
+            if err.is_some() {
+                return git2::TreeWalkResult::Abort;
+            }
+            let name = match entry.name() {
+                Ok(n) => n,
+                Err(_) => {
+                    err = Some(DefinitionSourceError::Decode {
+                        what: "git tree entry name is not utf-8",
+                        source: Box::new(NotUtf8Name),
+                    });
+                    return git2::TreeWalkResult::Abort;
+                }
+            };
+            if entry.kind() != Some(git2::ObjectType::Blob) {
+                return git2::TreeWalkResult::Ok;
+            }
+            let blob = match entry.to_object(repo).and_then(|o| o.peel_to_blob()) {
+                Ok(b) => b,
+                Err(e) => {
+                    err = Some(map_git2_error("git read blob", e));
+                    return git2::TreeWalkResult::Abort;
+                }
+            };
+            let mut rel = String::new();
+            let dir = dir.trim_matches('/');
+            if !dir.is_empty() {
+                rel.push_str(dir);
+                rel.push('/');
+            }
+            rel.push_str(name);
+            files.insert(rel, blob.content().to_vec());
+            git2::TreeWalkResult::Ok
+        })
+        .map_err(|e| map_git2_error("git tree walk", e))?;
+
+    if let Some(e) = err {
+        return Err(e);
+    }
+    Ok(files)
 }
 
 /// Resolve-only variant for the watch poller. Uses `git ls-remote`-equivalent
@@ -408,5 +477,9 @@ fn set_file_mode_owner_only(p: &Path) {
 fn set_file_mode_owner_only(_p: &Path) {}
 
 #[derive(Debug, thiserror::Error)]
-#[error("git path resolves to a non-blob object")]
-struct NotABlob;
+#[error("git module path resolves to a non-tree object")]
+struct NotATree;
+
+#[derive(Debug, thiserror::Error)]
+#[error("git tree entry name is not utf-8")]
+struct NotUtf8Name;

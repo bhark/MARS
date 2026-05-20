@@ -1,10 +1,14 @@
 //! S3-compatible object-store adapter for [`mars_definition_source::DefinitionSource`].
 //!
 //! Resolves a `RenderDefinition` payload from a single object key in an S3 /
-//! MinIO / R2 / GCS bucket via the shared `object_store` crate. `watch` polls
-//! the object's ETag on the configured interval and emits a [`Change`] only
-//! when the ETag differs from the previously observed value (HEAD-only -
-//! payload is re-fetched on demand by the reconciler).
+//! MinIO / R2 / GCS bucket via the shared `object_store` crate. The object
+//! at `key` is treated as a tarball (`.tar` or `.tar.gz`, auto-detected by
+//! gzip magic bytes) containing a CUE module; the adapter extracts every
+//! regular file in-memory and returns them as a multi-file
+//! [`DefinitionModule`]. `watch` polls the object's ETag on the configured
+//! interval and emits a [`Change`] only when the ETag differs from the
+//! previously observed value (HEAD-only - payload is re-fetched on demand
+//! by the reconciler).
 //!
 //! Credentials: when no explicit triple is supplied the adapter falls back to
 //! `object_store`'s default credential chain (env vars, IRSA, instance
@@ -14,13 +18,17 @@
 #![deny(unsafe_code)]
 #![deny(missing_docs)]
 
+use std::collections::BTreeMap;
+use std::io::Read;
 use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
+use bytes::Bytes;
+use flate2::read::GzDecoder;
 use futures_core::stream::BoxStream;
 use futures_util::StreamExt;
-use mars_definition_source::{Change, DefinitionBytes, DefinitionSource, DefinitionSourceError};
+use mars_definition_source::{Change, DefinitionModule, DefinitionSource, DefinitionSourceError};
 use object_store::aws::AmazonS3Builder;
 use object_store::path::Path as OsPath;
 use object_store::{ObjectStore as OsStore, ObjectStoreExt};
@@ -29,6 +37,15 @@ use tokio_stream::wrappers::ReceiverStream;
 use tracing::warn;
 
 const DEFAULT_INTERVAL: Duration = Duration::from_secs(60);
+const DEFAULT_ENTRY: &str = "service.cue";
+
+// gzip magic — RFC 1952 §2.3.1. Drives auto-detect between .tar and .tar.gz.
+const GZIP_MAGIC: [u8; 2] = [0x1f, 0x8b];
+
+// guard against zip-bomb style payloads: stop reading entries once the
+// uncompressed module exceeds this. Modules are tiny (single-digit MiB at
+// worst); 64 MiB is generous.
+const MAX_UNCOMPRESSED_BYTES: u64 = 64 * 1024 * 1024;
 
 // small channel: watch only emits on ETag delta, so consumer back-pressure at
 // worst drops near-simultaneous duplicates.
@@ -134,7 +151,7 @@ impl S3DefinitionSource {
 
 #[async_trait]
 impl DefinitionSource for S3DefinitionSource {
-    async fn fetch(&self) -> Result<DefinitionBytes, DefinitionSourceError> {
+    async fn fetch(&self) -> Result<DefinitionModule, DefinitionSourceError> {
         let path = OsPath::from(self.inner.key.as_str());
         let target = self.target_uri();
         let result = self
@@ -152,7 +169,19 @@ impl DefinitionSource for S3DefinitionSource {
             what: "s3 object missing ETag",
             source: Box::new(MissingEtag),
         })?;
-        Ok(DefinitionBytes { data, revision })
+
+        let files = extract_tarball(data)?;
+        if files.is_empty() {
+            return Err(DefinitionSourceError::NotFound {
+                what: format!("{target}: tarball contained no files"),
+            });
+        }
+
+        Ok(DefinitionModule {
+            files,
+            entry: DEFAULT_ENTRY.to_string(),
+            revision,
+        })
     }
 
     fn watch(&self) -> BoxStream<'static, Change> {
@@ -196,6 +225,87 @@ impl DefinitionSource for S3DefinitionSource {
     }
 }
 
+/// Extract a tarball (auto-detect plain vs gzip) into a flat `path -> bytes`
+/// map. Skips non-regular entries (directories, symlinks); ignores empty
+/// names. Bounded by [`MAX_UNCOMPRESSED_BYTES`] to keep a hostile object
+/// from blowing the operator out of memory.
+pub(crate) fn extract_tarball(data: Bytes) -> Result<BTreeMap<String, Vec<u8>>, DefinitionSourceError> {
+    if data.len() >= 2 && data[..2] == GZIP_MAGIC {
+        let gz = GzDecoder::new(std::io::Cursor::new(data));
+        read_tar_entries(gz)
+    } else {
+        let cursor = std::io::Cursor::new(data);
+        read_tar_entries(cursor)
+    }
+}
+
+fn read_tar_entries<R: Read>(reader: R) -> Result<BTreeMap<String, Vec<u8>>, DefinitionSourceError> {
+    let mut archive = tar::Archive::new(reader);
+    let mut total: u64 = 0;
+    let mut out = BTreeMap::new();
+
+    let entries = archive.entries().map_err(|e| DefinitionSourceError::Decode {
+        what: "tar entries",
+        source: Box::new(e),
+    })?;
+
+    for entry in entries {
+        let mut entry = entry.map_err(|e| DefinitionSourceError::Decode {
+            what: "tar entry",
+            source: Box::new(e),
+        })?;
+        if entry.header().entry_type() != tar::EntryType::Regular {
+            continue;
+        }
+        let path_buf = entry.path().map_err(|e| DefinitionSourceError::Decode {
+            what: "tar entry path",
+            source: Box::new(e),
+        })?;
+        // reject absolute / parent-escape paths up front; tar headers can be hostile.
+        let normalised = normalise_tar_path(&path_buf).ok_or(DefinitionSourceError::Decode {
+            what: "tar entry path rejected",
+            source: Box::new(BadTarPath),
+        })?;
+        if normalised.is_empty() {
+            continue;
+        }
+        let size = entry.header().size().unwrap_or(0);
+        total = total.saturating_add(size);
+        if total > MAX_UNCOMPRESSED_BYTES {
+            return Err(DefinitionSourceError::Decode {
+                what: "tar uncompressed size exceeds limit",
+                source: Box::new(TarTooLarge),
+            });
+        }
+        let mut buf = Vec::with_capacity(size as usize);
+        entry.read_to_end(&mut buf).map_err(|e| DefinitionSourceError::Decode {
+            what: "tar entry body",
+            source: Box::new(e),
+        })?;
+        out.insert(normalised, buf);
+    }
+
+    Ok(out)
+}
+
+/// Normalise a tar entry path: reject absolute paths and any `..` segments,
+/// strip leading `./`, return `None` on rejection. The result uses forward
+/// slashes regardless of host platform.
+pub(crate) fn normalise_tar_path(p: &std::path::Path) -> Option<String> {
+    if p.is_absolute() {
+        return None;
+    }
+    let mut parts: Vec<String> = Vec::new();
+    for comp in p.components() {
+        match comp {
+            std::path::Component::Normal(s) => parts.push(s.to_str()?.to_string()),
+            std::path::Component::CurDir => {}
+            _ => return None,
+        }
+    }
+    Some(parts.join("/"))
+}
+
 /// Configuration errors raised at construction.
 #[derive(Debug, thiserror::Error)]
 pub enum S3ConfigError {
@@ -225,6 +335,14 @@ impl From<S3ConfigError> for DefinitionSourceError {
 #[derive(Debug, thiserror::Error)]
 #[error("s3 object missing ETag")]
 struct MissingEtag;
+
+#[derive(Debug, thiserror::Error)]
+#[error("tar entry path is absolute or escapes the archive root")]
+struct BadTarPath;
+
+#[derive(Debug, thiserror::Error)]
+#[error("tar uncompressed size exceeds {MAX_UNCOMPRESSED_BYTES} bytes")]
+struct TarTooLarge;
 
 /// Strip the wrapping `"…"` that S3 returns around ETag values, leaving the
 /// inner hex (or W/-prefixed weak validator) intact.

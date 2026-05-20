@@ -4,25 +4,31 @@
 //! a real adapter. shared by the operator's poller tests and any future
 //! reconcile-layer integration.
 //!
+//! the fake serves a one-file module under `"service.cue"`, mirroring the
+//! C.1 inline-adapter bridge: that's the only entry the operator currently
+//! reads, so tests can keep handing the fake a `Bytes` blob and the fake
+//! reshapes it into the multi-file [`DefinitionModule`] the port now returns.
+//!
 //! `watch` is single-consumer: the first call takes the underlying mpsc
 //! receiver and subsequent calls observe an empty stream. this is sufficient
 //! for the production lifecycle (one `poll_loop` per spec) and avoids the
 //! broadcast subscribe-before-emit race that bites tests which emit before
 //! the poller has had a chance to call `watch()`.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use bytes::Bytes;
 use futures_core::stream::BoxStream;
 use futures_util::{StreamExt, stream};
-use mars_definition_source::{Change, DefinitionBytes, DefinitionSource, DefinitionSourceError};
+use mars_definition_source::{Change, DefinitionModule, DefinitionSource, DefinitionSourceError};
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
 
 // generous so chatty tests (rapid set_payload bursts) never see backpressure.
 const CHANNEL_CAP: usize = 64;
+const FAKE_ENTRY: &str = "service.cue";
 
 /// Fake [`DefinitionSource`]: capture-and-replay payload, queueable fetch
 /// failures, hand-driven change events.
@@ -33,18 +39,19 @@ pub struct FakeDefinitionSource {
 }
 
 struct State {
-    data: Bytes,
+    entry_bytes: Vec<u8>,
     revision: String,
     fetch_errors: VecDeque<DefinitionSourceError>,
 }
 
 impl FakeDefinitionSource {
-    /// Build a fake serving `initial` bytes at `revision` on `fetch`.
+    /// Build a fake serving `initial` bytes (under entry `service.cue`) at
+    /// `revision` on `fetch`.
     pub fn new(initial: impl Into<Bytes>, revision: impl Into<String>) -> Self {
         let (tx, rx) = mpsc::channel(CHANNEL_CAP);
         Self {
             state: Arc::new(Mutex::new(State {
-                data: initial.into(),
+                entry_bytes: initial.into().to_vec(),
                 revision: revision.into(),
                 fetch_errors: VecDeque::new(),
             })),
@@ -59,7 +66,7 @@ impl FakeDefinitionSource {
         let revision = revision.into();
         {
             let mut guard = self.state.lock().expect("poisoned");
-            guard.data = bytes.into();
+            guard.entry_bytes = bytes.into().to_vec();
             guard.revision = revision.clone();
         }
         // tx.send may fail if the receiver has been dropped (test torn down or
@@ -92,13 +99,16 @@ impl FakeDefinitionSource {
 
 #[async_trait]
 impl DefinitionSource for FakeDefinitionSource {
-    async fn fetch(&self) -> Result<DefinitionBytes, DefinitionSourceError> {
+    async fn fetch(&self) -> Result<DefinitionModule, DefinitionSourceError> {
         let mut guard = self.state.lock().expect("poisoned");
         if let Some(e) = guard.fetch_errors.pop_front() {
             return Err(e);
         }
-        Ok(DefinitionBytes {
-            data: guard.data.clone(),
+        let mut files = BTreeMap::new();
+        files.insert(FAKE_ENTRY.to_string(), guard.entry_bytes.clone());
+        Ok(DefinitionModule {
+            files,
+            entry: FAKE_ENTRY.to_string(),
             revision: guard.revision.clone(),
         })
     }
