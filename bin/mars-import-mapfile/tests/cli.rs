@@ -258,6 +258,16 @@ fn outputformat_fixture_matches() {
 }
 
 #[test]
+fn feature_inside_layer_fixture_matches() {
+    assert_fixture_matches("feature_inside_layer");
+}
+
+#[test]
+fn feature_with_inline_points_fixture_matches() {
+    assert_fixture_matches("feature_with_inline_points");
+}
+
+#[test]
 fn multi_pass_does_not_emit_collapse_warning() {
     // the legacy importer collapsed multi-STYLE classes into one fill+stroke
     // and warned per occurrence. multi-pass attachments now preserve order

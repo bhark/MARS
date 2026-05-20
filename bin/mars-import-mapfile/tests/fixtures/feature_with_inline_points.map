@@ -1,0 +1,32 @@
+# LAYER with FEATURE { POINTS 1 1 2 2 END END } - the one-line POINTS form
+# packs all coords + a single END onto one line. paired with the packed
+# STYLE-trailing-END form below this is the cleanest reproducer for the
+# scanner over-extension bug that dropped real-world LAYER bodies.
+MAP
+  NAME "feature_with_inline_points"
+
+  LAYER
+    NAME "feature_points_pack"
+    TYPE POLYGON
+    STATUS ON
+    FEATURE
+      POINTS 120000 5900000 120000 6500000 1000000 6500000 1000000 5900000 120000 5900000 END
+    END
+    DATA "geom FROM canvas_polygon"
+    CLASS
+      NAME "outline"
+      STYLE COLOR 200 200 200 OUTLINECOLOR 100 100 100 WIDTH 0.5 END
+    END
+  END
+
+  LAYER
+    NAME "packed_pattern"
+    TYPE LINE
+    STATUS ON
+    DATA "geom FROM tunnel_line"
+    CLASS
+      NAME "tunnel"
+      STYLE COLOR 175 175 175 WIDTH 1.5 LINECAP BUTT PATTERN 4 5 END END
+    END
+  END
+END

@@ -233,7 +233,10 @@ pub(crate) enum StyleDirective<'a> {
     OutlineColor(&'a Token),
     Width(&'a Token),
     OutlineWidth(&'a Token),
-    Pattern(&'a Token),
+    /// `PATTERN <n> <n> ... END` - sub-block whose body holds the dasharray
+    /// numbers. The parser reads the body via `block_range` rather than the
+    /// directive token itself, so the variant carries no token.
+    Pattern,
     Symbol(&'a Token),
     Angle(&'a Token),
     Size(&'a Token),
@@ -262,7 +265,7 @@ impl<'a> StyleDirective<'a> {
             "OUTLINECOLOR" => Self::OutlineColor(t),
             "WIDTH" => Self::Width(t),
             "OUTLINEWIDTH" => Self::OutlineWidth(t),
-            "PATTERN" => Self::Pattern(t),
+            "PATTERN" => Self::Pattern,
             "SYMBOL" => Self::Symbol(t),
             "ANGLE" => Self::Angle(t),
             "SIZE" => Self::Size(t),

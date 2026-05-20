@@ -44,6 +44,7 @@ const BLOCK_OPENERS: &[&str] = &[
     "SCALETOKEN",
     "VALUES",
     "POINTS",
+    "PATTERN",
 ];
 
 // per-block directive keyword registries used by the packed-directive splitter.
@@ -186,6 +187,13 @@ pub(crate) fn is_block_opener(kw: &str) -> bool {
     BLOCK_OPENERS.iter().any(|b| *b == up)
 }
 
+/// keywords that open a block in some scopes but act as a directive (with a
+/// single string arg, no END) in others. today only SYMBOL: a MAP-scope
+/// `SYMBOL ... END` block versus `SYMBOL "circle"` reference inside STYLE.
+fn is_dual_role_opener(kw: &str) -> bool {
+    kw.eq_ignore_ascii_case("SYMBOL")
+}
+
 /// strip a `#` comment that lies outside any double-quoted string.
 fn strip_comment(line: &str) -> &str {
     let bytes = line.as_bytes();
@@ -315,60 +323,109 @@ pub(crate) fn scan(src: &str) -> Vec<Token> {
     toks
 }
 
-/// flush the in-progress `(keyword, args)` as a `Token` and apply the block
-/// stack update (push on opener, pop on END).
-fn flush(keyword: &mut String, args: &mut Vec<String>, line_no: usize, stack: &mut BlockStack, toks: &mut Vec<Token>) {
-    if keyword.is_empty() && args.is_empty() {
-        return;
+/// turn a tokenized line into one-or-more `Token`s. Three splitting rules
+/// run together:
+///   1. paired opener/END inside the same line (`PATTERN 4 5 END`,
+///      `STYLE COLOR ... END`) are emitted as opener[] + body + END[] so
+///      the depth bookkeeping balances. pairing matches an unquoted END to
+///      the most recent unmatched unquoted block-opener piece.
+///   2. any remaining unquoted END is emitted as its own token (it closes
+///      an enclosing block from a prior line); without this, a trailing
+///      END in a packed directive line like `WIDTH 0.25 END` would be
+///      absorbed into the last directive's args and never close the
+///      surrounding block.
+///   3. unquoted pieces that match a directive keyword for the enclosing
+///      block split the accumulated `(keyword, args)` token, so packed
+///      directive sequences like `FONT "x" SIZE 8 POSITION CC` emit one
+///      directive per piece.
+fn emit_line(pieces: &[Piece], line_no: usize, stack: &mut BlockStack, toks: &mut Vec<Token>) {
+    // pair pass: mark openers and ENDs that pair on this line. dual-role
+    // keywords (today: SYMBOL) followed by a quoted argument are the
+    // directive form (`SYMBOL "circle"` inside STYLE) - exclude them from
+    // pairing so the trailing END closes the enclosing block, not the
+    // dual-role keyword.
+    let n = pieces.len();
+    let mut paired_opener = vec![false; n];
+    let mut paired_end = vec![false; n];
+    {
+        let mut open_idxs: Vec<usize> = Vec::new();
+        for (i, p) in pieces.iter().enumerate() {
+            if p.quoted {
+                continue;
+            }
+            if p.value.eq_ignore_ascii_case("END") {
+                if let Some(opener_idx) = open_idxs.pop() {
+                    paired_opener[opener_idx] = true;
+                    paired_end[i] = true;
+                }
+            } else if is_block_opener(&p.value) {
+                let next = pieces.get(i + 1);
+                if is_dual_role_opener(&p.value) && matches!(next, Some(np) if np.quoted) {
+                    continue;
+                }
+                open_idxs.push(i);
+            }
+        }
     }
-    let kw = std::mem::take(keyword);
-    let a = std::mem::take(args);
-    if kw.eq_ignore_ascii_case("END") {
+
+    let mut keyword: Option<String> = None;
+    let mut args: Vec<String> = Vec::new();
+    let flush = |kw: &mut Option<String>, args: &mut Vec<String>, stack: &mut BlockStack, toks: &mut Vec<Token>| {
+        if let Some(k) = kw.take() {
+            emit_token(&k, std::mem::take(args), line_no, stack, toks);
+        }
+    };
+
+    for (i, piece) in pieces.iter().enumerate() {
+        // paired opener: emit opener[] (pushes depth) so its matching END
+        // pops it back. interrupts any pending accumulation.
+        if paired_opener[i] {
+            flush(&mut keyword, &mut args, stack, toks);
+            emit_token(&piece.value, Vec::new(), line_no, stack, toks);
+            continue;
+        }
+        // paired END (or standalone unquoted END): flush pending, emit END.
+        if paired_end[i] || (!piece.quoted && piece.value.eq_ignore_ascii_case("END")) {
+            flush(&mut keyword, &mut args, stack, toks);
+            emit_token("END", Vec::new(), line_no, stack, toks);
+            continue;
+        }
+        // normal piece: directive accumulation with packed-directive split.
+        match &keyword {
+            None => keyword = Some(piece.value.clone()),
+            Some(kw) => {
+                // checking the pending keyword lets a packed opener like
+                // `LAYER NAME "x" TYPE LINE` split against the LAYER registry
+                // even though LAYER has not yet been pushed onto the stack.
+                let enclosing = effective_enclosing(kw, stack);
+                if !piece.quoted
+                    && let Some(set) = block_directives(enclosing.unwrap_or(""))
+                    && matches_directive(set, &piece.value)
+                {
+                    emit_token(kw, std::mem::take(&mut args), line_no, stack, toks);
+                    keyword = Some(piece.value.clone());
+                    continue;
+                }
+                args.push(piece.value.clone());
+            }
+        }
+    }
+    flush(&mut keyword, &mut args, stack, toks);
+}
+
+fn emit_token(keyword: &str, args: Vec<String>, line_no: usize, stack: &mut BlockStack, toks: &mut Vec<Token>) {
+    if keyword.eq_ignore_ascii_case("END") {
         stack.pop();
-    } else if is_block_opener(&kw) && a.is_empty() {
+    } else if is_block_opener(keyword) && args.is_empty() {
         // dual-role: a block-opener keyword with args is a directive (e.g.
         // `SYMBOL "circle"` inside STYLE), not a block opener.
-        stack.push(&kw);
+        stack.push(keyword);
     }
     toks.push(Token {
         line: line_no,
-        keyword: kw,
-        args: a,
+        keyword: keyword.to_string(),
+        args,
     });
-}
-
-/// turn a tokenized line into one-or-more `Token`s, splitting on mid-line
-/// END as well as on any unquoted piece that matches a directive keyword
-/// for the enclosing block.
-fn emit_line(pieces: &[Piece], line_no: usize, stack: &mut BlockStack, toks: &mut Vec<Token>) {
-    let mut it = pieces.iter();
-    let first = match it.next() {
-        Some(p) => p,
-        None => return,
-    };
-    let mut keyword = first.value.clone();
-    let mut args: Vec<String> = Vec::new();
-    for piece in it {
-        // keyword-aware split: only if the enclosing block (after the pending
-        // keyword would be flushed) has a directive registry, and only for
-        // unquoted pieces that match an entry. checking the pending keyword
-        // lets a packed opener like `LAYER NAME "x" TYPE LINE` split against
-        // the LAYER registry even though LAYER has not yet been pushed onto
-        // the stack. mid-line END is intentionally NOT split here - the
-        // surrounding pipeline treats one-line blocks (`POINTS 1 1 END`) as
-        // a single directive token with the END inside args.
-        let enclosing = effective_enclosing(&keyword, stack);
-        if !piece.quoted
-            && let Some(set) = block_directives(enclosing.unwrap_or(""))
-            && matches_directive(set, &piece.value)
-        {
-            flush(&mut keyword, &mut args, line_no, stack, toks);
-            keyword = piece.value.clone();
-            continue;
-        }
-        args.push(piece.value.clone());
-    }
-    flush(&mut keyword, &mut args, line_no, stack, toks);
 }
 
 /// the block kind that would enclose the *next* piece on the line, assuming

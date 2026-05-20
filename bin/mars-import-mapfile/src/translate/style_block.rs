@@ -14,7 +14,7 @@ use crate::directive::StyleDirective;
 use crate::emitter::{EmitFill, EmitMarker, EmitNumeric, EmitStrokeGap, MarkerKind, SymbolDef};
 use crate::parsing;
 use crate::parsing::bracketed_ident;
-use crate::scanner::Token;
+use crate::scanner::{Token, block_range};
 
 /// build the marker's optional rotation field from the parsed style block.
 /// `[col]` form wins over numeric when both are present in source authoring;
@@ -81,14 +81,36 @@ pub(crate) struct StyleBlock {
 
 pub(crate) fn parse_style_block(body: &[Token]) -> StyleBlock {
     let mut st = StyleBlock::default();
-    for t in body {
+    let mut i = 0;
+    while i < body.len() {
+        let t = &body[i];
         match StyleDirective::from_token(t) {
             StyleDirective::Color(t) => st.color = parsing::rgb_triple(t).or(st.color),
             StyleDirective::OutlineColor(t) => st.outlinecolor = parsing::rgb_triple(t).or(st.outlinecolor),
             StyleDirective::Width(t) => st.width = parsing::first_parsed(t).or(st.width),
             StyleDirective::OutlineWidth(t) => st.outlinewidth = parsing::first_parsed(t).or(st.outlinewidth),
-            StyleDirective::Pattern(t) => {
-                let nums = parsing::nums(t);
+            StyleDirective::Pattern => {
+                // PATTERN is a sub-block. multi-line and one-line forms both
+                // scan as opener[] + inner numerics + END[]; coords land on
+                // the inner tokens' keyword/args. fall back to inline args
+                // when block_range returns None (defensive - shouldn't trip
+                // after the scanner pair pass).
+                let nums = if let Some(r) = block_range(body, i) {
+                    let mut coords: Vec<f32> = Vec::new();
+                    for inner in &body[r.start + 1..r.end - 1] {
+                        if let Ok(v) = inner.keyword.parse::<f32>() {
+                            coords.push(v);
+                        }
+                        coords.extend(parsing::nums(inner));
+                    }
+                    i = r.end;
+                    if !coords.is_empty() {
+                        st.pattern = Some(coords);
+                    }
+                    continue;
+                } else {
+                    parsing::nums(t)
+                };
                 if !nums.is_empty() {
                     st.pattern = Some(nums);
                 }
@@ -192,6 +214,7 @@ pub(crate) fn parse_style_block(body: &[Token]) -> StyleBlock {
             }
             StyleDirective::Unknown => {}
         }
+        i += 1;
     }
     st
 }

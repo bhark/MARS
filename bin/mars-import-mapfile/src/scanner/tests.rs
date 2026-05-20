@@ -254,11 +254,11 @@ END
 }
 
 #[test]
-fn invariant_one_line_block_not_split() {
-    // one-line blocks like `POINTS 1 1 END` are emitted as a single
-    // directive token; the trailing END stays inside args. downstream
-    // (`block_range`) uses the dual-role guard (`args.is_empty()`) so
-    // depth accounting stays consistent.
+fn one_line_block_splits_into_opener_body_end() {
+    // one-line blocks like `POINTS 1 1 END` emit as opener[] + body + END[]
+    // so depth accounting balances: POINTS (no args) pushes, END pops, net
+    // zero. without this split, the END would be absorbed into POINTS' args
+    // and the surrounding block would never see its closer.
     let src = "MAP\n  SYMBOL\n    NAME \"dot\"\n    POINTS 1 1 END\n  END\nEND\n";
     let toks = scan(src);
     let stream: Vec<(&str, Vec<&str>)> = toks
@@ -271,10 +271,76 @@ fn invariant_one_line_block_not_split() {
             ("MAP", vec![]),
             ("SYMBOL", vec![]),
             ("NAME", vec!["dot"]),
-            ("POINTS", vec!["1", "1", "END"]),
+            ("POINTS", vec![]),
+            ("1", vec!["1"]),
+            ("END", vec![]),
             ("END", vec![]),
             ("END", vec![]),
         ]
+    );
+}
+
+#[test]
+fn packed_style_trailing_end_closes_style() {
+    // regression: a packed STYLE line like `STYLE COLOR ... WIDTH 0.25 END`
+    // used to absorb the trailing END into WIDTH's args, leaving the STYLE
+    // block unclosed in the token stream; block_range over-extended past
+    // subsequent LAYER bodies. the fix emits opener[] + directives + END[]
+    // so depth balances.
+    let src = "MAP\n  LAYER\n    CLASS\n      STYLE COLOR 200 200 200 WIDTH 0.5 END\n    END\n  END\nEND\n";
+    let toks = scan(src);
+    // openers minus ENDs must equal zero
+    let openers = toks
+        .iter()
+        .filter(|t| is_block_opener(&t.keyword) && t.args.is_empty())
+        .count();
+    let ends = toks.iter().filter(|t| t.keyword.eq_ignore_ascii_case("END")).count();
+    assert_eq!(openers, ends, "openers={openers} ends={ends}; tokens={toks:?}");
+}
+
+#[test]
+fn nested_pattern_inside_packed_style_balances() {
+    // regression: `STYLE COLOR ... LINECAP BUTT PATTERN 4 5 END END` is two
+    // nested one-line blocks: the inner END closes PATTERN, the outer END
+    // closes STYLE. pre-fix this emitted one PATTERN-with-args token and
+    // left STYLE unclosed, cascading the bug across subsequent LAYERs.
+    let src = "MAP\n  LAYER\n    CLASS\n      STYLE COLOR 175 175 175 WIDTH 1.5 LINECAP BUTT PATTERN 4 5 END END\n    END\n  END\nEND\n";
+    let toks = scan(src);
+    let openers = toks
+        .iter()
+        .filter(|t| is_block_opener(&t.keyword) && t.args.is_empty())
+        .count();
+    let ends = toks.iter().filter(|t| t.keyword.eq_ignore_ascii_case("END")).count();
+    assert_eq!(openers, ends, "openers={openers} ends={ends}; tokens={toks:?}");
+    // PATTERN must be emitted as a paired opener[], not as PATTERN[4,5,END,END]
+    let pattern_opener = toks
+        .iter()
+        .any(|t| t.keyword.eq_ignore_ascii_case("PATTERN") && t.args.is_empty());
+    assert!(pattern_opener, "expected paired PATTERN[] opener; tokens={toks:?}");
+}
+
+#[test]
+fn dual_role_symbol_in_style_stays_directive() {
+    // `SYMBOL "circle"` inside STYLE is a directive (reference), not a block
+    // opener. the pair pass must NOT pair the SYMBOL piece with the trailing
+    // END, or the surrounding STYLE block won't see its close.
+    let src =
+        "MAP\n  LAYER\n    CLASS\n      STYLE SYMBOL \"circle\" SIZE 5 COLOR 240 240 240 END\n    END\n  END\nEND\n";
+    let toks = scan(src);
+    let openers = toks
+        .iter()
+        .filter(|t| is_block_opener(&t.keyword) && t.args.is_empty())
+        .count();
+    let ends = toks.iter().filter(|t| t.keyword.eq_ignore_ascii_case("END")).count();
+    assert_eq!(openers, ends, "openers={openers} ends={ends}; tokens={toks:?}");
+    // SYMBOL must be emitted as a directive token with quoted arg, not as
+    // a bare opener (no depth push).
+    let symbol_directive = toks
+        .iter()
+        .any(|t| t.keyword.eq_ignore_ascii_case("SYMBOL") && t.args.first().is_some_and(|a| a == "circle"));
+    assert!(
+        symbol_directive,
+        "expected SYMBOL[\"circle\"] directive; tokens={toks:?}"
     );
 }
 

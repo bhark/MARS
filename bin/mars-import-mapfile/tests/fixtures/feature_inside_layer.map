@@ -1,0 +1,33 @@
+# LAYER with an enclosed FEATURE block. regression cover for the scanner
+# misalignment where a FEATURE / multi-line POINTS body could overshoot the
+# enclosing LAYER's block_range and drop NAME / TYPE / classes from the
+# emitted YAML. exercises METADATA + CLASS following FEATURE.
+MAP
+  NAME "feature_inside_layer"
+
+  LAYER
+    NAME "canvas"
+    TYPE POLYGON
+    STATUS ON
+    EXTENT 100000 5900000 1000000 6500000
+    FEATURE
+      POINTS
+        120000 5900000
+        120000 6500000
+        1000000 6500000
+        1000000 5900000
+        120000 5900000
+      END
+    END
+    DATA "geom FROM canvas_polygon"
+    METADATA
+      "wms_title" "Canvas"
+    END
+    CLASS
+      NAME "canvas"
+      STYLE
+        COLOR 220 242 255
+      END
+    END
+  END
+END

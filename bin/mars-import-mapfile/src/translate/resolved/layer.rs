@@ -51,6 +51,28 @@ pub(crate) fn resolve_layer(
     map_projection: Option<&str>,
     strict: bool,
 ) -> Option<ResolvedLayer> {
+    // defence-in-depth: a LAYER with no NAME AND no body (sources, classes,
+    // label, metadata, template) is almost certainly a scanner-misalignment
+    // artifact - the surrounding LAYER body block_range either over- or
+    // under-shot. refuse to synthesise an `unnamed_layer_l<line>` skeleton
+    // for it and warn loudly so the regression surfaces immediately rather
+    // than piling up silently in the emitted YAML.
+    if p.name.is_none()
+        && p.title.is_none()
+        && p.data.is_none()
+        && p.classes.is_empty()
+        && p.label.is_none()
+        && p.template.is_none()
+        && p.connection.is_none()
+        && p.wms_metadata.title_override.is_none()
+    {
+        warn!(
+            line = layer_line,
+            "LAYER has no NAME and no body content; refusing to emit synthesised unnamed_layer (likely a scanner regression)"
+        );
+        return None;
+    }
+
     let name = p.name.clone().unwrap_or_else(|| format!("unnamed_layer_l{layer_line}"));
 
     // abstract parent layer: STATUS OFF + wms_enable_request denying GetMap.
