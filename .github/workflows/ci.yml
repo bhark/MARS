@@ -36,7 +36,15 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: workspace
-      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      # workspace clippy with `integration` enabled. covers the parse-only
+      # signal previously carried by the dedicated `cargo check` gate. the
+      # feature is tests-only (mars: `integration = []`, mars-source-postgres:
+      # `integration = ["dep:testcontainers"]`); no library code is gated.
+      - run: cargo clippy --workspace --all-targets --features integration --locked -- -D warnings
+      # tests/parity is excluded from the root workspace (needs docker for
+      # testcontainers + an external fixture dump). lint it via path manifest
+      # so the parity workspace stays parse-checked on every PR.
+      - run: cargo clippy --manifest-path tests/parity/Cargo.toml --all-targets --locked -- -D warnings
 
   test:
     name: cargo test
@@ -49,31 +57,6 @@ jobs:
         with:
           shared-key: workspace
       - run: cargo test --workspace --locked --all-targets
-
-  integration-check:
-    name: cargo check (integration gate)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v6
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: rui314/setup-mold@v1
-      - uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: workspace
-      - run: cargo check --locked --features integration -p mars-source-postgres --tests
-      - run: cargo check --locked --features integration -p mars --tests
-
-  parity-check:
-    name: cargo check (parity gate)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v6
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: rui314/setup-mold@v1
-      - uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: parity
-      - run: cargo check --locked --manifest-path tests/parity/Cargo.toml --tests
 
   deps:
     name: dependency rule + cargo-deny
