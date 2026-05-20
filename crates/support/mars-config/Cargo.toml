@@ -37,5 +37,7 @@ path = "src/bin/emit-schema.rs"
 required-features = ["schema"]
 
 [dev-dependencies]
-tempfile = { workspace = true }
-temp-env = { workspace = true }
+tempfile        = { workspace = true }
+temp-env        = { workspace = true }
+mars-config-cue = { workspace = true }
+serde_json      = { workspace = true }

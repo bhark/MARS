@@ -2752,6 +2752,7 @@ name = "mars-config"
 version = "0.0.0-dev"
 dependencies = [
  "humantime",
+ "mars-config-cue",
  "mars-expr",
  "mars-proj",
  "mars-style",
