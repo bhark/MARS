@@ -18,55 +18,39 @@ pub(crate) fn validate(path: &Path, deployment: Option<&Path>) -> Result<()> {
 }
 
 /// Resolve `path` (and an optional CUE deployment companion) into a Config
-/// without running cross-cutting validation. Path shape picks the loader:
-/// `.yaml` / `.yml` go through the existing YAML pipeline; `.cue` files and
-/// directories evaluate via `mars-config-cue`. Mixing YAML primary with a
-/// CUE `--deployment` (or vice versa) is rejected up front.
+/// without running cross-cutting validation. Simple cases (no `--deployment`)
+/// delegate to `mars_bin_shared::load_config_from_disk`; the
+/// `--deployment` branch keeps the specialised CUE compose flow that
+/// bin-shared does not handle.
 fn load_for_validate(path: &Path, deployment: Option<&Path>) -> Result<Config> {
-    let primary_kind = path_kind(path)?;
-    match (primary_kind, deployment) {
-        (PathKind::Yaml, None) => mars_config::load(path).with_context(|| format!("load {}", path.display())),
-        (PathKind::Yaml, Some(_)) => Err(anyhow!(
+    let Some(dep) = deployment else {
+        return mars_bin_shared::load_config_from_disk(path).with_context(|| format!("load {}", path.display()));
+    };
+    if !is_cue(path)? {
+        return Err(anyhow!(
             "--deployment is only valid when the primary path is a CUE file or module directory"
-        )),
-        (PathKind::Cue, None) => evaluate_cue_config(path),
-        (PathKind::Cue, Some(dep)) => {
-            if path_kind(dep)? != PathKind::Cue {
-                return Err(anyhow!("--deployment must point at a CUE file or module directory"));
-            }
-            let def = evaluate_cue_render_definition(path)?;
-            let dep_value = evaluate_cue_deployment(dep)?;
-            Ok(compose(def, dep_value))
-        }
+        ));
     }
+    if !is_cue(dep)? {
+        return Err(anyhow!("--deployment must point at a CUE file or module directory"));
+    }
+    let def = evaluate_cue_render_definition(path)?;
+    let dep_value = evaluate_cue_deployment(dep)?;
+    Ok(compose(def, dep_value))
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum PathKind {
-    Yaml,
-    Cue,
-}
-
-fn path_kind(path: &Path) -> Result<PathKind> {
+fn is_cue(path: &Path) -> Result<bool> {
     if path.is_dir() {
-        return Ok(PathKind::Cue);
+        return Ok(true);
     }
     match path.extension().and_then(|e| e.to_str()) {
-        Some("yaml" | "yml") => Ok(PathKind::Yaml),
-        Some("cue") => Ok(PathKind::Cue),
+        Some("cue") => Ok(true),
+        Some("yaml" | "yml" | "json") => Ok(false),
         _ => Err(anyhow!(
-            "{}: unsupported config format; expected .yaml, .yml, .cue, or a module directory",
+            "{}: unsupported config format; expected .yaml, .yml, .json, .cue, or a module directory",
             path.display()
         )),
     }
-}
-
-// cue convention: top-level field `config:` carries a `#Config`,
-// `render:` carries a `#RenderDefinition`, `deployment:` carries a
-// `#Deployment`. evaluate the whole module and extract the requested field.
-fn evaluate_cue_config(path: &Path) -> Result<Config> {
-    let value = extract_field(evaluate_cue_module(path)?, "config", path)?;
-    serde_json::from_value(value).with_context(|| format!("{}: deserialize top-level `config:` field", path.display()))
 }
 
 fn evaluate_cue_render_definition(path: &Path) -> Result<RenderDefinition> {

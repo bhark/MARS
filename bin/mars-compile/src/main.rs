@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result, anyhow};
 use clap::Parser;
-use mars_bin_shared::{build_pg_source, build_sources, build_store_and_publisher};
+use mars_bin_shared::{build_pg_source, build_sources, build_store_and_publisher, load_config_from_disk};
 use mars_compiler::{Compiler, Deps};
 use mars_config::{Config, config_dir};
 use tokio_util::sync::CancellationToken;
@@ -24,7 +24,7 @@ use tokio_util::sync::CancellationToken;
 )]
 struct Cli {
     /// Path to the service configuration.
-    #[arg(long, default_value = "/etc/mars/mars.yaml")]
+    #[arg(long, default_value = "/etc/mars/mars.json")]
     config: PathBuf,
 }
 
@@ -32,7 +32,7 @@ fn main() -> Result<()> {
     let cli = Cli::parse();
     let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
     runtime.block_on(async move {
-        let mut cfg = mars_config::load(&cli.config).with_context(|| format!("load {}", cli.config.display()))?;
+        let mut cfg = load_config_from_disk(&cli.config).with_context(|| format!("load {}", cli.config.display()))?;
         let log_level = cfg.observability.log_level.clone();
         if let Err(e) = mars_observability::init_tracing(false, log_level.as_deref()) {
             eprintln!("warning: tracing init failed: {e}");

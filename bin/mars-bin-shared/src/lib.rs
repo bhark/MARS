@@ -11,8 +11,10 @@
 #![forbid(unsafe_code)]
 
 mod fonts;
+mod load;
 mod stylesheet;
 pub use fonts::load_fonts;
+pub use load::load_config_from_disk;
 pub use stylesheet::build_stylesheet;
 
 use std::sync::Arc;

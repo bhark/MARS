@@ -2693,6 +2693,7 @@ dependencies = [
  "anyhow",
  "mars-compiler",
  "mars-config",
+ "mars-config-cue",
  "mars-source",
  "mars-source-postgres",
  "mars-source-vectorfile",
@@ -2701,6 +2702,8 @@ dependencies = [
  "mars-store-s3",
  "mars-style",
  "mars-text",
+ "serde_json",
+ "tempfile",
  "tokio",
 ]
 

@@ -15,11 +15,12 @@ use mars_source::RasterSource;
 use mars_source_postgres::{CollectionTopology, ReplicationTopology, SourceCollectionId};
 use mars_source_xyz::XyzRasterSource;
 
-/// Parse the YAML at `path` and run cross-cutting validation. Used by every
-/// entry point that needs a fully validated `Config` (service modes and the
-/// `setup` / `teardown` tooling).
+/// Parse the config at `path` (YAML, JSON, or CUE) and run cross-cutting
+/// validation. Used by every entry point that needs a fully validated
+/// `Config` - service modes and the `setup` / `teardown` tooling. Dispatch
+/// by extension lives in [`mars_bin_shared::load_config_from_disk`].
 pub(crate) fn load_and_validate(path: &Path) -> Result<Config> {
-    let mut cfg = mars_config::load(path).with_context(|| format!("load {}", path.display()))?;
+    let mut cfg = mars_bin_shared::load_config_from_disk(path).with_context(|| format!("load {}", path.display()))?;
     mars_config::validate(&mut cfg, &config_dir(path)).context("validate config")?;
     Ok(cfg)
 }

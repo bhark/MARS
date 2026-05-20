@@ -85,6 +85,16 @@ pub enum ConfigError {
     /// Post-parse validation failure.
     #[error("validation: {0}")]
     Invalid(String),
+    /// CUE evaluation failure surfaced by `mars-config-cue`. The variant carries
+    /// a string so this crate does not have to depend on the CUE adapter; the
+    /// caller (bin-shared) folds the adapter error into a formatted message.
+    #[error("cue evaluation failed for {path}: {message}")]
+    CueEval {
+        /// source path the operator pointed at.
+        path: String,
+        /// formatted adapter-side diagnostics.
+        message: String,
+    },
     /// PROJ introspection failed; cannot determine whether a CRS is metric.
     /// Distinct from [`ConfigError::Invalid`] so operators can tell a "wrong
     /// CRS" mistake apart from a broken PROJ install / missing proj.db.

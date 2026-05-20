@@ -72,6 +72,7 @@ fn validate_accepts_cue_module_dir() {
     let out = Command::new(mars_bin())
         .arg("validate")
         .arg(&dir)
+        .env("PG_DSN", "postgres://test")
         .output()
         .expect("spawn mars validate");
     assert!(
