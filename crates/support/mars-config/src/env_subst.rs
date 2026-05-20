@@ -23,13 +23,13 @@ use regex::Regex;
 
 use crate::ConfigError;
 
-const ENV_RE_PATTERN: &str = r"\$\$|\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}";
+pub(crate) const ENV_RE_PATTERN: &str = r"\$\$|\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}";
 
 /// Compile the env-substitution regex once, surfacing failures as a typed
 /// error rather than panicking at module init. The literal is fine today, but
 /// a future tweak that breaks compile would otherwise crash the process
 /// before any logging is initialised.
-fn env_re() -> Result<&'static Regex, ConfigError> {
+pub(crate) fn env_re() -> Result<&'static Regex, ConfigError> {
     static CELL: OnceLock<Result<Regex, String>> = OnceLock::new();
     match CELL.get_or_init(|| Regex::new(ENV_RE_PATTERN).map_err(|e| e.to_string())) {
         Ok(r) => Ok(r),
@@ -101,7 +101,7 @@ pub(crate) fn substitute(src: &str) -> Result<String, ConfigError> {
 /// parse them and silent misparse (treating `${A:-${B}` as the match) is
 /// worse than a clear error. Done by scanning for `${` followed eventually
 /// by another `${` before the matching `}`.
-fn detect_nested_defaults(src: &str) -> Result<(), ConfigError> {
+pub(crate) fn detect_nested_defaults(src: &str) -> Result<(), ConfigError> {
     let bytes = src.as_bytes();
     let mut i = 0;
     while i + 1 < bytes.len() {

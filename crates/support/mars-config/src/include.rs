@@ -62,7 +62,7 @@ fn load_inner(path: &Path, root: &Path, stack: &mut HashSet<PathBuf>) -> Result<
         source: e,
     })?;
     let expanded = substitute(&raw)?;
-    let mut value: Value = serde_yaml_ng::from_str(&expanded).map_err(|e| ConfigError::Parse {
+    let mut value: Value = serde_yaml_ng::from_str(&expanded).map_err(|e| ConfigError::ParseYaml {
         path: canon.display().to_string(),
         source: e,
     })?;

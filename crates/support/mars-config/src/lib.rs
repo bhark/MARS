@@ -1,17 +1,18 @@
 //! MARS service configuration.
 //!
-//! Owns the YAML model, the `!include` resolver, `${ENV:-default}` substitution
-//! and post-parse validation. Filesystem and env access are why this lives in
-//! `support/` rather than `domain/` - the model itself is data, but the loader
-//! is I/O.
+//! Owns the wire-format model, `${ENV:-default}` substitution and post-parse
+//! validation. Filesystem and env access are why this lives in `support/`
+//! rather than `domain/` - the model itself is data, but the loader is I/O.
 //!
-//! Pipeline (see [`load`]):
-//! 1. read file -> string
-//! 2. apply env substitution to the source string
-//! 3. parse to `serde_yaml_ng::Value`
-//! 4. resolve `!include` directives recursively (each included file goes
-//!    through steps 1-3 itself, with per-file cycle detection)
-//! 5. deserialise into the typed [`Config`]
+//! Two entry points exist during the CUE migration:
+//! - [`load`] (YAML) keeps the legacy pipeline alive while callers migrate:
+//!   read -> env-substitute on the source string -> parse to
+//!   `serde_yaml_ng::Value` -> resolve `!include` -> deserialise to [`Config`].
+//! - [`load_json`] is the post-migration path: read JSON -> deserialise to
+//!   `serde_json::Value` -> walk-substitute env tokens on string scalars ->
+//!   deserialise to [`Config`]. The operator already emits JSON downstream
+//!   of its CUE evaluation, so JSON-side substitution keeps env handling on
+//!   the pod boundary where it belongs.
 //!
 //! [`validate`] then performs cross-cutting checks that exceed serde's reach:
 //! style refs resolve, source bindings reference known scale bands, and
@@ -23,6 +24,7 @@ use std::path::{Path, PathBuf};
 
 pub mod cgroup;
 mod env_subst;
+mod env_subst_json;
 mod include;
 pub mod model;
 pub mod units;
@@ -61,12 +63,21 @@ pub enum ConfigError {
     },
     /// YAML parse error.
     #[error("yaml parse error in {path}")]
-    Parse {
+    ParseYaml {
         /// file being parsed.
         path: String,
         /// underlying serde_yaml_ng error.
         #[source]
         source: serde_yaml_ng::Error,
+    },
+    /// JSON parse error.
+    #[error("json parse error in {path}")]
+    ParseJson {
+        /// file being parsed.
+        path: String,
+        /// underlying serde_json error.
+        #[source]
+        source: serde_json::Error,
     },
     /// Required env var was unset and had no default.
     #[error("env var not set and no default: {0}")]
@@ -87,17 +98,51 @@ pub enum ConfigError {
     },
 }
 
-/// Load a configuration document from `path`, resolving `!include` directives
-/// and `${ENV}` substitutions.
+/// Load a YAML configuration document from `path`, resolving `!include`
+/// directives and `${ENV}` substitutions. Kept alive during the CUE migration;
+/// new callers should use [`load_json`] instead.
 pub fn load(path: impl AsRef<Path>) -> Result<Config, ConfigError> {
     let path = path.as_ref();
     let root = config_dir(path);
     let value = include::load_with_includes(path, &root)?;
-    let config: Config = serde_yaml_ng::from_value(value).map_err(|e| ConfigError::Parse {
+    let config: Config = serde_yaml_ng::from_value(value).map_err(|e| ConfigError::ParseYaml {
         path: path.display().to_string(),
         source: e,
     })?;
     Ok(config)
+}
+
+/// Load a JSON configuration document from `path`. Read -> parse to
+/// `serde_json::Value` -> env-substitute string scalars in place ->
+/// deserialise into [`Config`]. Mirrors [`load`] but with structural
+/// JSON walking instead of pre-parse string substitution.
+pub fn load_json(path: impl AsRef<Path>) -> Result<Config, ConfigError> {
+    let path = path.as_ref();
+    let raw = std::fs::read_to_string(path).map_err(|e| ConfigError::Io {
+        context: format!("read {}", path.display()),
+        source: e,
+    })?;
+    let value: serde_json::Value = serde_json::from_str(&raw).map_err(|e| ConfigError::ParseJson {
+        path: path.display().to_string(),
+        source: e,
+    })?;
+    from_json_value_with_path(value, &path.display().to_string())
+}
+
+/// Deserialise [`Config`] from an in-memory `serde_json::Value`, walking the
+/// tree to substitute `${VAR}` / `${VAR:-default}` tokens on string scalars
+/// before deserialisation. The operator path will eventually feed this with
+/// the JSON it received from the CUE evaluator.
+pub fn from_json_value(value: serde_json::Value) -> Result<Config, ConfigError> {
+    from_json_value_with_path(value, "<value>")
+}
+
+fn from_json_value_with_path(mut value: serde_json::Value, path: &str) -> Result<Config, ConfigError> {
+    env_subst_json::substitute_value(&mut value)?;
+    serde_json::from_value(value).map_err(|e| ConfigError::ParseJson {
+        path: path.to_string(),
+        source: e,
+    })
 }
 
 mod validate;

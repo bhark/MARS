@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use mars_config::{
     Band, BindingKind, ClassStyle, ConfigError, Deployment, Interfaces, LabelSurvival, Layer, RenderDefinition,
-    Reprojection, Scales, ServiceMeta, SourceBinding, SourceId, compose, load, validate,
+    Reprojection, Scales, ServiceMeta, SourceBinding, SourceId, compose, from_json_value, load, load_json, validate,
 };
 use mars_types::{CrsCode, LayerId};
 
@@ -141,6 +141,117 @@ interfaces: {}
         let err = load(&p).unwrap_err();
         assert!(matches!(err, ConfigError::EnvMissing(name) if name == "MARS_TEST_REQUIRED_VAR"));
     });
+}
+
+#[test]
+fn load_json_round_trips_demo_minimal() {
+    // load the YAML fixture, re-serialise as JSON to a temp file, then load
+    // via load_json. asserts the JSON path produces the same Config.
+    let path = fixtures_dir().join("demo_minimal.yaml");
+    let yaml_cfg = load(&path).expect("load yaml");
+    let json = serde_json::to_string_pretty(&yaml_cfg).expect("to json");
+
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path().join("demo.json");
+    fs::write(&p, json).unwrap();
+    let json_cfg = load_json(&p).expect("load json");
+
+    assert_eq!(json_cfg.service.name, yaml_cfg.service.name);
+    assert_eq!(json_cfg.layers.len(), yaml_cfg.layers.len());
+    assert_eq!(json_cfg.sources.len(), yaml_cfg.sources.len());
+    assert_eq!(json_cfg.tile_matrix_sets.len(), yaml_cfg.tile_matrix_sets.len());
+    assert_eq!(json_cfg.reprojection.allowlist, yaml_cfg.reprojection.allowlist);
+}
+
+#[test]
+fn load_json_substitutes_env_default() {
+    temp_env::with_var_unset("MARS_TEST_JSON_DSN", || {
+        let json = r#"
+{
+  "service": { "name": "t" },
+  "sources": [{
+    "id": "default",
+    "type": "postgis",
+    "dsn": "${MARS_TEST_JSON_DSN:-postgres://default/x}",
+    "native_crs": "EPSG:25832"
+  }],
+  "artifacts": {
+    "store": { "type": "fs", "path": "/tmp/s" },
+    "cache": { "path": "/tmp/c", "max_size": "1MiB" }
+  },
+  "scales": { "bands": [{ "name": "hi", "max_denom_exclusive": 1 }] },
+  "interfaces": {}
+}
+"#;
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("c.json");
+        fs::write(&p, json).unwrap();
+        let cfg = load_json(&p).unwrap();
+        assert_eq!(cfg.sources[0].postgis().unwrap().dsn, "postgres://default/x");
+    });
+}
+
+#[test]
+fn load_json_missing_env_no_default_errors() {
+    temp_env::with_var_unset("MARS_TEST_JSON_REQUIRED", || {
+        let json = r#"
+{
+  "service": { "name": "t" },
+  "sources": [{
+    "id": "default",
+    "type": "postgis",
+    "dsn": "${MARS_TEST_JSON_REQUIRED}",
+    "native_crs": "EPSG:25832"
+  }],
+  "artifacts": {
+    "store": { "type": "fs", "path": "/tmp/s" },
+    "cache": { "path": "/tmp/c", "max_size": "1MiB" }
+  },
+  "scales": { "bands": [{ "name": "hi", "max_denom_exclusive": 1 }] },
+  "interfaces": {}
+}
+"#;
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("c.json");
+        fs::write(&p, json).unwrap();
+        let err = load_json(&p).unwrap_err();
+        assert!(matches!(err, ConfigError::EnvMissing(name) if name == "MARS_TEST_JSON_REQUIRED"));
+    });
+}
+
+#[test]
+fn from_json_value_in_memory() {
+    let v: serde_json::Value = serde_json::from_str(
+        r#"
+{
+  "service": { "name": "t" },
+  "sources": [{
+    "id": "default",
+    "type": "postgis",
+    "dsn": "${MARS_TEST_JSON_INMEM:-postgres://x/y}",
+    "native_crs": "EPSG:25832"
+  }],
+  "artifacts": {
+    "store": { "type": "fs", "path": "/tmp/s" },
+    "cache": { "path": "/tmp/c", "max_size": "1MiB" }
+  },
+  "scales": { "bands": [{ "name": "hi", "max_denom_exclusive": 1 }] },
+  "interfaces": {}
+}
+"#,
+    )
+    .unwrap();
+    let cfg = from_json_value(v).unwrap();
+    assert_eq!(cfg.sources[0].postgis().unwrap().dsn, "postgres://x/y");
+}
+
+#[test]
+fn load_json_parse_error_surfaces_as_parse_json() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path().join("broken.json");
+    fs::write(&p, "{ not json").unwrap();
+    let err = load_json(&p).unwrap_err();
+    assert!(matches!(err, ConfigError::ParseJson { .. }));
 }
 
 #[test]
