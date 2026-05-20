@@ -5,7 +5,7 @@ import mars "github.com/forn/mars-schema:mars_schema"
 config: mars.#Config & {
 	service: {
 		name:          "demo"
-		title:         "Sagsbehandlingskort"
+		title:         "Demo Service"
 		abstract:      "Minimal Phase-0 fixture"
 		contact_email: "ops@example.org"
 	}
@@ -60,47 +60,47 @@ config: mars.#Config & {
 
 	reprojection: allowlist: ["EPSG:25832", "EPSG:4326", "EPSG:3857"]
 
-	let _bygningStyle = {
+	let _buildingStyle = {
 		type:         "polygon"
 		stroke_width: 0.6
 	}
 	styles: {
-		bygning_normal: _bygningStyle & {
+		buildings_default: _buildingStyle & {
 			fill:   "#d2d2d2"
 			stroke: "#a0a0a0"
 		}
-		bygning_drivhus: _bygningStyle & {
+		buildings_greenhouse: _buildingStyle & {
 			fill:   "#fafafa"
 			stroke: "#b4b4b4"
 		}
 	}
 
 	layers: [{
-		name:  "bygning"
-		title: "Bygning"
+		name:  "buildings"
+		title: "Buildings"
 		type:  "polygon"
 		scale: {min: 1, max: 12500}
 		sources: [{
 			source:          "pg"
 			kind:            "postgis_table"
 			band:            "hi"
-			from:            "geodanmark_latest.bygning"
-			geometry_column: "geometri"
+			from:            "public.buildings"
+			geometry_column: "geom"
 			id_column:       "ogc_fid"
-			attributes: ["bygningstype"]
+			attributes: ["building_type"]
 		}]
 		classes: [
 			{
-				name:  "drivhus"
-				title: "Drivhus"
-				when:  "bygningstype = 'Drivhus'"
-				style: {type: "ref", name: "bygning_drivhus"}
+				name:  "greenhouse"
+				title: "Greenhouse"
+				when:  "building_type = 'greenhouse'"
+				style: {type: "ref", name: "buildings_greenhouse"}
 			},
 			{
-				name:  "bygning_normal"
-				title: "Bygning"
-				when:  "bygningstype != 'Drivhus'"
-				style: {type: "ref", name: "bygning_normal"}
+				name:  "buildings_default"
+				title: "Buildings"
+				when:  "building_type != 'greenhouse'"
+				style: {type: "ref", name: "buildings_default"}
 			},
 		]
 	}]

@@ -91,7 +91,7 @@ fn missing_style_ref_is_rejected() {
     }
     let err = validate(&mut cfg, &fixtures_dir()).unwrap_err();
     let msg = err.to_string();
-    assert!(msg.contains("bygning"), "error should name layer: {msg}");
+    assert!(msg.contains("buildings"), "error should name layer: {msg}");
     assert!(msg.contains("no_such_style"), "error should name style: {msg}");
 }
 
@@ -246,23 +246,23 @@ fn loads_tiered_sources_fixture() {
         },
         "interfaces": {},
         "layers": [{
-            "name": "bygning",
+            "name": "buildings",
             "type": "polygon",
             "sources": [
                 {
                     "source": "pg", "kind": "postgis_table", "band": "hi",
                     "max_denom_exclusive": 8000,
-                    "from": "geodanmark_latest.bygning", "geometry_column": "geometri"
+                    "from": "public.buildings", "geometry_column": "geom"
                 },
                 {
                     "source": "pg", "kind": "postgis_table", "band": "hi",
                     "max_denom_exclusive": 10000,
-                    "from": "simplified.bygning_1meter", "geometry_column": "geometri"
+                    "from": "public.buildings_1m", "geometry_column": "geom"
                 },
                 {
                     "source": "pg", "kind": "postgis_table", "band": "hi",
                     "max_denom_exclusive": 25000,
-                    "from": "simplified.bygning_2meter", "geometry_column": "geometri"
+                    "from": "public.buildings_2m", "geometry_column": "geom"
                 }
             ],
             "classes": []
