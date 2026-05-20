@@ -1,11 +1,14 @@
 //! integration tests: run the built binary against the bundled fixtures.
 #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::process::Command;
 
+use mars_config_cue::{CueEntry, evaluate};
+use serde_json::Value;
+
 fn bin_path() -> PathBuf {
-    // CARGO_BIN_EXE_<name> is set by cargo test for the binary target.
     PathBuf::from(env!("CARGO_BIN_EXE_mars-import-mapfile"))
 }
 
@@ -13,9 +16,66 @@ fn fixture_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures")
 }
 
+fn cue_available() -> bool {
+    Command::new("cue").arg("version").output().is_ok()
+}
+
+/// canonicalise: sort object keys, recurse into arrays, round numbers through
+/// f32 so f32-shaped rust fields don't drift against integer / short-decimal
+/// literals on either side.
+fn canonicalise(v: &Value) -> Value {
+    match v {
+        Value::Object(map) => {
+            let sorted: BTreeMap<String, Value> = map.iter().map(|(k, vv)| (k.clone(), canonicalise(vv))).collect();
+            Value::Object(sorted.into_iter().collect())
+        }
+        Value::Array(items) => Value::Array(items.iter().map(canonicalise).collect()),
+        Value::Number(n) => {
+            if let Some(f) = n.as_f64() {
+                let rounded = f64::from(f as f32);
+                serde_json::Number::from_f64(rounded)
+                    .map(Value::Number)
+                    .unwrap_or(Value::Null)
+            } else {
+                v.clone()
+            }
+        }
+        _ => v.clone(),
+    }
+}
+
+/// drop `null`s recursively so the emitter's omit-on-none output matches
+/// goldens written without explicit nulls.
+fn strip_nulls(v: &Value) -> Value {
+    match v {
+        Value::Object(map) => {
+            let kept: BTreeMap<String, Value> = map
+                .iter()
+                .filter(|(_, vv)| !vv.is_null())
+                .map(|(k, vv)| (k.clone(), strip_nulls(vv)))
+                .collect();
+            Value::Object(kept.into_iter().collect())
+        }
+        Value::Array(items) => Value::Array(items.iter().map(strip_nulls).collect()),
+        _ => v.clone(),
+    }
+}
+
+/// compare emitted cue output to the `.expected.cue` golden via semantic-json
+/// equality. evaluates both through `mars-config-cue` so schema unification is
+/// the same on both sides.
 fn assert_fixture_matches(stem: &str) {
-    let expected_path = fixture_dir().join(format!("{stem}.expected.yaml"));
-    let expected = std::fs::read_to_string(&expected_path).expect("read fixture expected yaml");
+    if !cue_available() {
+        eprintln!("skipping {stem}: `cue` binary not on PATH");
+        return;
+    }
+
+    let expected_path = fixture_dir().join(format!("{stem}.expected.cue"));
+    assert!(
+        expected_path.exists(),
+        "expected.cue missing: {}",
+        expected_path.display()
+    );
 
     let out = Command::new(bin_path())
         .arg(fixture_dir().join(format!("{stem}.map")))
@@ -26,178 +86,173 @@ fn assert_fixture_matches(stem: &str) {
         "non-strict run should succeed for {stem}; stderr={}",
         String::from_utf8_lossy(&out.stderr),
     );
+    let emitted = String::from_utf8(out.stdout).expect("utf8");
 
-    let stdout = String::from_utf8(out.stdout).expect("utf8");
+    // stage the emitted cue alongside the golden's cue.mod so imports resolve.
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let staged_path = tmp.path().join(format!("{stem}.cue"));
+    std::fs::write(&staged_path, &emitted).expect("write staged cue");
+    // symlink cue.mod from fixtures so the staged file finds mars-schema.
+    let link = tmp.path().join("cue.mod");
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(fixture_dir().join("cue.mod"), &link).expect("symlink cue.mod");
+
+    let emitted_value = evaluate(CueEntry::File(staged_path.clone()))
+        .unwrap_or_else(|e| panic!("evaluate emitted cue for {stem}: {e}"));
+    let golden_value = evaluate(CueEntry::File(expected_path.clone()))
+        .unwrap_or_else(|e| panic!("evaluate golden cue for {stem}: {e}"));
+
+    let emitted_render = extract_render(emitted_value);
+    let golden_render = extract_render(golden_value);
+
+    let lhs = canonicalise(&strip_nulls(&golden_render));
+    let rhs = canonicalise(&strip_nulls(&emitted_render));
     assert_eq!(
-        stdout.trim(),
-        expected.trim(),
-        "stdout does not match {}. To regenerate: cargo run -p mars-import-mapfile -- tests/fixtures/{stem}.map > tests/fixtures/{stem}.expected.yaml",
-        expected_path.display(),
+        lhs, rhs,
+        "render mismatch for {stem}. To regenerate goldens: cargo test -p mars-import-mapfile --test port_goldens -- --ignored --nocapture port_goldens",
     );
 }
 
-// .expected.yaml goldens are ported to .expected.cue in phase D.2; the
-// per-fixture matchers are #[ignore]'d in this commit and re-enabled cluster-
-// by-cluster against the new cue goldens.
+fn extract_render(v: Value) -> Value {
+    match v {
+        Value::Object(mut map) => map
+            .remove("render")
+            .expect("emitted/golden cue is missing `render` key"),
+        other => panic!("expected object at cue top, got {other:?}"),
+    }
+}
 
 #[test]
-#[ignore = "ported to expected.cue in D.2"]
 fn produces_expected_yaml() {
     assert_fixture_matches("minimal");
 }
 
 #[test]
-#[ignore = "ported to expected.cue in D.2"]
 fn symbols_fixture_matches() {
     assert_fixture_matches("symbols");
 }
 
 #[test]
-#[ignore = "ported to expected.cue in D.2"]
 fn lines_fixture_matches() {
     assert_fixture_matches("lines");
 }
 
 #[test]
-#[ignore = "ported to expected.cue in D.2"]
 fn pattern_fixture_matches() {
     assert_fixture_matches("pattern");
 }
 
 #[test]
-#[ignore = "ported to expected.cue in D.2"]
 fn classitem_fixture_matches() {
     assert_fixture_matches("classitem");
 }
 
 #[test]
-#[ignore = "ported to expected.cue in D.2"]
 fn label_line_fixture_matches() {
     assert_fixture_matches("label_line");
 }
 
 #[test]
-#[ignore = "ported to expected.cue in D.2"]
 fn label_position_fixture_matches() {
     assert_fixture_matches("label_position");
 }
 
 #[test]
-#[ignore = "ported to expected.cue in D.2"]
 fn label_class_fixture_matches() {
     assert_fixture_matches("label_class");
 }
 
 #[test]
-#[ignore = "ported to expected.cue in D.2"]
 fn layer_group_fixture_matches() {
     assert_fixture_matches("layer_group");
 }
 
 #[test]
-#[ignore = "ported to expected.cue in D.2"]
 fn expression_ops_fixture_matches() {
     assert_fixture_matches("expression_ops");
 }
 
 #[test]
-#[ignore = "ported to expected.cue in D.2"]
 fn classitem_expression_fixture_matches() {
     assert_fixture_matches("classitem_expression");
 }
 
 #[test]
-#[ignore = "ported to expected.cue in D.2"]
 fn layer_filter_fixture_matches() {
     assert_fixture_matches("layer_filter");
 }
 
 #[test]
-#[ignore = "ported to expected.cue in D.2"]
 fn layer_filter_and_subquery_fixture_matches() {
     assert_fixture_matches("layer_filter_and_subquery");
 }
 
 #[test]
-#[ignore = "ported to expected.cue in D.2"]
 fn geomtransform_fixture_matches() {
     assert_fixture_matches("geomtransform");
 }
 
 #[test]
-#[ignore = "ported to expected.cue in D.2"]
 fn service_metadata_fixture_matches() {
     assert_fixture_matches("service_metadata");
 }
 
 #[test]
-#[ignore = "ported to expected.cue in D.2"]
 fn layer_metadata_fixture_matches() {
     assert_fixture_matches("layer_metadata");
 }
 
 #[test]
-#[ignore = "ported to expected.cue in D.2"]
 fn postgis_connection_lifts_to_source_dsn() {
     assert_fixture_matches("postgis_connection");
 }
 
 #[test]
-#[ignore = "ported to expected.cue in D.2"]
 fn ogr_s3_fixture_matches() {
     assert_fixture_matches("ogr_s3");
 }
 
 #[test]
-#[ignore = "ported to expected.cue in D.2"]
 fn ogr_local_fixture_matches() {
     assert_fixture_matches("ogr_local");
 }
 
 #[test]
-#[ignore = "ported to expected.cue in D.2"]
 fn ogr_vsicurl_fixture_matches() {
     assert_fixture_matches("ogr_vsicurl");
 }
 
 #[test]
-#[ignore = "ported to expected.cue in D.2"]
 fn multi_pass_fixture_matches() {
     assert_fixture_matches("multi_pass");
 }
 
 #[test]
-#[ignore = "ported to expected.cue in D.2"]
 fn min_feature_size_fixture_matches() {
     assert_fixture_matches("min_feature_size");
 }
 
 #[test]
-#[ignore = "ported to expected.cue in D.2"]
 fn attribute_driven_fixture_matches() {
     assert_fixture_matches("attribute_driven");
 }
 
 #[test]
-#[ignore = "ported to expected.cue in D.2"]
 fn composite_opacity_fixture_matches() {
     assert_fixture_matches("composite_opacity");
 }
 
 #[test]
-#[ignore = "ported to expected.cue in D.2"]
 fn fontset_alias_resolves_to_family_name() {
     assert_fixture_matches("fontset");
 }
 
 #[test]
-#[ignore = "ported to expected.cue in D.2"]
 fn template_fixture_matches() {
     assert_fixture_matches("template");
 }
 
 #[test]
-#[ignore = "ported to expected.cue in D.2"]
 fn outputformat_fixture_matches() {
     assert_fixture_matches("outputformat");
 }

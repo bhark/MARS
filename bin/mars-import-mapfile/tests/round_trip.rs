@@ -1,17 +1,27 @@
-//! every emitted golden parses + validates as a `RenderDefinition`.
+//! every emitted golden round-trips: cue eval -> RenderDefinition -> validate.
 #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
 
 use std::path::PathBuf;
+use std::process::Command;
 
 use mars_config::RenderDefinition;
+use mars_config_cue::{CueEntry, evaluate};
 
 fn fixture_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures")
 }
 
+fn cue_available() -> bool {
+    Command::new("cue").arg("version").output().is_ok()
+}
+
 #[test]
-#[ignore = "expected.yaml goldens ported to expected.cue in D.2"]
 fn every_golden_round_trips_through_render_definition() {
+    if !cue_available() {
+        eprintln!("skipping: `cue` binary not on PATH");
+        return;
+    }
+
     let dir = fixture_dir();
     let entries = std::fs::read_dir(&dir).expect("read fixture dir");
 
@@ -20,7 +30,7 @@ fn every_golden_round_trips_through_render_definition() {
         .filter(|p| {
             p.file_name()
                 .and_then(|n| n.to_str())
-                .is_some_and(|n| n.ends_with(".expected.yaml"))
+                .is_some_and(|n| n.ends_with(".expected.cue"))
         })
         .collect();
     goldens.sort();
@@ -29,8 +39,27 @@ fn every_golden_round_trips_through_render_definition() {
 
     let mut failures: Vec<String> = Vec::new();
     for path in &goldens {
-        let yaml = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
-        match RenderDefinition::from_yaml(&yaml) {
+        let value = match evaluate(CueEntry::File(path.clone())) {
+            Err(e) => {
+                failures.push(format!("eval  {}: {e}", path.display()));
+                continue;
+            }
+            Ok(v) => v,
+        };
+        let render = match value {
+            serde_json::Value::Object(mut map) => match map.remove("render") {
+                Some(v) => v,
+                None => {
+                    failures.push(format!("shape {}: missing `render` key", path.display()));
+                    continue;
+                }
+            },
+            other => {
+                failures.push(format!("shape {}: top is {other:?}", path.display()));
+                continue;
+            }
+        };
+        match RenderDefinition::from_json_value(render) {
             Err(e) => failures.push(format!("parse  {}: {e}", path.display())),
             Ok(mut def) => {
                 if let Err(e) = def.validate() {
