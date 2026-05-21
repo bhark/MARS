@@ -39,6 +39,13 @@ tokio-postgres = "0.7.17"
 tokio-util     = { version = "0.7.18", features = ["rt"] }
 tracing        = "0.1.44"
 
+mimalloc          = { version = "0.1.51", default-features = false, optional = true }
+tikv-jemallocator = { version = "0.6.1", default-features = false, optional = true }
+
+[features]
+mimalloc-allocator = ["dep:mimalloc"]
+jemalloc-allocator = ["dep:tikv-jemallocator"]
+
 [lints.rust]
 unsafe_code     = "deny"
 unreachable_pub = "warn"
