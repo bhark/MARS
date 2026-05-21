@@ -114,6 +114,32 @@ fn opaque_alpha_passes_through() {
 }
 
 #[test]
+fn fast_path_does_not_leak_between_chunks() {
+    // 16 pixels = 2 simd chunks. first chunk all-opaque (exercises the early
+    // exit), second chunk all-translucent (exercises the divide path). a leak
+    // in the fast path would corrupt the second chunk's output.
+    let mut input = Vec::with_capacity(64);
+    input.extend((0..8).flat_map(|i| [i as u8 * 30, i as u8 * 20, i as u8 * 10, 255]));
+    // translucent chunk: alpha varies 1..=8 with c = a/2 (pre-multiplied invariant c <= a).
+    for i in 0..8u8 {
+        let a = i + 1;
+        let c = a / 2;
+        input.extend_from_slice(&[c, c, c, a]);
+    }
+    let mut simd_out = Vec::new();
+    let mut scalar_out = Vec::new();
+    demultiply_into(&input, &mut simd_out);
+    demultiply_scalar(&input, &mut scalar_out);
+    assert_eq!(simd_out.len(), 64);
+    // opaque chunk passes through verbatim.
+    assert_eq!(&simd_out[..32], &input[..32]);
+    // translucent chunk matches the scalar reference within 1 LSB.
+    for (i, (&s, &r)) in simd_out[32..].iter().zip(scalar_out[32..].iter()).enumerate() {
+        assert!((s as i32 - r as i32).abs() <= 1, "byte {i} simd={s} scalar={r}");
+    }
+}
+
+#[test]
 fn ignores_trailing_partial_pixel() {
     // 9 bytes = 2 full pixels + 1 trailing byte (truncated to 8 bytes processed)
     let input = [10, 20, 30, 200, 40, 50, 60, 255, 99];

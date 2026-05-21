@@ -8,7 +8,7 @@ pub(crate) use jpeg::encode_jpeg;
 pub(crate) use png::encode_png;
 pub(crate) use webp::encode_webp;
 
-use wide::{CmpGt, f32x8, i32x8, u32x8};
+use wide::{CmpEq, CmpGt, f32x8, i32x8, u32x8};
 
 /// 1/a * 255 in 8.8 fixed-point: `INV_ALPHA[a]` × channel × 1/256 ≈ channel * 255 / a.
 /// the +0.5 correction keeps the average rounding error within 0.5 LSB across the
@@ -88,7 +88,7 @@ fn demultiply_8(input: &[u8], output: &mut [u8]) {
     let r_u = pixels & mask;
     let g_u = (pixels >> 8) & mask;
     let b_u = (pixels >> 16) & mask;
-    let a_u = pixels >> 24;
+    let a_u: u32x8 = pixels >> 24;
 
     // u32 → i32 (values <= 255 so the sign bit is always 0) → f32. wide
     // exposes `i32x8::round_float` for the lift; bytemuck handles the u32/i32
@@ -97,6 +97,14 @@ fn demultiply_8(input: &[u8], output: &mut [u8]) {
     let g_i: i32x8 = bytemuck::cast(g_u);
     let b_i: i32x8 = bytemuck::cast(b_u);
     let a_i: i32x8 = bytemuck::cast(a_u);
+
+    // fully-opaque chunk: output == input verbatim. raster basemap tiles are
+    // dominated by these so the early exit skips the vector divide + clamp
+    // and is well-predicted in the hot case.
+    if a_i.simd_eq(i32x8::splat(255)).all() {
+        output.copy_from_slice(input);
+        return;
+    }
 
     let r = r_i.round_float();
     let g = g_i.round_float();
