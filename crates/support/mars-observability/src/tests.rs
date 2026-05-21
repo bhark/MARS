@@ -37,3 +37,44 @@ fn metrics_round_trip() {
     assert!(text.contains("kind=\"fetch_cells\""));
     assert!(text.contains("adapter=\"store_fs\""));
 }
+
+#[cfg(not(feature = "bench"))]
+#[test]
+fn render_stage_omits_case_label_without_bench_feature() {
+    let m = Metrics::new().unwrap();
+    m.observe_render_stage(render_stage::PARSE, Duration::from_millis(2));
+    let text = m.encode_text().unwrap();
+    for line in text.lines().filter(|l| l.starts_with("mars_render_stage_seconds")) {
+        assert!(!line.contains("case="), "stage line carries case label: {line}");
+    }
+}
+
+#[cfg(feature = "bench")]
+#[tokio::test(flavor = "current_thread")]
+async fn render_stage_carries_case_label_under_bench_scope() {
+    let m = Metrics::new().unwrap();
+    bench_case::scope("water".to_owned(), async {
+        m.observe_render_stage(render_stage::PAINT, Duration::from_millis(3));
+    })
+    .await;
+    // outside any scope falls back to "default"
+    m.observe_render_stage(render_stage::PAINT, Duration::from_millis(1));
+    let text = m.encode_text().unwrap();
+    let stage_lines: Vec<&str> = text
+        .lines()
+        .filter(|l| l.starts_with("mars_render_stage_seconds"))
+        .collect();
+    assert!(stage_lines.iter().any(|l| l.contains("case=\"water\"")), "{text}");
+    assert!(stage_lines.iter().any(|l| l.contains("case=\"default\"")), "{text}");
+}
+
+#[cfg(feature = "bench")]
+#[test]
+fn render_stage_thread_local_bridge_is_picked_up() {
+    let m = Metrics::new().unwrap();
+    bench_case::set_thread_local(Some("roads".to_owned()));
+    m.observe_render_stage(render_stage::ENCODE, Duration::from_millis(1));
+    bench_case::set_thread_local(None);
+    let text = m.encode_text().unwrap();
+    assert!(text.contains("case=\"roads\""), "{text}");
+}

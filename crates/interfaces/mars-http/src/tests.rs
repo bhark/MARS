@@ -895,6 +895,28 @@ async fn metrics_emits_prometheus_text() {
     assert!(body.contains("interface=\"health\""));
 }
 
+/// production builds MUST NOT add a `case` label to `mars_render_stage_seconds`
+/// (high cardinality without the bench harness's fixed case set). T5.1 gates
+/// the label behind the bench-only `mars-observability/bench` feature; mars-http
+/// never enables it, so the production /metrics output should be case-free.
+#[tokio::test]
+async fn metrics_render_stage_has_no_case_label_in_production() {
+    let metrics = Metrics::new().unwrap();
+    metrics.observe_render_stage(
+        mars_observability::render_stage::PARSE,
+        std::time::Duration::from_millis(1),
+    );
+    let body = metrics.encode_text().unwrap();
+    let stage_lines: Vec<&str> = body
+        .lines()
+        .filter(|l| l.starts_with("mars_render_stage_seconds"))
+        .collect();
+    assert!(!stage_lines.is_empty(), "expected at least one stage line");
+    for line in &stage_lines {
+        assert!(!line.contains("case="), "production metric carries case label: {line}");
+    }
+}
+
 #[tokio::test]
 async fn wms_capabilities_reflects_swap_for_v111() {
     // counterpart to wms_capabilities_reflects_swap: verify the v111

@@ -154,6 +154,53 @@ pub mod render_stage {
     pub const RENDER_TOTAL: &str = "render_total";
 }
 
+/// Bench-only case-label propagation for `mars_render_stage_seconds`.
+///
+/// The bench harness scopes each iteration in [`scope`] so observations made
+/// on the tokio task tree pick up the case label. Observations made on the
+/// rayon render pool fall back to a thread-local: the dispatch site (in
+/// `mars-runtime`) calls [`current`] before crossing the pool boundary and
+/// re-installs the value on the worker via [`set_thread_local`].
+#[cfg(feature = "bench")]
+pub mod bench_case {
+    use std::cell::RefCell;
+
+    tokio::task_local! {
+        static TASK_CASE: String;
+    }
+
+    thread_local! {
+        static THREAD_CASE: RefCell<Option<String>> = const { RefCell::new(None) };
+    }
+
+    /// Wrap `fut` in a tokio task-local scope so observations under it
+    /// inherit `case`. Awaits within the same task carry the scope across
+    /// suspension points; observations on the rayon pool need the
+    /// thread-local bridge (`current` + `set_thread_local`).
+    pub async fn scope<F: std::future::Future>(case: String, fut: F) -> F::Output {
+        TASK_CASE.scope(case, fut).await
+    }
+
+    /// Best-effort lookup of the currently-active bench case. Returns the
+    /// tokio task-local when set, else the rayon thread-local, else `None`.
+    #[must_use]
+    pub fn current() -> Option<String> {
+        if let Ok(v) = TASK_CASE.try_with(|s| s.clone()) {
+            return Some(v);
+        }
+        THREAD_CASE.with(|c| c.borrow().clone())
+    }
+
+    /// Install (or clear) the bench case on the calling thread. Used by
+    /// dispatchers that cross the tokio -> rayon boundary so observations on
+    /// the rayon worker still attribute correctly. Always pair a `Some`
+    /// install with a `None` clear before the worker is returned to the pool
+    /// or future observations will leak labels.
+    pub fn set_thread_local(case: Option<String>) {
+        THREAD_CASE.with(|c| *c.borrow_mut() = case);
+    }
+}
+
 /// Bounded label values for `mars_render_paint_subsystem_seconds{subsystem}`.
 /// Each maps to exactly one `Surface` method in the rasteriser adapter, so a
 /// regression in stroke-heavy renders can be spotted without splitting the
@@ -425,6 +472,9 @@ impl Metrics {
             .buckets(vec![
                 0.0001, 0.0005, 0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0,
             ]),
+            #[cfg(feature = "bench")]
+            &["stage", "case"],
+            #[cfg(not(feature = "bench"))]
             &["stage"],
         )?;
         // tighter low-end buckets than RENDER_STAGE_SECONDS because individual
@@ -609,11 +659,27 @@ impl Metrics {
 
     /// Record one render-pipeline stage duration. `stage` MUST be one of the
     /// constants in [`render_stage`] so label cardinality stays bounded.
+    ///
+    /// Under the `bench` feature an additional `case` label is attached,
+    /// drawn from [`bench_case::current`] (tokio task-local) with a
+    /// thread-local fallback for observations made on the rayon pool.
+    /// Unset case resolves to `"default"`.
     pub fn observe_render_stage(&self, stage: &str, duration: Duration) {
-        self.inner
-            .render_stage_seconds
-            .with_label_values(&[stage])
-            .observe(duration.as_secs_f64());
+        #[cfg(feature = "bench")]
+        {
+            let case = bench_case::current().unwrap_or_else(|| "default".to_owned());
+            self.inner
+                .render_stage_seconds
+                .with_label_values(&[stage, case.as_str()])
+                .observe(duration.as_secs_f64());
+        }
+        #[cfg(not(feature = "bench"))]
+        {
+            self.inner
+                .render_stage_seconds
+                .with_label_values(&[stage])
+                .observe(duration.as_secs_f64());
+        }
     }
 
     /// Record one paint-subsystem draw-call duration. `subsystem` MUST be one

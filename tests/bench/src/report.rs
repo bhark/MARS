@@ -47,6 +47,30 @@ impl StageHist {
         }
     }
 
+    /// fold `other` into `self`, aligning by `le`. used to collapse a
+    /// per-case histogram series into a stage-only aggregate.
+    fn merge(&mut self, other: &StageHist) {
+        if other.count == 0 {
+            return;
+        }
+        if self.buckets.is_empty() {
+            self.buckets = other.buckets.clone();
+        } else {
+            let mut map: BTreeMap<u64, u64> = self.buckets.iter().map(|(le, c)| (le.to_bits(), *c)).collect();
+            for (le, c) in &other.buckets {
+                *map.entry(le.to_bits()).or_insert(0) += c;
+            }
+            self.buckets = map
+                .into_iter()
+                .map(|(le_bits, c)| (f64::from_bits(le_bits), c))
+                .collect();
+            self.buckets
+                .sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+        }
+        self.sum += other.sum;
+        self.count += other.count;
+    }
+
     fn mean_seconds(&self) -> f64 {
         if self.count == 0 {
             0.0
@@ -92,27 +116,38 @@ impl StageHist {
 }
 
 pub(crate) struct Breakdown {
-    // ordered by stage name so the CSV column order is stable.
+    // (stage, case) -> hist. case is "" when the bench feature is off (no
+    // case label) or "default" when scoping was missed.
+    by_case: BTreeMap<(String, String), StageHist>,
+    // pre-aggregated per-stage view, summed across cases. drives the
+    // case-agnostic summary table + stage_summary() lookup.
     stages: BTreeMap<String, StageHist>,
 }
 
 pub(crate) fn compute_breakdown(baseline_text: &str, final_text: &str) -> Result<Breakdown> {
     let baseline = parse_stages(baseline_text).context("parse baseline metrics")?;
     let final_ = parse_stages(final_text).context("parse final metrics")?;
-    let mut stages = BTreeMap::new();
-    for (name, hist) in &final_ {
-        let base = baseline.get(name).cloned().unwrap_or_default();
+    let mut by_case: BTreeMap<(String, String), StageHist> = BTreeMap::new();
+    for (key, hist) in &final_ {
+        let base = baseline.get(key).cloned().unwrap_or_default();
         let delta = hist.sub(&base);
         if delta.count == 0 {
             continue;
         }
-        stages.insert(name.clone(), delta);
+        by_case.insert(key.clone(), delta);
     }
-    Ok(Breakdown { stages })
+    // collapse cases into a per-stage aggregate so case-agnostic callers
+    // (concurrency CSV, summary table) keep their existing shape.
+    let mut stages: BTreeMap<String, StageHist> = BTreeMap::new();
+    for ((stage, _case), hist) in &by_case {
+        let agg = stages.entry(stage.clone()).or_default();
+        agg.merge(hist);
+    }
+    Ok(Breakdown { by_case, stages })
 }
 
-fn parse_stages(text: &str) -> Result<BTreeMap<String, StageHist>> {
-    let mut stages: BTreeMap<String, StageHist> = BTreeMap::new();
+fn parse_stages(text: &str) -> Result<BTreeMap<(String, String), StageHist>> {
+    let mut entries: BTreeMap<(String, String), StageHist> = BTreeMap::new();
     for line in text.lines() {
         if line.starts_with('#') || line.is_empty() {
             continue;
@@ -125,12 +160,12 @@ fn parse_stages(text: &str) -> Result<BTreeMap<String, StageHist>> {
             .parse()
             .with_context(|| format!("parse metric value: {rest}"))?;
 
-        let (kind, stage, le) = match classify(name_full) {
+        let (kind, stage, case, le) = match classify(name_full) {
             Some(c) => c,
             None => continue,
         };
 
-        let entry = stages.entry(stage.to_owned()).or_default();
+        let entry = entries.entry((stage.to_owned(), case.to_owned())).or_default();
         match kind {
             Kind::Bucket => {
                 let le = le.context("bucket missing le")?;
@@ -147,11 +182,11 @@ fn parse_stages(text: &str) -> Result<BTreeMap<String, StageHist>> {
     }
     // sort buckets ascending by le; prometheus emits them in order but we
     // tolerate reorderings just in case.
-    for hist in stages.values_mut() {
+    for hist in entries.values_mut() {
         hist.buckets
             .sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
     }
-    Ok(stages)
+    Ok(entries)
 }
 
 enum Kind {
@@ -160,15 +195,15 @@ enum Kind {
     Count,
 }
 
-/// pull `(kind, stage_label, le_label)` out of a `mars_render_stage_seconds*{...}` line.
-/// returns None for any other metric.
-fn classify(name_full: &str) -> Option<(Kind, &str, Option<&str>)> {
+/// pull `(kind, stage_label, case_label, le_label)` out of a `mars_render_stage_seconds*{...}` line.
+/// returns None for any other metric. case is `""` when the line carries no
+/// `case=` label (bench feature off in mars-observability).
+fn classify(name_full: &str) -> Option<(Kind, &str, &str, Option<&str>)> {
     let (head, labels) = match name_full.split_once('{') {
         Some((h, rest)) => (h, rest.strip_suffix('}').unwrap_or(rest)),
         None => (name_full, ""),
     };
     let kind = if let Some(_n) = head.strip_prefix(METRIC).and_then(|s| s.strip_prefix("_bucket")) {
-        // `_bucket` is the bucket series; `_n` should be empty.
         if !_n.is_empty() {
             return None;
         }
@@ -181,19 +216,21 @@ fn classify(name_full: &str) -> Option<(Kind, &str, Option<&str>)> {
         return None;
     };
 
-    // labels look like: stage="parse",le="0.0001"
+    // labels look like: stage="parse",case="water",le="0.0001"
     let mut stage = None;
+    let mut case = "";
     let mut le = None;
     for kv in labels.split(',') {
         let (k, v) = kv.split_once('=')?;
         let v = v.trim().trim_matches('"');
         match k.trim() {
             "stage" => stage = Some(v),
+            "case" => case = v,
             "le" => le = Some(v),
             _ => {}
         }
     }
-    Some((kind, stage?, le))
+    Some((kind, stage?, case, le))
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -218,9 +255,11 @@ impl Breakdown {
     }
 
     pub(crate) fn write_csv(&self, path: &Path) -> Result<()> {
-        let mut s = String::from("stage,count,sum_seconds,mean_ms,p50_ms,p95_ms,p99_ms\n");
+        let mut s = String::from("stage,case,count,sum_seconds,mean_ms,p50_ms,p95_ms,p99_ms\n");
         // emit canonical stages in render-pipeline order for human-friendly
-        // reading; unknown stages append alphabetically.
+        // reading; unknown stages append alphabetically. for each stage,
+        // emit the aggregate (case="") row first, then the per-case rows in
+        // sorted order so diffs against a prior run line up.
         let order: &[&str] = &[
             mars_observability::render_stage::PARSE,
             mars_observability::render_stage::FETCH,
@@ -230,19 +269,29 @@ impl Breakdown {
             mars_observability::render_stage::ENCODE,
             mars_observability::render_stage::RENDER_TOTAL,
         ];
-        let mut seen = std::collections::BTreeSet::new();
+        let mut seen_stages = std::collections::BTreeSet::new();
         for stage in order {
             if let Some(hist) = self.stages.get(*stage) {
-                writeln_row(&mut s, stage, hist)?;
-                seen.insert((*stage).to_owned());
+                self.writeln_stage_block(&mut s, stage, hist)?;
+                seen_stages.insert((*stage).to_owned());
             }
         }
         for (stage, hist) in &self.stages {
-            if !seen.contains(stage) {
-                writeln_row(&mut s, stage, hist)?;
+            if !seen_stages.contains(stage) {
+                self.writeln_stage_block(&mut s, stage, hist)?;
             }
         }
         std::fs::write(path, s).with_context(|| format!("write {}", path.display()))?;
+        Ok(())
+    }
+
+    fn writeln_stage_block(&self, s: &mut String, stage: &str, agg: &StageHist) -> Result<()> {
+        writeln_row(s, stage, "", agg)?;
+        for ((s_name, case), hist) in &self.by_case {
+            if s_name == stage && !case.is_empty() && case != "default" {
+                writeln_row(s, stage, case, hist)?;
+            }
+        }
         Ok(())
     }
 
@@ -276,11 +325,12 @@ impl Breakdown {
     }
 }
 
-fn writeln_row(s: &mut String, stage: &str, hist: &StageHist) -> Result<()> {
+fn writeln_row(s: &mut String, stage: &str, case: &str, hist: &StageHist) -> Result<()> {
     writeln!(
         s,
-        "{},{},{:.6},{:.3},{:.3},{:.3},{:.3}",
+        "{},{},{},{:.6},{:.3},{:.3},{:.3},{:.3}",
         stage,
+        case,
         hist.count,
         hist.sum,
         hist.mean_seconds() * 1000.0,

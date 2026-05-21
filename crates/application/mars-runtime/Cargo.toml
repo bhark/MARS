@@ -23,8 +23,10 @@ workspace = true
 test-fixtures = ["mars-store/test-utils", "dep:mars-test-support"]
 # exposes `mars_runtime::bench_internals` re-exporting collision internals
 # so the label-collision bench can drive them. opt-in per bench target via
-# `required-features`; never enabled in production builds.
-bench-internals = []
+# `required-features`; never enabled in production builds. also activates
+# `mars-observability/bench` so per-stage observations carry a `case` label
+# for in-process bench attribution.
+bench-internals = ["mars-observability/bench"]
 
 [dependencies]
 mars-types         = { workspace = true }

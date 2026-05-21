@@ -333,10 +333,15 @@ async fn run_concurrent(runtime: &Arc<Runtime>, cases: &[Case], samples: usize, 
             let idx = i;
             handles.push(tokio::spawn(async move {
                 let _permit = permit;
-                runtime
-                    .render(&plan)
-                    .await
-                    .with_context(|| format!("render case {name} iter {idx}"))
+                // tag the render with the case so per-stage histograms
+                // carry a `case` label under the `bench` feature.
+                mars_observability::bench_case::scope(name.to_owned(), async move {
+                    runtime
+                        .render(&plan)
+                        .await
+                        .with_context(|| format!("render case {name} iter {idx}"))
+                })
+                .await
             }));
         }
     }
@@ -369,14 +374,17 @@ async fn run_concurrent_replay(
             let idx = i;
             handles.push(tokio::spawn(async move {
                 let _permit = permit;
-                let started = std::time::Instant::now();
-                let res = mars_runtime::bench_internals::paint_and_encode(runtime.deps(), canvas, &ops, format);
-                runtime
-                    .deps()
-                    .metrics
-                    .observe_render_stage(mars_observability::render_stage::RENDER_TOTAL, started.elapsed());
-                res.map(|_| ())
-                    .with_context(|| format!("replay case {name} iter {idx}"))
+                mars_observability::bench_case::scope(name.to_owned(), async move {
+                    let started = std::time::Instant::now();
+                    let res = mars_runtime::bench_internals::paint_and_encode(runtime.deps(), canvas, &ops, format);
+                    runtime
+                        .deps()
+                        .metrics
+                        .observe_render_stage(mars_observability::render_stage::RENDER_TOTAL, started.elapsed());
+                    res.map(|_| ())
+                        .with_context(|| format!("replay case {name} iter {idx}"))
+                })
+                .await
             }));
         }
     }

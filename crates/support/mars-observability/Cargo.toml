@@ -12,7 +12,15 @@ description = "MARS observability: metric names, tracing setup, log formatter, O
 [lints]
 workspace = true
 
+[features]
+# bench-only: add a `case` label to `mars_render_stage_seconds` so the
+# in-process bench harness can break down stage timings per case. production
+# binaries MUST NOT enable this - `case` is high-cardinality without the
+# bench harness's fixed case set.
+bench = ["dep:tokio"]
+
 [dependencies]
 tracing-subscriber = { workspace = true }
 thiserror          = { workspace = true }
 prometheus         = { workspace = true }
+tokio              = { workspace = true, optional = true }

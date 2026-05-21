@@ -95,11 +95,20 @@ async fn paint_and_encode_on_pool(
     // dispatchers used in tests).
     let parent = Span::current();
     let dispatch = tracing::dispatcher::get_default(|d| d.clone());
+    // bench-only: forward the tokio task-local bench case across the rayon
+    // boundary so paint/encode observations attribute to the right case. a
+    // no-op (None) under the production feature set.
+    #[cfg(feature = "bench-internals")]
+    let bench_case = mars_observability::bench_case::current();
     let (tx, rx) = tokio::sync::oneshot::channel();
     pool.spawn(move || {
         let _g_dispatch = tracing::dispatcher::set_default(&dispatch);
         let _g_span = parent.enter();
+        #[cfg(feature = "bench-internals")]
+        mars_observability::bench_case::set_thread_local(bench_case.clone());
         let result = paint_and_encode_inner(renderer.as_ref(), encoder.as_ref(), &metrics, canvas, &ops, format);
+        #[cfg(feature = "bench-internals")]
+        mars_observability::bench_case::set_thread_local(None);
         let _ = tx.send(result);
     });
     rx.await.map_err(|_| {

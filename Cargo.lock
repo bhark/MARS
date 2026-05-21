@@ -3053,6 +3053,7 @@ version = "0.0.0-dev"
 dependencies = [
  "prometheus",
  "thiserror 2.0.18",
+ "tokio",
  "tracing-subscriber",
 ]
 
