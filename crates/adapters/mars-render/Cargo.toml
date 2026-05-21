@@ -17,14 +17,15 @@ bench = false
 workspace = true
 
 [dependencies]
-mars-render-port = { workspace = true }
-mars-style       = { workspace = true }
-mars-text        = { workspace = true }
-tracing          = { workspace = true }
-tiny-skia        = { workspace = true }
-png              = { workspace = true }
-jpeg-encoder     = { workspace = true }
-image-webp       = { workspace = true }
+mars-render-port   = { workspace = true }
+mars-style         = { workspace = true }
+mars-text          = { workspace = true }
+mars-observability = { workspace = true }
+tracing            = { workspace = true }
+tiny-skia          = { workspace = true }
+png                = { workspace = true }
+jpeg-encoder       = { workspace = true }
+image-webp         = { workspace = true }
 
 [dev-dependencies]
 png              = { workspace = true }

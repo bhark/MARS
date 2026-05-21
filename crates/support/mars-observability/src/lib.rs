@@ -90,6 +90,13 @@ pub mod metrics {
     /// `encode`, `render_total`). Used by the bench harness to attribute
     /// end-to-end latency without per-request log parsing.
     pub const RENDER_STAGE_SECONDS: &str = "mars_render_stage_seconds";
+
+    /// Histogram labelled by `subsystem` tracking the wall-clock duration of
+    /// a single draw call inside the rasteriser. Splits the aggregate `paint`
+    /// stage into fill_stroke / label / follow_label / symbol / pattern /
+    /// raster so regressions in one path show up at /metrics without needing
+    /// a flamegraph. Cardinality stays bounded (six fixed labels).
+    pub const RENDER_PAINT_SUBSYSTEM_SECONDS: &str = "mars_render_paint_subsystem_seconds";
 }
 
 /// Bounded label values for `mars_adapter_error_total{adapter}`. Adapter
@@ -145,6 +152,26 @@ pub mod render_stage {
     /// runtime.render entry-to-exit including semaphore acquire and
     /// per-layer fan-out. Observed once per request.
     pub const RENDER_TOTAL: &str = "render_total";
+}
+
+/// Bounded label values for `mars_render_paint_subsystem_seconds{subsystem}`.
+/// Each maps to exactly one `Surface` method in the rasteriser adapter, so a
+/// regression in stroke-heavy renders can be spotted without splitting the
+/// aggregate `paint` stage histogram.
+pub mod paint_subsystem {
+    /// `Surface::draw_path` - fill + stroke of one path (combined; tiny-skia
+    /// handles them as one render-target traversal).
+    pub const FILL_STROKE: &str = "fill_stroke";
+    /// `Surface::draw_label` - upright glyph run at an anchor.
+    pub const LABEL: &str = "label";
+    /// `Surface::draw_follow_label` - per-glyph polyline-following label.
+    pub const FOLLOW_LABEL: &str = "follow_label";
+    /// `Surface::draw_symbol` - point-anchored marker symbol.
+    pub const SYMBOL: &str = "symbol";
+    /// `Surface::draw_pattern` - non-procedural fill (image / svg pattern).
+    pub const PATTERN: &str = "pattern";
+    /// `Surface::draw_raster` - composite a decoded raster tile.
+    pub const RASTER: &str = "raster";
 }
 
 /// Bounded label values for `mars_manifest_reject_total{reason}`. Keeps
@@ -258,6 +285,7 @@ struct MetricsInner {
     compiler_binding_rebuild_failures: IntCounterVec,
     compiler_binding_rebuild_duration: HistogramVec,
     render_stage_seconds: HistogramVec,
+    render_paint_subsystem_seconds: HistogramVec,
 }
 
 impl std::fmt::Debug for Metrics {
@@ -399,6 +427,19 @@ impl Metrics {
             ]),
             &["stage"],
         )?;
+        // tighter low-end buckets than RENDER_STAGE_SECONDS because individual
+        // draw calls are typically sub-millisecond; the same upper bound keeps
+        // the two histograms comparable at the aggregate-paint level.
+        let render_paint_subsystem_seconds = HistogramVec::new(
+            HistogramOpts::new(
+                metrics::RENDER_PAINT_SUBSYSTEM_SECONDS,
+                "per-Surface-method draw-call duration in seconds, labeled by subsystem",
+            )
+            .buckets(vec![
+                0.000_001, 0.000_005, 0.000_01, 0.000_05, 0.000_1, 0.000_5, 0.001, 0.005, 0.01, 0.05, 0.1,
+            ]),
+            &["subsystem"],
+        )?;
 
         registry.register(Box::new(request_total.clone()))?;
         registry.register(Box::new(request_duration.clone()))?;
@@ -421,6 +462,7 @@ impl Metrics {
         registry.register(Box::new(compiler_binding_rebuild_failures.clone()))?;
         registry.register(Box::new(compiler_binding_rebuild_duration.clone()))?;
         registry.register(Box::new(render_stage_seconds.clone()))?;
+        registry.register(Box::new(render_paint_subsystem_seconds.clone()))?;
 
         Ok(Self {
             inner: Arc::new(MetricsInner {
@@ -446,6 +488,7 @@ impl Metrics {
                 compiler_binding_rebuild_failures,
                 compiler_binding_rebuild_duration,
                 render_stage_seconds,
+                render_paint_subsystem_seconds,
             }),
         })
     }
@@ -570,6 +613,16 @@ impl Metrics {
         self.inner
             .render_stage_seconds
             .with_label_values(&[stage])
+            .observe(duration.as_secs_f64());
+    }
+
+    /// Record one paint-subsystem draw-call duration. `subsystem` MUST be one
+    /// of the constants in [`paint_subsystem`] so label cardinality stays
+    /// bounded. Called per `Surface` method invocation in the rasteriser.
+    pub fn observe_paint_subsystem(&self, subsystem: &str, duration: Duration) {
+        self.inner
+            .render_paint_subsystem_seconds
+            .with_label_values(&[subsystem])
             .observe(duration.as_secs_f64());
     }
 

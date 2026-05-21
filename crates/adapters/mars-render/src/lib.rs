@@ -25,6 +25,7 @@ mod symbol;
 
 use std::sync::Arc;
 
+use mars_observability::Metrics;
 use mars_render_port::{
     Canvas, DrawOp, EmptyImageRegistry, EncodeError, Encoder, ImageFormat, ImageRegistry, Pixmap, RenderError,
     Renderer, Surface, TextMetrics, dispatch_ops,
@@ -38,22 +39,27 @@ use crate::surface::TinySkiaSurface;
 /// label runs via [`mars_text`]. The font registry is shared with the
 /// runtime collision pass so both agree on glyph metrics. The image
 /// registry resolves `FillPaint::Image { name }` and `DrawOp::Raster`
-/// references when the manifest bundled an image pack.
+/// references when the manifest bundled an image pack. When `metrics` is
+/// set, every `Surface` draw call emits to
+/// `mars_render_paint_subsystem_seconds`; when unset (tests, benches) the
+/// renderer skips the timer to keep call overhead zero.
 #[derive(Debug)]
 pub struct TinySkiaRenderer {
     fonts: Arc<Fonts>,
     images: Arc<dyn ImageRegistry>,
+    metrics: Option<Metrics>,
 }
 
 impl TinySkiaRenderer {
     /// Construct with the supplied font registry. Image resolution falls
     /// through to [`EmptyImageRegistry`]; styles referencing an image will
-    /// surface [`RenderError::ImageNotFound`].
+    /// surface [`RenderError::ImageNotFound`]. No paint-subsystem metrics.
     #[must_use]
     pub fn new(fonts: Arc<Fonts>) -> Self {
         Self {
             fonts,
             images: Arc::new(EmptyImageRegistry),
+            metrics: None,
         }
     }
 
@@ -61,7 +67,22 @@ impl TinySkiaRenderer {
     /// and call sites with no image pack can keep using [`Self::new`].
     #[must_use]
     pub fn with_images(fonts: Arc<Fonts>, images: Arc<dyn ImageRegistry>) -> Self {
-        Self { fonts, images }
+        Self {
+            fonts,
+            images,
+            metrics: None,
+        }
+    }
+
+    /// Production-wired constructor: font + image registries plus a metrics
+    /// handle for per-`Surface`-method timing.
+    #[must_use]
+    pub fn with_metrics(fonts: Arc<Fonts>, images: Arc<dyn ImageRegistry>, metrics: Metrics) -> Self {
+        Self {
+            fonts,
+            images,
+            metrics: Some(metrics),
+        }
     }
 }
 
@@ -76,6 +97,7 @@ impl Renderer for TinySkiaRenderer {
             canvas.height,
             self.fonts.clone(),
             self.images.clone(),
+            self.metrics.clone(),
         )?);
 
         if let Some(bg) = canvas.background {

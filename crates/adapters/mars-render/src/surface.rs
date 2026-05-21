@@ -7,7 +7,9 @@
 //! caller can talk to the port-level surface.
 
 use std::sync::Arc;
+use std::time::Instant;
 
+use mars_observability::{Metrics, paint_subsystem};
 use mars_render_port::{DecodedImage, Path as PortPath, PixelRect, Pixmap, RenderError, Surface};
 use mars_style::{ResolvedLabelStyle, ResolvedStyle};
 use mars_text::Fonts;
@@ -23,6 +25,11 @@ pub(crate) struct TinySkiaSurface {
     pm: SkPixmap,
     fonts: Arc<Fonts>,
     images: Arc<dyn mars_render_port::ImageRegistry>,
+    /// Optional per-draw-call timer; `None` for tests + the bench harness's
+    /// renderer path (matches the prior zero-overhead default). Production
+    /// passes `Some` and the Surface emits one observation per call to
+    /// `mars_render_paint_subsystem_seconds`.
+    metrics: Option<Metrics>,
 }
 
 impl TinySkiaSurface {
@@ -34,10 +41,24 @@ impl TinySkiaSurface {
         height: u32,
         fonts: Arc<Fonts>,
         images: Arc<dyn mars_render_port::ImageRegistry>,
+        metrics: Option<Metrics>,
     ) -> Result<Self, RenderError> {
         let pm = SkPixmap::new(width, height)
             .ok_or_else(|| RenderError::Backend(format!("pixmap alloc {width}x{height}")))?;
-        Ok(Self { pm, fonts, images })
+        Ok(Self {
+            pm,
+            fonts,
+            images,
+            metrics,
+        })
+    }
+
+    /// observe `subsystem` if metrics are wired; cheap no-op otherwise.
+    #[inline]
+    fn observe(&self, subsystem: &'static str, started: Instant) {
+        if let Some(m) = &self.metrics {
+            m.observe_paint_subsystem(subsystem, started.elapsed());
+        }
     }
 }
 
@@ -47,7 +68,10 @@ impl Surface for TinySkiaSurface {
     }
 
     fn draw_path(&mut self, path: &PortPath, style: &ResolvedStyle) -> Result<(), RenderError> {
-        ops::path::draw(&mut self.pm, path, style, &self.fonts)
+        let started = Instant::now();
+        let result = ops::path::draw(&mut self.pm, path, style, &self.fonts);
+        self.observe(paint_subsystem::FILL_STROKE, started);
+        result
     }
 
     fn draw_label(
@@ -57,7 +81,10 @@ impl Surface for TinySkiaSurface {
         style: &ResolvedLabelStyle,
         angle_rad: f32,
     ) -> Result<(), RenderError> {
-        ops::label::draw(&mut self.pm, anchor, text, style, angle_rad, &self.fonts)
+        let started = Instant::now();
+        let result = ops::label::draw(&mut self.pm, anchor, text, style, angle_rad, &self.fonts);
+        self.observe(paint_subsystem::LABEL, started);
+        result
     }
 
     fn draw_follow_label(
@@ -67,15 +94,24 @@ impl Surface for TinySkiaSurface {
         text: &str,
         style: &ResolvedLabelStyle,
     ) -> Result<(), RenderError> {
-        ops::label::draw_follow(&mut self.pm, polyline_px, start_arc_px, text, style, &self.fonts)
+        let started = Instant::now();
+        let result = ops::label::draw_follow(&mut self.pm, polyline_px, start_arc_px, text, style, &self.fonts);
+        self.observe(paint_subsystem::FOLLOW_LABEL, started);
+        result
     }
 
     fn draw_symbol(&mut self, anchor: (f32, f32), rotation_rad: f32, style: &ResolvedStyle) -> Result<(), RenderError> {
-        crate::symbol::dispatch(&mut self.pm, anchor, rotation_rad, style, &self.fonts)
+        let started = Instant::now();
+        let result = crate::symbol::dispatch(&mut self.pm, anchor, rotation_rad, style, &self.fonts);
+        self.observe(paint_subsystem::SYMBOL, started);
+        result
     }
 
     fn draw_pattern(&mut self, path: &PortPath, style: &ResolvedStyle) -> Result<(), RenderError> {
-        ops::pattern::draw(&mut self.pm, path, style, self.images.as_ref())
+        let started = Instant::now();
+        let result = ops::pattern::draw(&mut self.pm, path, style, self.images.as_ref());
+        self.observe(paint_subsystem::PATTERN, started);
+        result
     }
 
     fn draw_raster(
@@ -85,7 +121,10 @@ impl Surface for TinySkiaSurface {
         opacity: f32,
         blend_mode: Option<mars_style::BlendMode>,
     ) -> Result<(), RenderError> {
-        crate::raster::draw(&mut self.pm, tile, dst, opacity, blend_mode)
+        let started = Instant::now();
+        let result = crate::raster::draw(&mut self.pm, tile, dst, opacity, blend_mode);
+        self.observe(paint_subsystem::RASTER, started);
+        result
     }
 
     fn finish(self: Box<Self>) -> Pixmap {
