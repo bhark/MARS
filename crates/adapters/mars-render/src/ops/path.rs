@@ -10,7 +10,7 @@ use mars_text::Fonts;
 use tiny_skia::Pixmap;
 
 use crate::fill;
-use crate::path::build_path;
+use crate::path::{build_path, has_closed_subpath};
 use crate::prepare;
 use crate::stroke;
 
@@ -20,7 +20,9 @@ pub(crate) fn draw(pm: &mut Pixmap, path: &PortPath, style: &ResolvedStyle, font
     };
     let resolved = prepare::resolve(style);
 
-    if let Some(fill_resolved) = &resolved.fill {
+    if let Some(fill_resolved) = &resolved.fill
+        && has_closed_subpath(path)
+    {
         fill::draw(pm, &tsk_path, fill_resolved, resolved.blend_mode)?;
     }
 

@@ -129,6 +129,56 @@ fn raster_op_paints_tile_pixels_into_canvas() {
 }
 
 #[test]
+fn fill_on_open_polyline_is_a_no_op() {
+    // a fill-only style applied to an open polyline (no stroke colour, just
+    // a fill) used to paint a huge region because tiny-skia's `fill_path`
+    // implicitly closes the path. the renderer guard now skips fill when no
+    // subpath is closed.
+    let op = DrawOp::Path {
+        path: PortPath {
+            subpaths: vec![Subpath {
+                points: vec![(0.0, 8.0), (16.0, 8.0)],
+                closed: false,
+            }],
+        },
+        style: Arc::new(
+            Style {
+                fill: Some(mars_style::FillPaint::Solid(mars_style::Colour::rgba(255, 0, 0, 255))),
+                ..Default::default()
+            }
+            .resolve(0),
+        ),
+    };
+    let pm = renderer().render(canvas(), &[op]).expect("render ok");
+    let painted = pm.premultiplied_rgba.chunks_exact(4).filter(|p| p[3] > 0).count();
+    assert_eq!(painted, 0, "open polyline + fill-only style must not paint");
+}
+
+#[test]
+fn fill_on_closed_polygon_still_paints() {
+    // counterpart to the open-polyline guard: a closed subpath with a fill
+    // still renders. ensures the guard didn't over-fire.
+    let op = DrawOp::Path {
+        path: PortPath {
+            subpaths: vec![Subpath {
+                points: vec![(2.0, 2.0), (12.0, 2.0), (12.0, 12.0), (2.0, 12.0)],
+                closed: true,
+            }],
+        },
+        style: Arc::new(
+            Style {
+                fill: Some(mars_style::FillPaint::Solid(mars_style::Colour::rgba(255, 0, 0, 255))),
+                ..Default::default()
+            }
+            .resolve(0),
+        ),
+    };
+    let pm = renderer().render(canvas(), &[op]).expect("render ok");
+    let painted = pm.premultiplied_rgba.chunks_exact(4).filter(|p| p[3] > 0).count();
+    assert!(painted > 0, "closed polygon + fill must still paint");
+}
+
+#[test]
 fn symbol_with_glyph_marker_dispatches_through_glyph_path() {
     let op = DrawOp::Symbol {
         anchor: (16.0, 16.0),

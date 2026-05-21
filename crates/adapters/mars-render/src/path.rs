@@ -40,5 +40,14 @@ pub(crate) fn is_fillable(path: &tiny_skia::Path) -> bool {
     b.width() > NEARLY_ZERO && b.height() > NEARLY_ZERO
 }
 
+/// true iff at least one subpath is closed. tiny-skia's `fill_path` implicitly
+/// closes any open subpath, which for an open polyline produces a huge filled
+/// region nobody asked for (the classic symptom: a fill-styled coastline
+/// painting an entire half-image). gating fill on this preserves the intended
+/// "only closed shapes get filled" contract.
+pub(crate) fn has_closed_subpath(path: &mars_render_port::Path) -> bool {
+    path.subpaths.iter().any(|s| s.closed)
+}
+
 #[cfg(test)]
 mod tests;
