@@ -102,12 +102,14 @@ jobs:
       tag: ${{ steps.ver.outputs.version }}
     steps:
       - uses: actions/checkout@v6
+      # the staging dir must not collide with the repo's bin/ crate dirs
+      # (bin/mars, bin/mars-operator, ...); use out/ instead.
       - name: download prebuilt binaries
         if: inputs.binaries_artifact != ''
         uses: actions/download-artifact@v8
         with:
           name: ${{ inputs.binaries_artifact }}
-          path: bin/
+          path: out/
       # fallback (label-gated PR): no upstream binaries, build them here.
       - name: install rust (fallback)
         if: inputs.binaries_artifact == ''
@@ -130,10 +132,10 @@ jobs:
           set -euo pipefail
           cargo build --release --locked --target x86_64-unknown-linux-gnu \
             -p mars -p mars-operator
-          mkdir -p bin
+          mkdir -p out
           cp target/x86_64-unknown-linux-gnu/release/mars \
              target/x86_64-unknown-linux-gnu/release/mars-operator \
-             bin/
+             out/
       - name: read workspace version
         id: ver
         # run-e2e.sh extracts the same value from Cargo.toml via awk; tag
@@ -148,8 +150,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p ctx
-          chmod +x bin/mars bin/mars-operator
-          cp bin/mars bin/mars-operator ctx/
+          chmod +x out/mars out/mars-operator
+          cp out/mars out/mars-operator ctx/
           cp Dockerfile ctx/Dockerfile
           docker build --build-arg BIN=mars          -t "localhost/mars:${TAG}"          ctx
           docker build --build-arg BIN=mars-operator -t "localhost/mars-operator:${TAG}" ctx

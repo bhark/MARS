@@ -110,10 +110,12 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
+      # repo's bin/ dir holds crate sources (bin/mars, bin/mars-operator, ...),
+      # so the artifact must land elsewhere or the unpack collides.
       - uses: actions/download-artifact@v8
         with:
           name: mars-binaries-${{ matrix.target }}
-          path: bin/
+          path: out/
       - name: package
         id: pkg
         env:
@@ -123,10 +125,10 @@ jobs:
           ver="${REF_NAME#v}"
           stage="mars-${ver}-${{ matrix.target }}"
           mkdir -p "dist/${stage}"
-          cp bin/mars \
-             bin/mars-compile \
-             bin/mars-import-mapfile \
-             bin/mars-operator \
+          cp out/mars \
+             out/mars-compile \
+             out/mars-import-mapfile \
+             out/mars-operator \
              "dist/${stage}/"
           chmod +x "dist/${stage}/"*
           cp LICENSE-MIT LICENSE-APACHE README.md "dist/${stage}/"
