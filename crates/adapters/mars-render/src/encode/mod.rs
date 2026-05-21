@@ -26,7 +26,7 @@ const INV_ALPHA: [u32; 256] = {
 /// Convert premultiplied 8-bit RGBA into straight RGBA appended to `out`.
 /// Shared by the PNG and WebP encoders. JPEG flattens over white instead and
 /// stays in its own module.
-pub(super) fn demultiply_into(premul: &[u8], out: &mut Vec<u8>) {
+pub fn demultiply_into(premul: &[u8], out: &mut Vec<u8>) {
     let len = premul.len() / 4 * 4;
     out.reserve(len);
     let dst_start = out.len();

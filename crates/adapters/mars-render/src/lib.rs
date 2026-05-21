@@ -6,6 +6,11 @@ mod canvas;
 mod decoded_image;
 mod encode;
 mod fill;
+
+/// `#[doc(hidden)]` re-export of the demultiply helper for benches. not part
+/// of the public api; usable only inside this crate's `benches/` targets.
+#[doc(hidden)]
+pub use encode::demultiply_into as __bench_demultiply_into;
 mod label;
 mod ops;
 mod path;
