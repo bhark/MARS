@@ -325,6 +325,17 @@ package mars_schema_generated
 
 	// Observability settings.
 	#Observability: {
+		// Debug profiling listen address (e.g. `127.0.0.1:9095`). When
+		// `Some` and
+		// the binary is built with the `pprof` cargo feature, the runtime
+		// binds
+		// a second listener exposing `/debug/pprof/profile` and
+		// `/debug/pprof/flamegraph`. Intended for cluster-internal access
+		// only;
+		// the operator is responsible for not exposing this address via
+		// Ingress.
+		debug_pprof_listen?: null | string
+
 		// `json` or `text`.
 		log_format?: null | string
 
@@ -416,6 +427,16 @@ package mars_schema_generated
 		// `png` crate default if exact byte parity with older renders is
 		// needed.
 		png_compression?: #PngCompression
+
+		// CPU thread pool size for paint + encode. Paint and encode run
+		// on a
+		// dedicated rayon pool so the tokio async workers stay free for
+		// I/O
+		// while the rasteriser is busy. `0` (the default) self-sizes to
+		// the
+		// number of physical cores via
+		// `std::thread::available_parallelism()`.
+		render_pool_size?: int & >=0
 
 		// HTTP client knobs for XYZ raster sources. One client is shared
 		// across

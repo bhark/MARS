@@ -1294,8 +1294,8 @@ import "list"
 		// preserves the
 		// strict-WMS behaviour (`MissingParam("format")`). Must also
 		// appear in
-		// `formats`. Lets operators pin a default for clients that do
-		// not send
+		// `formats`. Lets operators pin a default for clients that do not
+		// send
 		// FORMAT explicitly.
 		default_format?: null | string
 

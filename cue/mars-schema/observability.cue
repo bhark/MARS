@@ -5,7 +5,10 @@ package mars_schema
 	log_level?:      string
 	log_format?:     "json" | "text"
 	metrics_listen?: string
-	tracing?:        #Tracing
+	// optional listen addr for the pprof debug endpoint; only active when the
+	// binary is built with the `pprof` cargo feature.
+	debug_pprof_listen?: string
+	tracing?:            #Tracing
 }
 
 // otlp tracing configuration. `type:` is the kind (`otlp`); rust renames to
