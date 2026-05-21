@@ -9,7 +9,7 @@ use tracing::warn;
 use crate::emitter::{SymbolDef, slugify};
 
 use super::super::class::{ParsedClass, ParsedExpression};
-use super::super::style_block::{SinglePass, style_block_to_pass};
+use super::super::style_block::{SinglePass, normalise_line_pass, style_block_to_pass};
 use super::label::{ResolvedLabel, class_label_style_name, resolve_label};
 
 /// Layer-wide composite fields lifted from `COMPOSITE { ... }` and applied
@@ -60,6 +60,9 @@ pub(super) fn resolve_class(
         .iter()
         .map(|sb| {
             let mut pass = style_block_to_pass(sb, symbols);
+            if geom_kind == "line" {
+                normalise_line_pass(&mut pass);
+            }
             if let Some(layer_op) = composite.opacity {
                 let pass_op = pass.opacity.unwrap_or(1.0);
                 pass.opacity = Some((layer_op * pass_op).clamp(0.0, 1.0));

@@ -164,8 +164,8 @@ render: mars.#RenderDefinition & {
   styles: {
     line_roads_default: {
       blend_mode: "multiply"
-      fill: "#c83232"
       opacity: 0.5
+      stroke: "#c83232"
       stroke_width: 1.0
       type: "line"
     }

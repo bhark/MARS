@@ -204,12 +204,12 @@ render: mars.#RenderDefinition & {
       type: "label"
     }
     line_roads_main: {
-      fill: "#bebebe"
+      stroke: "#bebebe"
       stroke_width: 1.600000023841858
       type: "line"
     }
     line_roads_other: {
-      fill: "#c8c8c8"
+      stroke: "#c8c8c8"
       stroke_width: 1.0
       type: "line"
     }

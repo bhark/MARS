@@ -234,32 +234,32 @@ render: mars.#RenderDefinition & {
   }
   styles: {
     line_roads_csym_logic: {
-      fill: "#0000c8"
+      stroke: "#0000c8"
       stroke_width: 1.0
       type: "line"
     }
     line_roads_ge_keyword: {
-      fill: "#c86400"
+      stroke: "#c86400"
       stroke_width: 2.0
       type: "line"
     }
     line_roads_like: {
-      fill: "#00c800"
+      stroke: "#00c800"
       stroke_width: 1.0
       type: "line"
     }
     line_roads_lt: {
-      fill: "#c80000"
+      stroke: "#c80000"
       stroke_width: 2.0
       type: "line"
     }
     line_roads_nameless: {
-      fill: "#646464"
+      stroke: "#646464"
       stroke_width: 0.5
       type: "line"
     }
     line_roads_negated_in: {
-      fill: "#323232"
+      stroke: "#323232"
       stroke_width: 0.5
       type: "line"
     }

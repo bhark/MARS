@@ -188,7 +188,7 @@ render: mars.#RenderDefinition & {
   }
   styles: {
     line_streams_default: {
-      fill: "#6496dc"
+      stroke: "#6496dc"
       stroke_width: 0.6000000238418579
       type: "line"
     }

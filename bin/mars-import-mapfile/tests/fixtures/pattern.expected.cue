@@ -168,7 +168,7 @@ render: mars.#RenderDefinition & {
   }
   styles: {
     line_trails_dashed: {
-      fill: "#505050"
+      stroke: "#505050"
       stroke_dasharray: [
         6.0,
         3.0,

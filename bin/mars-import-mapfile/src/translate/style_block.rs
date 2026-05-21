@@ -383,6 +383,28 @@ pub(crate) fn style_block_to_pass(s: &StyleBlock, symbols: &HashMap<String, Symb
     }
 }
 
+/// reconcile a single pass against a TYPE LINE layer's semantics.
+///
+/// mapserver `STYLE.COLOR` on a `LAYER TYPE LINE` is the line colour, not a
+/// fill. `style_block_to_pass` is geom-agnostic and always lowers `COLOR`
+/// into `fill`; this fixup promotes solid fill into stroke (when no stroke
+/// is set), drops redundant fill when both are present (outlinecolor wins),
+/// and surfaces hatch/image fills on lines as unimplemented since mapserver
+/// has no line-equivalent.
+pub(crate) fn normalise_line_pass(pass: &mut SinglePass) {
+    match pass.fill.take() {
+        // outlinecolor already set -> redundant solid fill, drop silently
+        Some(EmitFill::Hex(c)) if pass.stroke.is_none() => {
+            pass.stroke = Some(c);
+        }
+        Some(EmitFill::Hex(_)) => {}
+        Some(EmitFill::Hatch { .. } | EmitFill::Image { .. }) => {
+            push_unique(&mut pass.unimplemented, "STYLE hatch/image on TYPE LINE");
+        }
+        None => {}
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn canonical_signature(
     style_type: &str,

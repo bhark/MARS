@@ -179,8 +179,8 @@ render: mars.#RenderDefinition & {
   }
   styles: {
     line_rivers_major: {
-      fill: "#3c78c8"
       opacity: 0.75
+      stroke: "#3c78c8"
       stroke_linecap: "square"
       stroke_linejoin: "round"
       stroke_offset_px: 1.5

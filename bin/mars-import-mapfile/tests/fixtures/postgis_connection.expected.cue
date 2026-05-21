@@ -237,7 +237,7 @@ render: mars.#RenderDefinition & {
   }
   styles: {
     line_roads_class_l16: {
-      fill: "#000000"
+      stroke: "#000000"
       stroke_width: 1.0
       type: "line"
     }

@@ -237,7 +237,7 @@ render: mars.#RenderDefinition & {
   }
   styles: {
     line_packed_pattern_tunnel: {
-      fill: "#afafaf"
+      stroke: "#afafaf"
       stroke_dasharray: [
         4.0,
         5.0,

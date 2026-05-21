@@ -513,3 +513,71 @@ fn canonical_signature_differs_per_stroke_linecap() {
     assert_ne!(a, b);
     assert_ne!(a, none);
 }
+
+#[test]
+fn normalise_line_pass_promotes_solid_fill_to_stroke() {
+    let mut p = pass_of(
+        StyleBlock {
+            color: Some(Colour::rgb(40, 150, 230)),
+            width: Some(0.25),
+            ..Default::default()
+        },
+        &Default::default(),
+    );
+    // pre-normalise: STYLE.COLOR landed in fill, no stroke
+    assert_eq!(p.fill, Some(EmitFill::Hex(Colour::rgb(40, 150, 230))));
+    assert!(p.stroke.is_none());
+
+    normalise_line_pass(&mut p);
+
+    assert!(p.fill.is_none());
+    assert_eq!(p.stroke, Some(Colour::rgb(40, 150, 230)));
+    assert_eq!(p.width, Some(0.25));
+    assert!(p.unimplemented.is_empty());
+}
+
+#[test]
+fn normalise_line_pass_drops_redundant_fill_when_outlinecolor_set() {
+    let mut p = pass_of(
+        StyleBlock {
+            color: Some(Colour::rgb(255, 0, 0)),
+            outlinecolor: Some(Colour::rgb(0, 0, 0)),
+            width: Some(1.0),
+            ..Default::default()
+        },
+        &Default::default(),
+    );
+
+    normalise_line_pass(&mut p);
+
+    assert!(p.fill.is_none());
+    // outlinecolor wins as the line colour
+    assert_eq!(p.stroke, Some(Colour::rgb(0, 0, 0)));
+    assert_eq!(p.width, Some(1.0));
+}
+
+#[test]
+fn normalise_line_pass_flags_hatch_fill_on_line() {
+    let mut symbols = HashMap::new();
+    symbols.insert(
+        "hatch_45".into(),
+        SymbolDef::Hatch {
+            angle_deg: Some(45.0),
+            size: Some(6.0),
+        },
+    );
+    let mut p = pass_of(
+        StyleBlock {
+            symbol: Some("hatch_45".into()),
+            width: Some(1.0),
+            ..Default::default()
+        },
+        &symbols,
+    );
+    assert!(matches!(p.fill, Some(EmitFill::Hatch { .. })));
+
+    normalise_line_pass(&mut p);
+
+    assert!(p.fill.is_none());
+    assert!(p.unimplemented.contains(&"STYLE hatch/image on TYPE LINE"));
+}

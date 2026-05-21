@@ -168,12 +168,12 @@ render: mars.#RenderDefinition & {
   }
   styles: {
     line_rivers_vertices: {
-      fill: "#000000"
       geom_transform: "vertices"
       marker: {
         kind: "circle"
         size: 4.0
       }
+      stroke: "#000000"
       type: "line"
     }
   }
