@@ -216,6 +216,52 @@ fn build_propagates_node_selector_tolerations_and_affinity() {
 }
 
 #[test]
+fn build_projects_artifact_store_credentials_envfrom_when_set() {
+    use crate::crd::k8s::LocalObjectReferenceSpec;
+    let mut cr = test_support::cr("demo", "svc-ns");
+    cr.spec.artifact_store_credentials_ref = Some(LocalObjectReferenceSpec {
+        name: "demo-writer".into(),
+        optional: None,
+    });
+    let kids = build(
+        &cr,
+        "deadbeef",
+        false,
+        test_support::TEST_IMAGE,
+        &[],
+        test_support::owner_ref(),
+    )
+    .unwrap();
+    let env_from = test_support::pod_spec(&kids.deployment).containers[0]
+        .env_from
+        .as_ref()
+        .unwrap();
+    assert_eq!(env_from.len(), 1);
+    let secret_ref = env_from[0].secret_ref.as_ref().unwrap();
+    assert_eq!(secret_ref.name, "demo-writer");
+    assert!(env_from[0].config_map_ref.is_none());
+}
+
+#[test]
+fn build_omits_artifact_store_credentials_envfrom_when_unset() {
+    let cr = test_support::cr("demo", "svc-ns");
+    let kids = build(
+        &cr,
+        "deadbeef",
+        false,
+        test_support::TEST_IMAGE,
+        &[],
+        test_support::owner_ref(),
+    )
+    .unwrap();
+    let env_from = test_support::pod_spec(&kids.deployment).containers[0]
+        .env_from
+        .as_ref()
+        .unwrap();
+    assert!(env_from.is_empty());
+}
+
+#[test]
 fn build_surfaces_malformed_affinity_as_json_error() {
     let mut cr = test_support::cr("demo", "svc-ns");
     cr.spec.compiler.affinity = Some(serde_json::json!({ "nodeAffinity": 42 }));

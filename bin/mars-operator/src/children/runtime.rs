@@ -18,7 +18,7 @@ use crate::children::labels::{
     runtime_deployment_name,
 };
 use crate::children::pod::{
-    container_security_context, env_from, env_vars, extra_volume_mounts, extra_volumes, optional_affinity,
+    container_security_context, env_vars, extra_volume_mounts, extra_volumes, merge_env_from, optional_affinity,
     optional_btree_map, optional_tolerations, pod_security_context, resource_requirements, runtime_password_env_vars,
 };
 use crate::children::runtime_credentials::RuntimeCredential;
@@ -149,7 +149,10 @@ pub(crate) fn build(
             "/etc/mars/mars.json".into(),
         ]),
         env: Some(merge_env(runtime_credentials, &cr.spec.runtime.env)),
-        env_from: Some(env_from(&cr.spec.runtime.env_from)),
+        env_from: Some(merge_env_from(
+            cr.spec.artifact_store_credentials_ref.as_ref(),
+            &cr.spec.runtime.env_from,
+        )),
         ports: Some(vec![ContainerPort {
             name: Some("http".into()),
             container_port: cr.spec.runtime.service.port,

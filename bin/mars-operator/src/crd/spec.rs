@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use super::cluster::MarsServiceCluster;
 use super::compiler::CompilerSpec;
 use super::definition::{ClusterRef, DefinitionSpec};
+use super::k8s::LocalObjectReferenceSpec;
 use super::runtime::RuntimeSpec;
 
 /// MarsService - one CR per logical MARS service in a namespace.
@@ -55,6 +56,16 @@ pub(crate) struct MarsServiceSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(schema_with = "super::schema::preserve_unknown_fields_optional")]
     pub(crate) reprojection: Option<serde_json::Value>,
+
+    /// Optional reference to a Secret carrying artifact-store writer
+    /// credentials (e.g. `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` /
+    /// `AWS_REGION`). When set, the operator projects the Secret via
+    /// `envFrom: { secretRef }` into both compiler and runtime containers, so
+    /// service authors don't have to enumerate the same envs twice. Keys are
+    /// up to the secret author - whatever the artifact-store backend reads is
+    /// fine.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) artifact_store_credentials_ref: Option<LocalObjectReferenceSpec>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema)]

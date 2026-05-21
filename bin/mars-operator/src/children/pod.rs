@@ -13,7 +13,9 @@ use k8s_openapi::api::core::v1::{
 use k8s_openapi::apimachinery::pkg::api::resource::Quantity;
 
 use crate::children::runtime_credentials::RuntimeCredential;
-use crate::crd::k8s::{EnvFromSourceSpec, EnvVarSpec, ResourceRequirementsSpec, TolerationSpec};
+use crate::crd::k8s::{
+    EnvFromSourceSpec, EnvVarSpec, LocalObjectReferenceSpec, ResourceRequirementsSpec, TolerationSpec,
+};
 use crate::error::Result;
 
 pub(crate) fn pod_security_context() -> PodSecurityContext {
@@ -207,4 +209,26 @@ pub(crate) fn env_from(specs: &[EnvFromSourceSpec]) -> Vec<EnvFromSource> {
             }),
         })
         .collect()
+}
+
+/// projected artifact-store secret envFrom first, then user-supplied envFrom.
+/// later entries don't override earlier ones at envFrom resolution time -
+/// kubernetes resolves duplicate env names by taking the LAST source's value -
+/// so user-supplied entries win on key collision, mirroring `merge_env`.
+pub(crate) fn merge_env_from(
+    artifact_store_credentials: Option<&LocalObjectReferenceSpec>,
+    user: &[EnvFromSourceSpec],
+) -> Vec<EnvFromSource> {
+    let mut out = Vec::with_capacity(usize::from(artifact_store_credentials.is_some()) + user.len());
+    if let Some(r) = artifact_store_credentials {
+        out.push(EnvFromSource {
+            secret_ref: Some(SecretEnvSource {
+                name: r.name.clone(),
+                optional: r.optional,
+            }),
+            ..Default::default()
+        });
+    }
+    out.extend(env_from(user));
+    out
 }

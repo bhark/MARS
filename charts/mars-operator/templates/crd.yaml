@@ -117,6 +117,25 @@ spec:
           spec:
             description: MarsService - one CR per logical MARS service in a namespace.
             properties:
+              artifactStoreCredentialsRef:
+                description: |-
+                  Optional reference to a Secret carrying artifact-store writer
+                  credentials (e.g. `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` /
+                  `AWS_REGION`). When set, the operator projects the Secret via
+                  `envFrom: { secretRef }` into both compiler and runtime containers, so
+                  service authors don't have to enumerate the same envs twice. Keys are
+                  up to the secret author - whatever the artifact-store backend reads is
+                  fine.
+                nullable: true
+                properties:
+                  name:
+                    type: string
+                  optional:
+                    nullable: true
+                    type: boolean
+                required:
+                - name
+                type: object
               clusterRef:
                 description: |-
                   Pointer to the cluster-scoped `MarsServiceCluster` catalog this service

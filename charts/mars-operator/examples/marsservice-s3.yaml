@@ -6,8 +6,11 @@
 #   2. A Secret in the same namespace holding the PG_DSN connection string:
 #        kubectl -n maps create secret generic mars-postgis \
 #          --from-literal=PG_DSN='postgres://user:pass@postgis:5432/maps'
-#   3. S3 credentials supplied via env or IRSA at the runtime/compiler pod
-#      level (see envFrom below).
+#   3. S3 credentials supplied via a Secret referenced from
+#      MarsService.spec.artifactStoreCredentialsRef; the operator projects the
+#      Secret as envFrom into both compiler and runtime containers, so the
+#      keys (e.g. AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY / AWS_REGION) are
+#      wired once at the service level rather than twice per workload.
 apiVersion: mars.forn.dk/v1alpha1
 kind: MarsServiceCluster
 metadata:
@@ -57,6 +60,8 @@ spec:
   clusterRef:
     name: example-cluster
   sources: [default]
+  artifactStoreCredentialsRef:
+    name: mars-s3-credentials
   definition:
     # Inline CUE module. Keys are relative paths inside the module; the
     # operator stages them in a tempdir and evaluates via the bundled
@@ -101,9 +106,6 @@ spec:
           secretKeyRef:
             name: mars-postgis
             key: PG_DSN
-    envFrom:
-      - secretRef:
-          name: mars-s3-credentials
 
   runtime:
     replicas: 2
@@ -115,6 +117,3 @@ spec:
           secretKeyRef:
             name: mars-postgis
             key: PG_DSN
-    envFrom:
-      - secretRef:
-          name: mars-s3-credentials

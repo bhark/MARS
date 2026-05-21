@@ -14,7 +14,7 @@ use crate::children::labels::{
     compiler_work_pvc_name, config_map_name,
 };
 use crate::children::pod::{
-    container_security_context, env_from, env_vars, optional_affinity, optional_btree_map, optional_tolerations,
+    container_security_context, env_vars, merge_env_from, optional_affinity, optional_btree_map, optional_tolerations,
     pod_security_context, resource_requirements, runtime_password_env_vars,
 };
 use crate::children::pvc::{self, PvcSpec};
@@ -159,7 +159,10 @@ pub(crate) fn build(
             "/etc/mars/mars.json".into(),
         ]),
         env: Some(merge_env(runtime_credentials, &cr.spec.compiler.env)),
-        env_from: Some(env_from(&cr.spec.compiler.env_from)),
+        env_from: Some(merge_env_from(
+            cr.spec.artifact_store_credentials_ref.as_ref(),
+            &cr.spec.compiler.env_from,
+        )),
         resources: cr.spec.compiler.resources.as_ref().map(resource_requirements),
         security_context: Some(container_security_context()),
         volume_mounts: Some(mounts),

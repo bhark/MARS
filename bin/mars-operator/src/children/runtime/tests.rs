@@ -142,6 +142,78 @@ fn build_projects_only_suffixed_env_for_multiple_sources() {
 }
 
 #[test]
+fn build_projects_artifact_store_credentials_envfrom_when_set() {
+    use crate::crd::k8s::LocalObjectReferenceSpec;
+    let mut cr = test_support::cr("demo", "svc-ns");
+    cr.spec.artifact_store_credentials_ref = Some(LocalObjectReferenceSpec {
+        name: "demo-writer".into(),
+        optional: None,
+    });
+    let dep = build(
+        &cr,
+        "deadbeef",
+        false,
+        test_support::TEST_IMAGE,
+        &[],
+        test_support::owner_ref(),
+    )
+    .unwrap();
+    let env_from = test_support::pod_spec(&dep).containers[0].env_from.as_ref().unwrap();
+    assert_eq!(env_from.len(), 1);
+    let secret_ref = env_from[0].secret_ref.as_ref().unwrap();
+    assert_eq!(secret_ref.name, "demo-writer");
+    assert!(env_from[0].config_map_ref.is_none());
+}
+
+#[test]
+fn build_omits_artifact_store_credentials_envfrom_when_unset() {
+    let cr = test_support::cr("demo", "svc-ns");
+    let dep = build(
+        &cr,
+        "deadbeef",
+        false,
+        test_support::TEST_IMAGE,
+        &[],
+        test_support::owner_ref(),
+    )
+    .unwrap();
+    let env_from = test_support::pod_spec(&dep).containers[0].env_from.as_ref().unwrap();
+    assert!(env_from.is_empty());
+}
+
+#[test]
+fn build_artifact_store_credentials_envfrom_precedes_user_envfrom() {
+    use crate::crd::k8s::{EnvFromSourceSpec, LocalObjectReferenceSpec};
+    let mut cr = test_support::cr("demo", "svc-ns");
+    cr.spec.artifact_store_credentials_ref = Some(LocalObjectReferenceSpec {
+        name: "demo-writer".into(),
+        optional: None,
+    });
+    cr.spec.runtime.env_from.push(EnvFromSourceSpec {
+        prefix: Some("USER_".into()),
+        secret_ref: Some(LocalObjectReferenceSpec {
+            name: "user-extras".into(),
+            optional: None,
+        }),
+        config_map_ref: None,
+    });
+    let dep = build(
+        &cr,
+        "deadbeef",
+        false,
+        test_support::TEST_IMAGE,
+        &[],
+        test_support::owner_ref(),
+    )
+    .unwrap();
+    let env_from = test_support::pod_spec(&dep).containers[0].env_from.as_ref().unwrap();
+    assert_eq!(env_from.len(), 2);
+    assert_eq!(env_from[0].secret_ref.as_ref().unwrap().name, "demo-writer");
+    assert_eq!(env_from[1].secret_ref.as_ref().unwrap().name, "user-extras");
+    assert_eq!(env_from[1].prefix.as_deref(), Some("USER_"));
+}
+
+#[test]
 fn build_propagates_scheduling_fields_into_pod_spec() {
     use crate::crd::k8s::TolerationSpec;
     let mut cr = test_support::cr("demo", "svc-ns");
