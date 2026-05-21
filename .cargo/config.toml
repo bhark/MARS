@@ -1,0 +1,10 @@
+# build-wide CPU target. raises the rustc baseline above generic x86-64
+# (sse2 only) so tiny_skia's auto-vectorised pipeline + our own `wide`-based
+# SIMD codegen land on AVX2 + FMA + BMI2 directly. x86-64-v3 == haswell-class
+# (2013+); production cluster is AMD EPYC Genoa, fully covered.
+#
+# do NOT bump to v4 (AVX-512) without first measuring: tiny_skia tops out at
+# u32x4 / scalar u16x16, no AVX-512 paths, so the wider regs only buy
+# frequency-licensing risk on most hardware.
+[build]
+rustflags = ["-C", "target-cpu=x86-64-v3"]
