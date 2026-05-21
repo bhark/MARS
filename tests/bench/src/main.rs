@@ -83,6 +83,11 @@ struct Args {
     /// reuse a single bench process across many runs.
     #[arg(long, value_enum, default_value_t = BenchMode::Full)]
     bench_mode: BenchMode,
+    /// optional path to emit a structured per-stage / per-case summary JSON.
+    /// drives the PR perf gate (T5.2): the previous baseline lives as a CI
+    /// artifact; the gate diffs render_total_p95 and fails on >10% regression.
+    #[arg(long)]
+    summary_json: Option<PathBuf>,
 }
 
 #[derive(clap::ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
@@ -314,6 +319,88 @@ async fn main() -> Result<()> {
         eprintln!("mars-bench: wrote {}", concurrency_path.display());
     }
 
+    let summary_path = args.summary_json.clone().unwrap_or_else(|| args.out_dir.join("summary.json"));
+    if let Some((_c, _n, _wall, _rps, report)) = concurrency_rows.last() {
+        write_summary_json(
+            &summary_path,
+            args.bench_mode,
+            args.samples,
+            args.warmup,
+            *levels.last().expect("non-empty levels"),
+            report,
+        )?;
+        eprintln!("mars-bench: wrote {}", summary_path.display());
+    }
+
+    Ok(())
+}
+
+#[derive(serde::Serialize)]
+struct StageReport {
+    aggregate: report::StageSummary,
+    per_case: std::collections::BTreeMap<String, report::StageSummary>,
+}
+
+#[derive(serde::Serialize)]
+struct BenchSummary {
+    bench_mode: &'static str,
+    samples: usize,
+    warmup: usize,
+    concurrency: usize,
+    git_sha: Option<String>,
+    stages: std::collections::BTreeMap<&'static str, StageReport>,
+}
+
+/// emit a structured per-stage / per-case summary at `path`. drives the PR
+/// perf gate (T5.2): `scripts/compare-bench-summary.py` reads two of these
+/// and fails on a >10% render_total_p95 regression.
+fn write_summary_json(
+    path: &Path,
+    bench_mode: BenchMode,
+    samples: usize,
+    warmup: usize,
+    concurrency: usize,
+    report: &report::Breakdown,
+) -> Result<()> {
+    let stage_keys: &[&'static str] = &[
+        mars_observability::render_stage::PARSE,
+        mars_observability::render_stage::FETCH,
+        mars_observability::render_stage::DECODE,
+        mars_observability::render_stage::COLLIDE,
+        mars_observability::render_stage::PAINT,
+        mars_observability::render_stage::ENCODE,
+        mars_observability::render_stage::RENDER_TOTAL,
+    ];
+    let mut stages = std::collections::BTreeMap::new();
+    for stage in stage_keys {
+        let agg = report.stage_summary(stage);
+        if agg.count == 0 {
+            continue;
+        }
+        stages.insert(
+            *stage,
+            StageReport {
+                aggregate: agg,
+                per_case: report.case_summaries(stage),
+            },
+        );
+    }
+    let summary = BenchSummary {
+        bench_mode: match bench_mode {
+            BenchMode::Full => "full",
+            BenchMode::RendererOnly => "renderer-only",
+        },
+        samples,
+        warmup,
+        concurrency,
+        git_sha: std::env::var("GITHUB_SHA").ok().filter(|s| !s.is_empty()),
+        stages,
+    };
+    let text = serde_json::to_string_pretty(&summary).context("serialize summary")?;
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).with_context(|| format!("create {}", parent.display()))?;
+    }
+    std::fs::write(path, text).with_context(|| format!("write {}", path.display()))?;
     Ok(())
 }
 

@@ -233,25 +233,43 @@ fn classify(name_full: &str) -> Option<(Kind, &str, &str, Option<&str>)> {
     Some((kind, stage?, case, le))
 }
 
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy, Default, serde::Serialize)]
 pub(crate) struct StageSummary {
+    pub(crate) count: u64,
     pub(crate) mean_ms: f64,
     pub(crate) p50_ms: f64,
     pub(crate) p95_ms: f64,
     pub(crate) p99_ms: f64,
 }
 
+impl StageSummary {
+    fn from_hist(hist: &StageHist) -> Self {
+        Self {
+            count: hist.count,
+            mean_ms: hist.mean_seconds() * 1000.0,
+            p50_ms: hist.quantile(0.50) * 1000.0,
+            p95_ms: hist.quantile(0.95) * 1000.0,
+            p99_ms: hist.quantile(0.99) * 1000.0,
+        }
+    }
+}
+
 impl Breakdown {
     pub(crate) fn stage_summary(&self, stage: &str) -> StageSummary {
         match self.stages.get(stage) {
-            Some(hist) => StageSummary {
-                mean_ms: hist.mean_seconds() * 1000.0,
-                p50_ms: hist.quantile(0.50) * 1000.0,
-                p95_ms: hist.quantile(0.95) * 1000.0,
-                p99_ms: hist.quantile(0.99) * 1000.0,
-            },
+            Some(hist) => StageSummary::from_hist(hist),
             None => StageSummary::default(),
         }
+    }
+
+    /// per-case summaries for `stage`. case keys are the strings supplied by
+    /// the bench harness via [`mars_observability::bench_case::scope`].
+    pub(crate) fn case_summaries(&self, stage: &str) -> BTreeMap<String, StageSummary> {
+        self.by_case
+            .iter()
+            .filter(|((s, case), _)| s == stage && !case.is_empty() && case != "default")
+            .map(|((_, case), hist)| (case.clone(), StageSummary::from_hist(hist)))
+            .collect()
     }
 
     pub(crate) fn write_csv(&self, path: &Path) -> Result<()> {

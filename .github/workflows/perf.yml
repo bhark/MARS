@@ -1,0 +1,124 @@
+name: perf
+
+# T5.2 - perf CI gate.
+#
+# runs the renderer-only mars-bench against the OSM parity fixture (one
+# capture per case via postgres + osm dump, then `samples` paint+encode
+# replays per case) and emits a structured per-stage summary. on pull
+# requests the summary is diffed against the latest baseline produced by a
+# main-branch run; the gate fails if render_total p95 regresses by more than
+# 10%. on main pushes the summary is uploaded as a build artifact that
+# subsequent PRs can pull as their baseline.
+#
+# label-gated by default so noisy shared-runner timing does not block
+# unrelated PRs. label the PR with `perf` (or trigger via workflow_dispatch)
+# to run.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: perf-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  # the bench knobs. concurrency=16 fits comfortably on a shared runner; the
+  # full perf sweep that explores higher concurrencies is the manual `bench`
+  # workflow.
+  BENCH_SAMPLES: '50'
+  BENCH_CONCURRENCY: '16'
+  REGRESSION_THRESHOLD: '0.10'
+
+jobs:
+  perf-bench:
+    name: render bench + regression gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    # gated to keep noisy shared-runner timing off unrelated PRs. label a PR
+    # with `perf` to run; push to main and workflow_dispatch always run.
+    if: |
+      github.event_name == 'push' ||
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'perf'))
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: perf-bench
+
+      - name: install proj build deps
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq build-essential clang cmake pkg-config libsqlite3-dev sqlite3
+
+      - name: fetch parity / bench fixture
+        # bench reads the same OSM dump as parity; auto-fetched from the
+        # pinned GitHub Release under tests/parity/fixtures/osm/manifest.sha256.
+        run: tests/parity/scripts/fetch-fixture.sh
+
+      - name: build bench binary
+        # tests/bench is excluded from the workspace and its Cargo.lock is
+        # gitignored (see .gitignore); cargo regenerates it on first run.
+        run: cargo build --manifest-path tests/bench/Cargo.toml --release
+
+      - name: run mars-bench (renderer-only)
+        run: |
+          set -euo pipefail
+          ./tests/bench/target/release/mars-bench \
+            --bench-mode renderer-only \
+            --samples "${BENCH_SAMPLES}" \
+            --concurrency "${BENCH_CONCURRENCY}" \
+            --out-dir target/perf-bench \
+            --summary-json target/perf-bench/summary.json
+
+      - name: upload current bench artifacts
+        uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: perf-bench-${{ github.run_id }}
+          path: target/perf-bench/
+          retention-days: 30
+
+      # PR path: download the latest main baseline summary and diff it.
+      - name: download latest main baseline
+        if: github.event_name == 'pull_request'
+        id: download_baseline
+        uses: dawidd6/action-download-artifact@v11
+        with:
+          workflow: perf.yml
+          branch: main
+          name: perf-baseline-main
+          path: target/perf-baseline
+          if_no_artifact_found: warn
+
+      - name: compare against baseline
+        if: github.event_name == 'pull_request' && steps.download_baseline.outputs.found_artifact == 'true'
+        run: |
+          python3 scripts/compare-bench-summary.py \
+            target/perf-baseline/summary.json \
+            target/perf-bench/summary.json \
+            --threshold "${REGRESSION_THRESHOLD}"
+
+      - name: note missing baseline (informational)
+        if: github.event_name == 'pull_request' && steps.download_baseline.outputs.found_artifact != 'true'
+        run: |
+          echo "perf gate: no main baseline artifact found; skipping regression check." >&2
+          echo "this is expected for the first run; once a main push records a baseline" >&2
+          echo "subsequent PRs will diff against it." >&2
+
+      # main path: upload the current summary as the new baseline.
+      - name: upload baseline (main push only)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v7
+        with:
+          name: perf-baseline-main
+          path: target/perf-bench/summary.json
+          retention-days: 90
