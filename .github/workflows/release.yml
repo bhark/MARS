@@ -88,11 +88,9 @@ jobs:
 
   verify-e2e:
     name: verify (e2e)
-    needs: [build-binaries]
     uses: ./.github/workflows/e2e.yml
     with:
       run_all: true
-      binaries_artifact: mars-binaries-x86_64-unknown-linux-gnu
 
   verify-bench:
     name: verify (bench)
