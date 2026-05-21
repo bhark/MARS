@@ -302,7 +302,14 @@ impl Runtime {
         let _permit = self.render_sem.acquire_many(permits).await.map_err(|_| {
             RuntimeError::Render(mars_render_port::RenderError::Backend("render semaphore closed".into()))
         })?;
-        render::render_plan(&state, &self.deps, plan).await
+        // observe render_total stage after semaphore acquire so backpressure
+        // wait stays out of the per-stage histogram.
+        let started = std::time::Instant::now();
+        let result = render::render_plan(&state, &self.deps, plan).await;
+        self.deps
+            .metrics
+            .observe_render_stage(mars_observability::render_stage::RENDER_TOTAL, started.elapsed());
+        result
     }
 
     pub(crate) fn record_reject(&self, reason: String) {

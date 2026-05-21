@@ -21,7 +21,12 @@ pub async fn handle_wms(State(state): State<AppState>, headers: HeaderMap, raw_q
     async move {
         let raw = raw_query.0.unwrap_or_default();
 
-        let (version, parsed) = match mars_wms::parse_request(&raw, &state.wms_cfg) {
+        let parse_started = std::time::Instant::now();
+        let parse_result = mars_wms::parse_request(&raw, &state.wms_cfg);
+        state
+            .metrics
+            .observe_render_stage(mars_observability::render_stage::PARSE, parse_started.elapsed());
+        let (version, parsed) = match parse_result {
             Ok(r) => r,
             // recover the version from the raw query so the error response
             // is tagged with the version the client appeared to request.

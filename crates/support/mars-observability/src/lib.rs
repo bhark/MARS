@@ -83,6 +83,13 @@ pub mod metrics {
     /// total) it tells operators whether slow cycles are a parallelism
     /// shortage or an individual-binding cost.
     pub const COMPILER_BINDING_REBUILD_DURATION: &str = "mars_compiler_binding_rebuild_duration_seconds";
+
+    /// Histogram labelled by `stage` tracking the wall-clock duration of one
+    /// render pipeline stage. Stages map to the spans already emitted by the
+    /// render path (`parse`, `fetch`, `decode`, `collide`, `paint`,
+    /// `encode`, `render_total`). Used by the bench harness to attribute
+    /// end-to-end latency without per-request log parsing.
+    pub const RENDER_STAGE_SECONDS: &str = "mars_render_stage_seconds";
 }
 
 /// Bounded label values for `mars_adapter_error_total{adapter}`. Adapter
@@ -113,6 +120,31 @@ pub fn init_tracing(json: bool, log_level: Option<&str>) -> Result<(), Observabi
         tracing_subscriber::fmt().with_env_filter(filter).try_init()
     };
     result.map_err(ObservabilityError::Subscriber)
+}
+
+/// Bounded label values for `mars_render_stage_seconds{stage}`. Stage names
+/// mirror the spans emitted by the render path so a flamegraph and the
+/// histograms read against the same vocabulary.
+pub mod render_stage {
+    /// WMS / WMTS KVP parse + viewport resolve. Combined because the prepare
+    /// step runs synchronously inside `parse_request` and the split is
+    /// negligible in practice.
+    pub const PARSE: &str = "parse";
+    /// One page fetch through the local cache (mmap-friendly). Observed
+    /// per-page so high-N stays high N.
+    pub const FETCH: &str = "fetch";
+    /// One page decode + style resolution. Observed per-page.
+    pub const DECODE: &str = "decode";
+    /// Label collision pass over all per-layer labels. Observed once
+    /// per request.
+    pub const COLLIDE: &str = "collide";
+    /// tiny-skia rasterisation. Observed once per request.
+    pub const PAINT: &str = "paint";
+    /// Image encode (PNG / JPEG / WebP). Observed once per request.
+    pub const ENCODE: &str = "encode";
+    /// runtime.render entry-to-exit including semaphore acquire and
+    /// per-layer fan-out. Observed once per request.
+    pub const RENDER_TOTAL: &str = "render_total";
 }
 
 /// Bounded label values for `mars_manifest_reject_total{reason}`. Keeps
@@ -225,6 +257,7 @@ struct MetricsInner {
     compiler_missing_page: IntCounterVec,
     compiler_binding_rebuild_failures: IntCounterVec,
     compiler_binding_rebuild_duration: HistogramVec,
+    render_stage_seconds: HistogramVec,
 }
 
 impl std::fmt::Debug for Metrics {
@@ -353,6 +386,19 @@ impl Metrics {
             .buckets(vec![0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0]),
             &["kind"],
         )?;
+        // buckets cover sub-millisecond stage costs (parse, collide on small
+        // label sets) up to the full request budget; same shape as
+        // `request_duration` so cross-comparison stays apples-to-apples.
+        let render_stage_seconds = HistogramVec::new(
+            HistogramOpts::new(
+                metrics::RENDER_STAGE_SECONDS,
+                "render pipeline stage duration in seconds, labeled by stage",
+            )
+            .buckets(vec![
+                0.0001, 0.0005, 0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0,
+            ]),
+            &["stage"],
+        )?;
 
         registry.register(Box::new(request_total.clone()))?;
         registry.register(Box::new(request_duration.clone()))?;
@@ -374,6 +420,7 @@ impl Metrics {
         registry.register(Box::new(compiler_missing_page.clone()))?;
         registry.register(Box::new(compiler_binding_rebuild_failures.clone()))?;
         registry.register(Box::new(compiler_binding_rebuild_duration.clone()))?;
+        registry.register(Box::new(render_stage_seconds.clone()))?;
 
         Ok(Self {
             inner: Arc::new(MetricsInner {
@@ -398,6 +445,7 @@ impl Metrics {
                 compiler_missing_page,
                 compiler_binding_rebuild_failures,
                 compiler_binding_rebuild_duration,
+                render_stage_seconds,
             }),
         })
     }
@@ -514,6 +562,15 @@ impl Metrics {
     /// Record one label collision-pass duration.
     pub fn observe_label_seconds(&self, duration: Duration) {
         self.inner.label_seconds.observe(duration.as_secs_f64());
+    }
+
+    /// Record one render-pipeline stage duration. `stage` MUST be one of the
+    /// constants in [`render_stage`] so label cardinality stays bounded.
+    pub fn observe_render_stage(&self, stage: &str, duration: Duration) {
+        self.inner
+            .render_stage_seconds
+            .with_label_values(&[stage])
+            .observe(duration.as_secs_f64());
     }
 
     /// Increment the unstyled-feature counter for `layer`. Called when a
