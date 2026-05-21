@@ -89,7 +89,7 @@ jobs:
           shared-key: workspace
       - uses: actions/setup-go@v6
         with:
-          go-version: '1.24'
+          go-version: '1.25'
       - name: install cue
         run: go install cuelang.org/go/cmd/cue@v0.16.1
       - name: check cue schema lockstep
