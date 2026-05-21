@@ -18,6 +18,8 @@ fn cfg_with_policies(policies: &[(&str, LayerPolicy)]) -> WmsConfig {
         max_bbox_coord: 1e9,
         scale_pixel_size_m: 0.0254 / 96.0,
         layer_policies,
+        default_format: None,
+        prefer_webp_when_accepted: false,
     }
 }
 
@@ -79,6 +81,8 @@ fn resolve_viewport_unknown_layer_passes_gate() {
         max_bbox_coord: 1e9,
         scale_pixel_size_m: 0.0254 / 96.0,
         layer_policies: BTreeMap::new(),
+        default_format: None,
+        prefer_webp_when_accepted: false,
     };
     let plan = resolve_viewport(&happy_viewport("ghost"), &cfg, WmsVersion::V130, ServiceOp::WmsGetMap).unwrap();
     assert_eq!(plan.layers[0].as_str(), "ghost");

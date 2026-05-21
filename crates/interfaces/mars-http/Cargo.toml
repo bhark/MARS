@@ -19,6 +19,7 @@ mars-proj          = { workspace = true }
 mars-runtime       = { workspace = true }
 mars-wms           = { workspace = true }
 mars-wmts          = { workspace = true }
+mars-ows-common    = { workspace = true }
 mars-types         = { workspace = true }
 mars-observability = { workspace = true }
 arc-swap           = { workspace = true }

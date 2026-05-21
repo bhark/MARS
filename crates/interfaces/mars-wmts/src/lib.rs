@@ -59,6 +59,12 @@ pub struct WmtsConfig {
     /// returns `true` for them so the downstream layer-existence check owns
     /// that error.
     pub layer_policies: BTreeMap<LayerId, WmtsLayerPolicy>,
+    /// Format used when a KVP GetTile request omits `FORMAT=`. REST GetTile
+    /// carries the format in the URL extension and is unaffected.
+    pub default_format: Option<ImageFormat>,
+    /// When true and a KVP GetTile omits `FORMAT=`, the edge negotiates
+    /// `image/webp` whenever the `Accept` header advertises it.
+    pub prefer_webp_when_accepted: bool,
 }
 
 /// Per-layer WMTS operation allow/deny flags, distilled from
@@ -108,11 +114,17 @@ impl WmtsConfig {
             })
             .collect();
 
+        let default_format = wmts
+            .and_then(|w| w.default_format.as_deref())
+            .and_then(ImageFormat::from_mime);
+        let prefer_webp_when_accepted = wmts.is_some_and(|w| w.prefer_webp_when_accepted);
         Self {
             tile_matrix_sets,
             formats,
             max_bbox_coord: DEFAULT_MAX_BBOX_COORD,
             layer_policies,
+            default_format,
+            prefer_webp_when_accepted,
         }
     }
 

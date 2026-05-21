@@ -20,6 +20,13 @@ pub async fn handle_wms(State(state): State<AppState>, headers: HeaderMap, raw_q
 
     async move {
         let raw = raw_query.0.unwrap_or_default();
+        let default_fmt = mars_ows_common::negotiate_default_format(
+            headers.get(header::ACCEPT).and_then(|v| v.to_str().ok()),
+            &state.wms_cfg.formats,
+            state.wms_cfg.default_format,
+            state.wms_cfg.prefer_webp_when_accepted,
+        );
+        let raw = mars_ows_common::inject_default_format(&raw, default_fmt);
 
         let parse_started = std::time::Instant::now();
         let parse_result = mars_wms::parse_request(&raw, &state.wms_cfg);
@@ -90,6 +97,13 @@ pub async fn handle_wmts(State(state): State<AppState>, headers: HeaderMap, raw_
 
     async move {
         let raw = raw_query.0.unwrap_or_default();
+        let default_fmt = mars_ows_common::negotiate_default_format(
+            headers.get(header::ACCEPT).and_then(|v| v.to_str().ok()),
+            &state.wmts_cfg.formats,
+            state.wmts_cfg.default_format,
+            state.wmts_cfg.prefer_webp_when_accepted,
+        );
+        let raw = mars_ows_common::inject_default_format(&raw, default_fmt);
 
         let parsed = match mars_wmts::parse_request(&raw, &state.wmts_cfg) {
             Ok(r) => r,

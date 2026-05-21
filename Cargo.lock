@@ -3010,6 +3010,7 @@ dependencies = [
  "mars-config",
  "mars-grid",
  "mars-observability",
+ "mars-ows-common",
  "mars-proj",
  "mars-render-port",
  "mars-runtime",

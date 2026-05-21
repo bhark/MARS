@@ -71,6 +71,18 @@ pub struct WmsConfig {
     /// when unset.
     #[serde(default)]
     pub max_pixels: Option<u64>,
+    /// MIME format used when a request omits `FORMAT=`. Unset preserves the
+    /// strict-WMS behaviour (`MissingParam("format")`). Must also appear in
+    /// `formats`. Lets operators pin a default for clients that do not send
+    /// FORMAT explicitly.
+    #[serde(default)]
+    pub default_format: Option<String>,
+    /// When true and the request omits `FORMAT=`, the edge negotiates
+    /// `image/webp` whenever the `Accept` header advertises it and webp is
+    /// in `formats`. Overrides `default_format` for that single request.
+    /// Lets operators A/B webp-by-default against existing PNG traffic.
+    #[serde(default)]
+    pub prefer_webp_when_accepted: bool,
 }
 
 /// WMTS endpoint configuration.
@@ -88,6 +100,16 @@ pub struct WmtsConfig {
     /// Supported MIME formats.
     #[serde(default)]
     pub formats: Vec<String>,
+    /// MIME format used when a KVP GetTile omits `FORMAT=`. Unset preserves
+    /// the strict behaviour. REST GetTile carries the format in the URL
+    /// extension and is unaffected.
+    #[serde(default)]
+    pub default_format: Option<String>,
+    /// When true and a KVP GetTile omits `FORMAT=`, the edge negotiates
+    /// `image/webp` whenever the `Accept` header advertises it and webp is
+    /// in `formats`.
+    #[serde(default)]
+    pub prefer_webp_when_accepted: bool,
 }
 
 /// Final tile cache configuration.

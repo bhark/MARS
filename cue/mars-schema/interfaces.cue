@@ -24,6 +24,9 @@ package mars_schema
 	listen?: string
 	max_image_dimension?: int & >0
 	max_pixels?:          int & >0
+	// mime used when `FORMAT=` is missing. unset = require explicit format.
+	default_format?:              string
+	prefer_webp_when_accepted?:   bool
 }
 
 // wmts endpoint config.
@@ -32,6 +35,9 @@ package mars_schema
 	versions?: [...string]
 	tile_matrix_sets?: [...string]
 	formats?: [...string]
+	// mime used when a kvp gettile omits `FORMAT=`.
+	default_format?:            string
+	prefer_webp_when_accepted?: bool
 }
 
 // final tile cache config.

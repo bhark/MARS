@@ -225,6 +225,8 @@ fn build_interfaces(skel: &Skeleton, declared_formats: &[String]) -> Interfaces 
             listen: None,
             max_image_dimension: skel.wms_max_image_dimension,
             max_pixels: None,
+            default_format: None,
+            prefer_webp_when_accepted: false,
         }),
         wmts: None,
         tile_cache: None,

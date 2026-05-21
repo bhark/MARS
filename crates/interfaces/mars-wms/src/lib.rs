@@ -92,6 +92,13 @@ pub struct WmsConfig {
     /// returns `true` for them so the downstream layer-existence check owns
     /// that error.
     pub layer_policies: BTreeMap<LayerId, LayerPolicy>,
+    /// Format used when a request omits `FORMAT=`. Unset preserves the
+    /// strict-WMS behaviour (`MissingParam("format")`). Only honoured by the
+    /// edge if also present in `formats`.
+    pub default_format: Option<ImageFormat>,
+    /// When true and `FORMAT=` is missing, the edge negotiates `image/webp`
+    /// for requests whose `Accept` header advertises it.
+    pub prefer_webp_when_accepted: bool,
 }
 
 /// Per-layer WMS operation allow/deny flags, distilled from
@@ -135,6 +142,10 @@ impl WmsConfig {
                 )
             })
             .collect();
+        let default_format = wms
+            .and_then(|w| w.default_format.as_deref())
+            .and_then(ImageFormat::from_mime);
+        let prefer_webp_when_accepted = wms.is_some_and(|w| w.prefer_webp_when_accepted);
         Self {
             allowlist_crs,
             formats,
@@ -146,6 +157,8 @@ impl WmsConfig {
             max_bbox_coord: DEFAULT_MAX_BBOX_COORD,
             scale_pixel_size_m: cfg.service.scale_pixel_size_m(),
             layer_policies,
+            default_format,
+            prefer_webp_when_accepted,
         }
     }
 

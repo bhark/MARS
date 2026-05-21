@@ -40,6 +40,8 @@ fn cfg() -> WmtsConfig {
         formats: vec![ImageFormat::Png],
         max_bbox_coord: 1e9,
         layer_policies: std::collections::BTreeMap::new(),
+        default_format: None,
+        prefer_webp_when_accepted: false,
     }
 }
 
@@ -163,6 +165,8 @@ fn geographic_crs_uses_meters_per_degree() {
         formats: vec![ImageFormat::Png],
         max_bbox_coord: 1e9,
         layer_policies: std::collections::BTreeMap::new(),
+        default_format: None,
+        prefer_webp_when_accepted: false,
     };
     let q = "request=GetTile&layer=a&format=image/png&tilematrixset=world_4326&\
                  tilematrix=0&tilecol=0&tilerow=0";
@@ -195,6 +199,8 @@ fn unknown_crs_meters_per_unit_rejected() {
         formats: vec![ImageFormat::Png],
         max_bbox_coord: 1e9,
         layer_policies: std::collections::BTreeMap::new(),
+        default_format: None,
+        prefer_webp_when_accepted: false,
     };
     let q = "request=GetTile&layer=a&format=image/png&tilematrixset=weird&\
                  tilematrix=0&tilecol=0&tilerow=0";

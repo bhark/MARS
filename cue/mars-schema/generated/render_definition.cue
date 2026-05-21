@@ -1290,6 +1290,15 @@ import "list"
 
 	// WMS endpoint configuration.
 	#WmsConfig: {
+		// MIME format used when a request omits `FORMAT=`. Unset
+		// preserves the
+		// strict-WMS behaviour (`MissingParam("format")`). Must also
+		// appear in
+		// `formats`. Lets operators pin a default for clients that do
+		// not send
+		// FORMAT explicitly.
+		default_format?: null | string
+
 		// Whether the endpoint is mounted.
 		enabled!: bool
 
@@ -1311,6 +1320,15 @@ import "list"
 		// when unset.
 		max_pixels?: null | int & >=0
 
+		// When true and the request omits `FORMAT=`, the edge negotiates
+		// `image/webp` whenever the `Accept` header advertises it and
+		// webp is
+		// in `formats`. Overrides `default_format` for that single
+		// request.
+		// Lets operators A/B webp-by-default against existing PNG
+		// traffic.
+		prefer_webp_when_accepted?: bool
+
 		// Supported WMS versions.
 		versions?: [...string]
 		...
@@ -1318,11 +1336,25 @@ import "list"
 
 	// WMTS endpoint configuration.
 	#WmtsConfig: {
+		// MIME format used when a KVP GetTile omits `FORMAT=`. Unset
+		// preserves
+		// the strict behaviour. REST GetTile carries the format in the
+		// URL
+		// extension and is unaffected.
+		default_format?: null | string
+
 		// Whether the endpoint is mounted.
 		enabled!: bool
 
 		// Supported MIME formats.
 		formats?: [...string]
+
+		// When true and a KVP GetTile omits `FORMAT=`, the edge
+		// negotiates
+		// `image/webp` whenever the `Accept` header advertises it and
+		// webp is
+		// in `formats`.
+		prefer_webp_when_accepted?: bool
 
 		// Tile matrix set names exposed.
 		tile_matrix_sets?: [...string]
