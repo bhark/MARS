@@ -7,6 +7,7 @@ render: mars.#RenderDefinition & {
   interfaces: {
     wms: {
       enabled: true
+      prefer_webp_when_accepted: false
       formats: [
         "image/png",
         "image/jpeg",
