@@ -257,3 +257,34 @@ fn rejects_stroke_gap_without_marker() {
     assert!(err.to_string().contains("stroke_gap"), "{err}");
     assert!(err.to_string().contains("marker"), "{err}");
 }
+
+#[test]
+fn rejects_fill_on_line_style() {
+    let mut styles = BTreeMap::new();
+    styles.insert(
+        "basis_kyst".into(),
+        StyleEntry::Line(Style {
+            fill: Some(FillPaint::Solid(Colour::rgb(40, 150, 230))),
+            stroke_width: Some(0.25.into()),
+            ..Default::default()
+        }),
+    );
+    let err = validate_styles(&styles).unwrap_err();
+    let msg = err.to_string();
+    assert!(msg.contains("type: line"), "{msg}");
+    assert!(msg.contains("fill"), "{msg}");
+}
+
+#[test]
+fn accepts_line_style_with_stroke_only() {
+    let mut styles = BTreeMap::new();
+    styles.insert(
+        "ok".into(),
+        StyleEntry::Line(Style {
+            stroke: Some(Colour::rgb(40, 150, 230)),
+            stroke_width: Some(0.25.into()),
+            ..Default::default()
+        }),
+    );
+    validate_styles(&styles).unwrap();
+}

@@ -18,6 +18,16 @@ pub(super) fn validate_styles(styles: &BTreeMap<String, StyleEntry>) -> Result<(
                 "style {name:?} declares an empty passes list; at least one pass is required"
             )));
         }
+        // tiny-skia's fill_path implicitly closes an open polyline and paints
+        // the enclosed region, so a fill-bearing line style produces a huge
+        // unintended fill. catch at load instead of at first render.
+        if let StyleEntry::Line(s) = entry
+            && s.fill.is_some()
+        {
+            return Err(ConfigError::Invalid(format!(
+                "style {name:?} has type: line with a fill; line styles use stroke, not fill"
+            )));
+        }
         if let Some(passes) = entry.as_geometry_passes() {
             for s in passes {
                 if let Some(fp) = &s.fill {
