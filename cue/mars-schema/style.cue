@@ -18,6 +18,10 @@ package mars_schema
 #StyleEntryLine: {
 	#Style
 	type: "line"
+	// line styles use stroke, not fill. tiny-skia would implicitly close an
+	// open polyline and fill the enclosed region; bottom here makes that a
+	// load-time error instead of a render-time disaster.
+	fill?: _|_
 }
 
 #StyleEntryPolygon: {
