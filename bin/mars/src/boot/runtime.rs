@@ -22,15 +22,16 @@ use crate::composition;
 const DEFAULT_LISTEN_ADDR: &str = "0.0.0.0:8080";
 
 pub(crate) async fn run(cfg: Arc<Config>, shutdown: CancellationToken) -> Result<()> {
-    let (store, publisher) = build_store_and_publisher(&cfg)?;
-    let cache = build_cache(&cfg)?;
+    // build metrics up-front so adapter wiring can attach the same registry.
+    let metrics = mars_observability::Metrics::new().context("init metrics")?;
+    let (store, publisher) = build_store_and_publisher(&cfg, &metrics)?;
+    let cache = build_cache(&cfg, &metrics)?;
     let stylesheet = build_stylesheet(&cfg);
     let fonts = load_fonts(&cfg)?;
 
     let listen = resolve_listen(&cfg)?;
     let wms_cfg = mars_wms::WmsConfig::from_config(&cfg);
     let wmts_cfg = mars_wmts::WmtsConfig::from_config(&cfg);
-    let metrics = mars_observability::Metrics::new().context("init metrics")?;
     let pixel_budget = mars_runtime::resolve_pixel_budget(&cfg.render).context("resolve render.pixel_budget")?;
     let images = Arc::new(mars_runtime::images::MutableImageRegistry::new());
     let raster_sources = composition::build_raster_sources(&cfg).context("build raster source registry")?;
@@ -236,16 +237,16 @@ async fn rebuild_capabilities_loop(
     }
 }
 
-fn build_cache(cfg: &Config) -> Result<Arc<dyn LocalCache>> {
+fn build_cache(cfg: &Config, metrics: &mars_observability::Metrics) -> Result<Arc<dyn LocalCache>> {
     let max = cfg
         .artifacts
         .cache
         .max_size_bytes()
         .map_err(|e| anyhow!("parse cache max_size: {e}"))?;
-    Ok(Arc::new(
-        FsCache::with_trust_path_hash(&cfg.artifacts.cache.path, max, cfg.artifacts.cache.trust_path_hash)
-            .context("open fs cache")?,
-    ))
+    let cache = FsCache::with_trust_path_hash(&cfg.artifacts.cache.path, max, cfg.artifacts.cache.trust_path_hash)
+        .context("open fs cache")?
+        .with_metrics(metrics.clone());
+    Ok(Arc::new(cache))
 }
 
 fn empty_manifest(cfg: &Config) -> Manifest {

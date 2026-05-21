@@ -44,8 +44,12 @@ use label::{PreparedLabel, collide_and_emit_labels, prepare_labels};
 pub(crate) async fn render_plan(state: &RuntimeState, deps: &Deps, plan: &RenderPlan) -> Result<Vec<u8>, RuntimeError> {
     let span = render_plan_span(plan);
     async move {
+        deps.metrics.observe_render_layers_per_request(plan.layers.len());
         let (canvas, all_ops) = assemble_all_ops(state, deps, plan).await?;
-        paint_and_encode_on_pool(deps, canvas, all_ops, plan.format).await
+        let bytes = paint_and_encode_on_pool(deps, canvas, all_ops, plan.format).await?;
+        deps.metrics
+            .observe_render_response_bytes(plan.format.metric_label(), bytes.len());
+        Ok(bytes)
     }
     .instrument(span)
     .await
@@ -63,11 +67,14 @@ pub(crate) async fn render_plan_capture(
 ) -> Result<(Vec<u8>, Canvas, Vec<DrawOp>), RuntimeError> {
     let span = render_plan_span(plan);
     async move {
+        deps.metrics.observe_render_layers_per_request(plan.layers.len());
         let (canvas, all_ops) = assemble_all_ops(state, deps, plan).await?;
         // capture path: paint+encode inline so we get the bytes back together
         // with the ops. avoiding the pool keeps the capture deterministic and
         // sidesteps the oneshot await for what is a one-shot warmup call.
         let bytes = paint_and_encode(deps, canvas, &all_ops, plan.format)?;
+        deps.metrics
+            .observe_render_response_bytes(plan.format.metric_label(), bytes.len());
         Ok((bytes, canvas, all_ops))
     }
     .instrument(span)
@@ -160,10 +167,13 @@ async fn assemble_all_ops(
 
     let mut all_ops: Vec<DrawOp> = Vec::new();
     let mut all_labels: Vec<PreparedLabel> = Vec::new();
+    let mut total_pages: usize = 0;
     for slot in slots.into_iter().flatten() {
+        total_pages += slot.pages;
         all_ops.extend(slot.ops);
         all_labels.extend(slot.labels);
     }
+    deps.metrics.observe_render_pages_per_request(total_pages);
 
     // greedy collision over the accumulated label set: sort by priority
     // descending, place survivors that don't collide with already-placed
@@ -215,7 +225,7 @@ fn paint_and_encode_inner(
     metrics.observe_render_stage(mars_observability::render_stage::PAINT, paint_started.elapsed());
     let encode_started = std::time::Instant::now();
     let bytes = info_span!("render.encode", format = ?format).in_scope(|| encoder.encode(&pixmap, format))?;
-    metrics.observe_render_stage(mars_observability::render_stage::ENCODE, encode_started.elapsed());
+    metrics.observe_render_encode(format.metric_label(), encode_started.elapsed());
     Ok(bytes)
 }
 
@@ -254,7 +264,7 @@ async fn render_one_layer(
             mars_style::LayerKind::parse(layer_cfg.kind.as_str()),
             Some(mars_style::LayerKind::Raster)
         ) {
-            let ops = raster::render_raster_layer(state, deps, plan, layer_id, page_fetch_concurrency).await?;
+            let (ops, pages) = raster::render_raster_layer(state, deps, plan, layer_id, page_fetch_concurrency).await?;
             if ops.is_empty() {
                 return Ok((idx, None));
             }
@@ -263,6 +273,7 @@ async fn render_one_layer(
                 Some(LayerOutput {
                     ops,
                     labels: Vec::new(),
+                    pages,
                 }),
             ));
         }
@@ -358,6 +369,10 @@ fn lookup_layer<'c>(config: &'c mars_config::Config, layer_id: &LayerId) -> Resu
 struct LayerOutput {
     ops: Vec<DrawOp>,
     labels: Vec<PreparedLabel>,
+    /// pages requested for this layer (raster tiles or vector pages).
+    /// summed across layers to populate
+    /// `mars_render_pages_per_request`.
+    pages: usize,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -428,6 +443,7 @@ async fn render_layer_pages(
     let mut out = LayerOutput {
         ops: Vec::new(),
         labels: Vec::new(),
+        pages: pages.len(),
     };
     let same_crs = binding.native_crs.as_str() == plan.crs.as_str();
     while let Some(res) = stream.next().await {

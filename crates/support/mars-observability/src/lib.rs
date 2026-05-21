@@ -85,10 +85,10 @@ pub mod metrics {
     pub const COMPILER_BINDING_REBUILD_DURATION: &str = "mars_compiler_binding_rebuild_duration_seconds";
 
     /// Histogram labelled by `stage` tracking the wall-clock duration of one
-    /// render pipeline stage. Stages map to the spans already emitted by the
-    /// render path (`parse`, `fetch`, `decode`, `collide`, `paint`,
-    /// `encode`, `render_total`). Used by the bench harness to attribute
-    /// end-to-end latency without per-request log parsing.
+    /// render pipeline stage. Stages map to the spans emitted by the render
+    /// path (`parse`, `fetch`, `decode`, `collide`, `paint`,
+    /// `render_total`). Encode lives on [`RENDER_ENCODE_SECONDS`] so the
+    /// `format` label stays out of the general stage histogram.
     pub const RENDER_STAGE_SECONDS: &str = "mars_render_stage_seconds";
 
     /// Histogram labelled by `subsystem` tracking the wall-clock duration of
@@ -97,6 +97,50 @@ pub mod metrics {
     /// raster so regressions in one path show up at /metrics without needing
     /// a flamegraph. Cardinality stays bounded (six fixed labels).
     pub const RENDER_PAINT_SUBSYSTEM_SECONDS: &str = "mars_render_paint_subsystem_seconds";
+
+    /// Counter labelled by `outcome` ("hit" | "miss" | "error") tracking
+    /// `LocalCache` outcomes. Lets operators tell a cold pod (mostly miss)
+    /// from a warm one (mostly hit) without log parsing.
+    pub const LOCAL_CACHE_REQUESTS_TOTAL: &str = "mars_local_cache_requests_total";
+
+    /// Histogram labelled by `adapter` and `op` tracking the wall-clock
+    /// duration of one origin (upstream object-store) request. Observed
+    /// across the retry loop so the histogram reflects client-observed
+    /// latency, not just the last attempt.
+    pub const STORE_ORIGIN_REQUEST_SECONDS: &str = "mars_store_origin_request_seconds";
+
+    /// Histogram of pixel-budget admission wait inside `Runtime::render`.
+    /// Time spent waiting on the render semaphore is observed here so that
+    /// `RENDER_STAGE_SECONDS{stage="render_total"}` keeps its
+    /// backpressure-free contract.
+    pub const RENDER_ADMISSION_WAIT_SECONDS: &str = "mars_render_admission_wait_seconds";
+
+    /// Gauge of pixels currently held by in-flight renders. Increments by
+    /// `width*height` on permit acquire and decrements when the permit
+    /// drops. Pairs with [`RENDER_ADMISSION_WAIT_SECONDS`] to visualise
+    /// saturation against the configured pixel budget.
+    pub const RENDER_IN_FLIGHT_PIXELS: &str = "mars_render_in_flight_pixels";
+
+    /// Histogram labelled by `format` ("png" | "jpeg" | "webp") tracking
+    /// encode duration. Split out from the general stage histogram so a
+    /// format-specific regression cannot hide inside an aggregate bucket.
+    pub const RENDER_ENCODE_SECONDS: &str = "mars_render_encode_seconds";
+
+    /// Histogram of layers per render request. Distribution shape lets
+    /// operators correlate cost incidents to workload composition without
+    /// re-deriving it from logs.
+    pub const RENDER_LAYERS_PER_REQUEST: &str = "mars_render_layers_per_request";
+
+    /// Histogram of pages fetched per render request (sum across layers).
+    /// The May 2026 perf review established paint p50→p95 spread is
+    /// workload-driven; this surfaces the same signal at /metrics.
+    pub const RENDER_PAGES_PER_REQUEST: &str = "mars_render_pages_per_request";
+
+    /// Histogram labelled by `format` tracking encoded response byte size.
+    /// Bytes-per-request moves with viewport pixel count, scene density and
+    /// encode format choice; ship-time visibility helps catch regressions
+    /// in any of those axes.
+    pub const RENDER_RESPONSE_BYTES: &str = "mars_render_response_bytes";
 }
 
 /// Bounded label values for `mars_adapter_error_total{adapter}`. Adapter
@@ -166,11 +210,27 @@ pub mod render_stage {
     pub const COLLIDE: &str = "collide";
     /// tiny-skia rasterisation. Observed once per request.
     pub const PAINT: &str = "paint";
-    /// Image encode (PNG / JPEG / WebP). Observed once per request.
-    pub const ENCODE: &str = "encode";
-    /// runtime.render entry-to-exit including semaphore acquire and
-    /// per-layer fan-out. Observed once per request.
+    /// runtime.render entry-to-exit including per-layer fan-out, but
+    /// excluding semaphore admission wait (see
+    /// `mars_render_admission_wait_seconds`).
     pub const RENDER_TOTAL: &str = "render_total";
+}
+
+/// Bounded label values for `mars_local_cache_requests_total{outcome}`.
+pub mod cache_outcome {
+    pub const HIT: &str = "hit";
+    pub const MISS: &str = "miss";
+    pub const ERROR: &str = "error";
+}
+
+/// Bounded label values for `mars_store_origin_request_seconds{op}`. Only
+/// operations the runtime actually exercises against an origin store are
+/// listed; add entries here lockstep with new `ObjectStore` methods.
+pub mod store_op {
+    pub const GET: &str = "get";
+    pub const PUT: &str = "put";
+    pub const LIST: &str = "list";
+    pub const DELETE: &str = "delete";
 }
 
 /// Bench-only case-label propagation for `mars_render_stage_seconds`.
@@ -352,6 +412,14 @@ struct MetricsInner {
     compiler_binding_rebuild_duration: HistogramVec,
     render_stage_seconds: HistogramVec,
     render_paint_subsystem_seconds: HistogramVec,
+    local_cache_requests_total: IntCounterVec,
+    store_origin_request_seconds: HistogramVec,
+    render_admission_wait_seconds: Histogram,
+    render_in_flight_pixels: IntGauge,
+    render_encode_seconds: HistogramVec,
+    render_layers_per_request: Histogram,
+    render_pages_per_request: Histogram,
+    render_response_bytes: HistogramVec,
 }
 
 impl std::fmt::Debug for Metrics {
@@ -509,6 +577,81 @@ impl Metrics {
             ]),
             &["subsystem"],
         )?;
+        let local_cache_requests_total = IntCounterVec::new(
+            Opts::new(
+                metrics::LOCAL_CACHE_REQUESTS_TOTAL,
+                "total local-cache get_or_fetch outcomes (hit | miss | error)",
+            ),
+            &["outcome"],
+        )?;
+        // buckets cover sub-ms warm-cache fast paths through to multi-second
+        // cold S3 fetches that exhaust the retry budget.
+        let store_origin_request_seconds = HistogramVec::new(
+            HistogramOpts::new(
+                metrics::STORE_ORIGIN_REQUEST_SECONDS,
+                "origin object-store request duration in seconds, labeled by adapter and op",
+            )
+            .buckets(vec![
+                0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0,
+            ]),
+            &["adapter", "op"],
+        )?;
+        // tight low end so saturation onset is visible the moment the
+        // semaphore starts queueing.
+        let render_admission_wait_seconds = Histogram::with_opts(
+            HistogramOpts::new(
+                metrics::RENDER_ADMISSION_WAIT_SECONDS,
+                "pixel-budget admission wait in seconds inside Runtime::render",
+            )
+            .buckets(vec![
+                0.0001, 0.0005, 0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0,
+            ]),
+        )?;
+        let render_in_flight_pixels = IntGauge::new(
+            metrics::RENDER_IN_FLIGHT_PIXELS,
+            "pixels currently held by in-flight renders",
+        )?;
+        // same buckets as the (removed) encode entry on render_stage_seconds
+        // so dashboards switching over compare cleanly.
+        let render_encode_seconds = HistogramVec::new(
+            HistogramOpts::new(
+                metrics::RENDER_ENCODE_SECONDS,
+                "image encode duration in seconds, labeled by format",
+            )
+            .buckets(vec![
+                0.0001, 0.0005, 0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0,
+            ]),
+            &["format"],
+        )?;
+        let render_layers_per_request = Histogram::with_opts(
+            HistogramOpts::new(metrics::RENDER_LAYERS_PER_REQUEST, "layers per render request")
+                .buckets(vec![1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 64.0]),
+        )?;
+        let render_pages_per_request = Histogram::with_opts(
+            HistogramOpts::new(
+                metrics::RENDER_PAGES_PER_REQUEST,
+                "pages fetched per render request, summed across layers",
+            )
+            .buckets(vec![1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 64.0, 128.0, 256.0, 512.0, 1024.0]),
+        )?;
+        // 1KB .. 16MB; covers tile-sized PNG/WebP up to fat oversize-area renders.
+        let render_response_bytes = HistogramVec::new(
+            HistogramOpts::new(
+                metrics::RENDER_RESPONSE_BYTES,
+                "encoded response size in bytes, labeled by format",
+            )
+            .buckets(vec![
+                1_024.0,
+                4_096.0,
+                16_384.0,
+                65_536.0,
+                262_144.0,
+                1_048_576.0,
+                4_194_304.0,
+                16_777_216.0,
+            ]),
+            &["format"],
+        )?;
 
         registry.register(Box::new(request_total.clone()))?;
         registry.register(Box::new(request_duration.clone()))?;
@@ -532,6 +675,17 @@ impl Metrics {
         registry.register(Box::new(compiler_binding_rebuild_duration.clone()))?;
         registry.register(Box::new(render_stage_seconds.clone()))?;
         registry.register(Box::new(render_paint_subsystem_seconds.clone()))?;
+        registry.register(Box::new(local_cache_requests_total.clone()))?;
+        registry.register(Box::new(store_origin_request_seconds.clone()))?;
+        registry.register(Box::new(render_admission_wait_seconds.clone()))?;
+        registry.register(Box::new(render_in_flight_pixels.clone()))?;
+        registry.register(Box::new(render_encode_seconds.clone()))?;
+        registry.register(Box::new(render_layers_per_request.clone()))?;
+        registry.register(Box::new(render_pages_per_request.clone()))?;
+        registry.register(Box::new(render_response_bytes.clone()))?;
+        // process collector: CPU, RSS, open FDs, start time. linux pulls
+        // from /proc; non-linux registers but reports nothing.
+        registry.register(Box::new(prometheus::process_collector::ProcessCollector::for_self()))?;
 
         Ok(Self {
             inner: Arc::new(MetricsInner {
@@ -558,6 +712,14 @@ impl Metrics {
                 compiler_binding_rebuild_duration,
                 render_stage_seconds,
                 render_paint_subsystem_seconds,
+                local_cache_requests_total,
+                store_origin_request_seconds,
+                render_admission_wait_seconds,
+                render_in_flight_pixels,
+                render_encode_seconds,
+                render_layers_per_request,
+                render_pages_per_request,
+                render_response_bytes,
             }),
         })
     }
@@ -736,6 +898,68 @@ impl Metrics {
     /// messages or anything sourced from user input.
     pub fn inc_adapter_error(&self, adapter: &str, kind: &str) {
         self.inner.adapter_error_total.with_label_values(&[adapter, kind]).inc();
+    }
+
+    /// Increment the local-cache outcome counter. Use the constants in
+    /// [`cache_outcome`] to keep label cardinality bounded.
+    pub fn inc_local_cache_request(&self, outcome: &str) {
+        self.inner
+            .local_cache_requests_total
+            .with_label_values(&[outcome])
+            .inc();
+    }
+
+    /// Record one origin (upstream object-store) request duration. Adapter
+    /// and op MUST come from [`adapter`] and [`store_op`] respectively.
+    pub fn observe_store_origin_request(&self, adapter: &str, op: &str, duration: Duration) {
+        self.inner
+            .store_origin_request_seconds
+            .with_label_values(&[adapter, op])
+            .observe(duration.as_secs_f64());
+    }
+
+    /// Record one pixel-budget admission wait inside `Runtime::render`.
+    pub fn observe_render_admission_wait(&self, duration: Duration) {
+        self.inner.render_admission_wait_seconds.observe(duration.as_secs_f64());
+    }
+
+    /// Bump the in-flight pixels gauge by `n`. Pair every `add` with a
+    /// matching `sub` via an RAII guard so the gauge can't leak.
+    pub fn add_render_in_flight_pixels(&self, n: i64) {
+        self.inner.render_in_flight_pixels.add(n);
+    }
+
+    /// Decrement the in-flight pixels gauge by `n`.
+    pub fn sub_render_in_flight_pixels(&self, n: i64) {
+        self.inner.render_in_flight_pixels.sub(n);
+    }
+
+    /// Record one encode duration. `format` MUST be one of the values
+    /// returned by `ImageFormat::metric_label()`.
+    pub fn observe_render_encode(&self, format: &str, duration: Duration) {
+        self.inner
+            .render_encode_seconds
+            .with_label_values(&[format])
+            .observe(duration.as_secs_f64());
+    }
+
+    /// Record one layers-per-request sample.
+    pub fn observe_render_layers_per_request(&self, n: usize) {
+        self.inner.render_layers_per_request.observe(n as f64);
+    }
+
+    /// Record one pages-per-request sample (sum across layers).
+    pub fn observe_render_pages_per_request(&self, n: usize) {
+        self.inner.render_pages_per_request.observe(n as f64);
+    }
+
+    /// Record one encoded-response-bytes sample. `format` MUST be one of
+    /// the values returned by `ImageFormat::metric_label()`.
+    pub fn observe_render_response_bytes(&self, format: &str, n: usize) {
+        self.inner
+            .render_response_bytes
+            .with_label_values(&[format])
+            .observe(n as f64);
     }
 
     /// Encode the current registry as Prometheus text exposition format.

@@ -18,8 +18,8 @@ pub(crate) async fn run(cfg: Arc<Config>, shutdown: CancellationToken) -> Result
     let topology = composition::build_replication_topology(&cfg)?;
     let pg_source = build_pg_source(&cfg, Some(topology)).await?;
     let registry = build_sources(&cfg, Some(pg_source.clone())).await?;
-    let (store, publisher) = build_store_and_publisher(&cfg)?;
     let metrics = mars_observability::Metrics::new().context("init metrics")?;
+    let (store, publisher) = build_store_and_publisher(&cfg, &metrics)?;
 
     // Compiler::new takes Config by value; clone out of the Arc once at handoff.
     let compiler = Compiler::new(

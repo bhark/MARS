@@ -27,6 +27,7 @@ mars-store-fs       = { workspace = true }
 mars-store-s3       = { workspace = true }
 mars-style          = { workspace = true }
 mars-text           = { workspace = true }
+mars-observability  = { workspace = true }
 
 tokio   = { workspace = true }
 anyhow  = { workspace = true }

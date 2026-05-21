@@ -65,6 +65,17 @@ impl ImageFormat {
         }
     }
 
+    /// Bounded-cardinality string for prometheus labels. Mirrors `mime()`
+    /// so wire identifier and metric identifier are defined side-by-side.
+    #[must_use]
+    pub const fn metric_label(self) -> &'static str {
+        match self {
+            Self::Png => "png",
+            Self::Jpeg => "jpeg",
+            Self::Webp => "webp",
+        }
+    }
+
     /// Parse from a wire MIME string. Returns `None` for anything outside
     /// the supported set. Case-sensitive (OGC wire convention) but accepts
     /// the `image/jpg` alias for JPEG.

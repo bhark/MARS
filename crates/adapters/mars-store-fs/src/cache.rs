@@ -26,6 +26,7 @@ use hashlink::LinkedHashMap;
 use async_trait::async_trait;
 use bytes::Bytes;
 use mars_artifact::compute_content_hash;
+use mars_observability::{Metrics, cache_outcome};
 use mars_store::{LocalCache, ObjectStore, StoreError};
 use mars_types::{ArtifactKey, ContentHash};
 use tokio::sync::Notify;
@@ -96,6 +97,9 @@ pub struct FsCache {
     /// keys whose on-disk content has been BLAKE3-verified at least once.
     /// only consulted when `trust_path_hash` is true.
     verified: Mutex<HashSet<ArtifactKey>>,
+    /// optional metrics handle. None during tests / benches that don't care
+    /// about observability; bin wires one in via `with_metrics`.
+    metrics: Option<Metrics>,
 }
 
 impl FsCache {
@@ -139,12 +143,28 @@ impl FsCache {
             flights: Mutex::new(HashMap::new()),
             trust_path_hash,
             verified: Mutex::new(HashSet::new()),
+            metrics: None,
         };
 
         // bring on-disk state inside the budget if the existing footprint
         // already exceeds it.
         cache.evict_to_budget()?;
         Ok(cache)
+    }
+
+    /// Attach a metrics handle. Subsequent `get_or_fetch` calls emit
+    /// `mars_local_cache_requests_total{outcome}` against this registry.
+    /// Bin wiring calls this once after construction; tests skip it.
+    #[must_use]
+    pub fn with_metrics(mut self, metrics: Metrics) -> Self {
+        self.metrics = Some(metrics);
+        self
+    }
+
+    fn record_outcome(&self, outcome: &str) {
+        if let Some(m) = &self.metrics {
+            m.inc_local_cache_request(outcome);
+        }
     }
 
     /// Canonical, absolute root path.
@@ -337,6 +357,7 @@ impl LocalCache for FsCache {
                 if !evicted.is_empty() {
                     self.evict_files(evicted).await?;
                 }
+                self.record_outcome(cache_outcome::HIT);
                 return Ok(bytes);
             }
 
@@ -344,6 +365,9 @@ impl LocalCache for FsCache {
             match self.join_or_lead(key) {
                 FlightRole::Waiter(notify) => {
                     // leader is fetching; wait then retry from local read.
+                    // waiter outcome attributes on the retry iteration
+                    // (hit if leader succeeded, miss if it failed and we
+                    // contend for leadership ourselves).
                     notify.notified().await;
                     continue;
                 }
@@ -360,6 +384,10 @@ impl LocalCache for FsCache {
                     // would race; disarm so drop is a no-op.
                     self.finish_flight(key);
                     guard.armed = false;
+                    self.record_outcome(match &res {
+                        Ok(_) => cache_outcome::MISS,
+                        Err(_) => cache_outcome::ERROR,
+                    });
                     return res;
                 }
             }

@@ -16,8 +16,35 @@ fn metrics_round_trip() {
     m.inc_compiler_features_unmatched("buildings_live", 5);
     m.inc_adapter_error(adapter::POSTGRES, "fetch_cells");
     m.inc_adapter_error(adapter::STORE_FS, "open");
+    m.inc_local_cache_request(cache_outcome::HIT);
+    m.inc_local_cache_request(cache_outcome::MISS);
+    m.inc_local_cache_request(cache_outcome::ERROR);
+    m.observe_store_origin_request(adapter::STORE_S3, store_op::GET, Duration::from_millis(11));
+    m.observe_render_admission_wait(Duration::from_micros(250));
+    m.add_render_in_flight_pixels(256_000);
+    m.sub_render_in_flight_pixels(256_000);
+    m.observe_render_encode("webp", Duration::from_millis(4));
+    m.observe_render_layers_per_request(3);
+    m.observe_render_pages_per_request(17);
+    m.observe_render_response_bytes("webp", 32_768);
     let text = m.encode_text().unwrap();
     assert!(text.contains("mars_request_total"));
+    assert!(text.contains("mars_local_cache_requests_total"));
+    assert!(text.contains("outcome=\"hit\""));
+    assert!(text.contains("outcome=\"miss\""));
+    assert!(text.contains("outcome=\"error\""));
+    assert!(text.contains("mars_store_origin_request_seconds"));
+    assert!(text.contains("op=\"get\""));
+    assert!(text.contains("mars_render_admission_wait_seconds"));
+    assert!(text.contains("mars_render_in_flight_pixels 0"));
+    assert!(text.contains("mars_render_encode_seconds"));
+    assert!(text.contains("format=\"webp\""));
+    assert!(text.contains("mars_render_layers_per_request"));
+    assert!(text.contains("mars_render_pages_per_request"));
+    assert!(text.contains("mars_render_response_bytes"));
+    // process collector surface (linux): start_time always exposed.
+    #[cfg(target_os = "linux")]
+    assert!(text.contains("process_start_time_seconds"), "{text}");
     assert!(text.contains("interface=\"wms\""));
     assert!(text.contains("status=\"2xx\""));
     assert!(text.contains("mars_request_duration_seconds"));

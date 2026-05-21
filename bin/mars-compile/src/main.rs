@@ -49,8 +49,8 @@ async fn run_snapshot(cfg: Config) -> Result<()> {
     // snapshot compile: no replication topology, no leader contention.
     let pg_source = build_pg_source(&cfg, None).await?;
     let registry = build_sources(&cfg, Some(pg_source.clone())).await?;
-    let (store, manifest) = build_store_and_publisher(&cfg)?;
     let metrics = mars_observability::Metrics::new().context("init metrics")?;
+    let (store, manifest) = build_store_and_publisher(&cfg, &metrics)?;
 
     let compiler = Compiler::new(
         Deps {

@@ -8,6 +8,7 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use futures_util::StreamExt;
 use mars_artifact::compute_content_hash;
+use mars_observability::{Metrics, adapter, store_op};
 use mars_store::{ObjectStore, StoreError};
 use mars_types::{ArtifactKey, ContentHash};
 use object_store::path::Path as OsPath;
@@ -73,6 +74,9 @@ where
 pub struct S3Store {
     backend: Arc<dyn OsStore>,
     prefix: String,
+    /// optional metrics handle. None in tests / harnesses that don't care
+    /// about observability; bin wires one in via `with_metrics`.
+    metrics: Option<Metrics>,
 }
 
 impl std::fmt::Debug for S3Store {
@@ -98,6 +102,23 @@ impl S3Store {
         Self {
             backend,
             prefix: normalise_prefix(&prefix),
+            metrics: None,
+        }
+    }
+
+    /// Attach a metrics handle. Subsequent origin requests emit
+    /// `mars_store_origin_request_seconds{adapter="store_s3",op}` against
+    /// this registry. Bin wiring calls this once after construction; tests
+    /// skip it.
+    #[must_use]
+    pub fn with_metrics(mut self, metrics: Metrics) -> Self {
+        self.metrics = Some(metrics);
+        self
+    }
+
+    fn observe_op(&self, op: &str, started: std::time::Instant) {
+        if let Some(m) = &self.metrics {
+            m.observe_store_origin_request(adapter::STORE_S3, op, started.elapsed());
         }
     }
 
@@ -124,12 +145,16 @@ impl ObjectStore for S3Store {
     async fn get(&self, key: &ArtifactKey, expected: ContentHash) -> Result<Bytes, StoreError> {
         validate_key(key.as_str())?;
         let path = self.os_path(key.as_str());
-        let bytes = retry_transient(|| async {
+        // observe duration across the retry loop so the histogram reflects
+        // client-observed latency, not just the last attempt.
+        let started = std::time::Instant::now();
+        let res = retry_transient(|| async {
             let result = self.backend.get(&path).await?;
             result.bytes().await
         })
-        .await
-        .map_err(|e| map_get_error(e, key))?;
+        .await;
+        self.observe_op(store_op::GET, started);
+        let bytes = res.map_err(|e| map_get_error(e, key))?;
         let actual = compute_content_hash(&bytes);
         if actual != expected {
             return Err(StoreError::HashMismatch { key: key.clone() });
@@ -141,17 +166,20 @@ impl ObjectStore for S3Store {
         validate_key(key.as_str())?;
         let path = self.os_path(key.as_str());
         let hash = compute_content_hash(&body);
-        self.backend
-            .put(&path, body.into())
-            .await
-            .map_err(|e| map_backend_error("s3 put", e))?;
+        let started = std::time::Instant::now();
+        let res = self.backend.put(&path, body.into()).await;
+        self.observe_op(store_op::PUT, started);
+        res.map_err(|e| map_backend_error("s3 put", e))?;
         Ok(hash)
     }
 
     async fn delete(&self, key: &ArtifactKey) -> Result<(), StoreError> {
         validate_key(key.as_str())?;
         let path = self.os_path(key.as_str());
-        match self.backend.delete(&path).await {
+        let started = std::time::Instant::now();
+        let res = self.backend.delete(&path).await;
+        self.observe_op(store_op::DELETE, started);
+        match res {
             // AWS S3 DeleteObject is idempotent; mirror that here.
             Ok(()) | Err(object_store::Error::NotFound { .. }) => Ok(()),
             // garage routes a missing key through the Multi-Object Delete
@@ -177,16 +205,22 @@ impl ObjectStore for S3Store {
             Some(self.os_path(prefix))
         };
 
+        let started = std::time::Instant::now();
         let mut stream = self.backend.list(full.as_ref());
         let mut out: Vec<String> = Vec::new();
-        while let Some(item) = stream.next().await {
-            let meta = item.map_err(|e| StoreError::Backend(format!("s3 list: {e}")))?;
-            let key = strip_prefix(&self.prefix, meta.location.as_ref());
-            // skip empties from any quirky backend
-            if !key.is_empty() {
-                out.push(key);
+        let res: Result<(), StoreError> = async {
+            while let Some(item) = stream.next().await {
+                let meta = item.map_err(|e| StoreError::Backend(format!("s3 list: {e}")))?;
+                let key = strip_prefix(&self.prefix, meta.location.as_ref());
+                if !key.is_empty() {
+                    out.push(key);
+                }
             }
+            Ok(())
         }
+        .await;
+        self.observe_op(store_op::LIST, started);
+        res?;
         out.sort();
         Ok(out.into_iter().map(ArtifactKey::new).collect())
     }

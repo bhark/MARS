@@ -327,9 +327,12 @@ impl Runtime {
             requested: pixels,
             budget: self.pixel_budget,
         })?;
+        let wait_started = std::time::Instant::now();
         let _permit = self.render_sem.acquire_many(permits).await.map_err(|_| {
             RuntimeError::Render(mars_render_port::RenderError::Backend("render semaphore closed".into()))
         })?;
+        self.deps.metrics.observe_render_admission_wait(wait_started.elapsed());
+        let _inflight = InFlightPixels::acquire(&self.deps.metrics, i64::from(permits));
         let started = std::time::Instant::now();
         let result = render::render_plan_capture(&state, &self.deps, plan).await;
         self.deps
@@ -354,11 +357,17 @@ impl Runtime {
             requested: pixels,
             budget: self.pixel_budget,
         })?;
+        // admission wait spans the semaphore acquire; the histogram lives on
+        // mars_render_admission_wait_seconds so render_total stays a clean
+        // "work-only" timer.
+        let wait_started = std::time::Instant::now();
         let _permit = self.render_sem.acquire_many(permits).await.map_err(|_| {
             RuntimeError::Render(mars_render_port::RenderError::Backend("render semaphore closed".into()))
         })?;
-        // observe render_total stage after semaphore acquire so backpressure
-        // wait stays out of the per-stage histogram.
+        self.deps.metrics.observe_render_admission_wait(wait_started.elapsed());
+        // raii guard tracks in-flight pixels; gauge decrements on drop even
+        // if render_plan returns Err.
+        let _inflight = InFlightPixels::acquire(&self.deps.metrics, i64::from(permits));
         let started = std::time::Instant::now();
         let result = render::render_plan(&state, &self.deps, plan).await;
         self.deps
@@ -369,5 +378,28 @@ impl Runtime {
 
     pub(crate) fn record_reject(&self, reason: String) {
         self.last_reject_reason.store(Some(Arc::new(reason)));
+    }
+}
+
+/// raii guard for the in-flight pixels gauge. cloning the metrics handle is
+/// cheap (arc inside) and lets the guard outlive any borrow into `Deps`.
+struct InFlightPixels {
+    metrics: Metrics,
+    pixels: i64,
+}
+
+impl InFlightPixels {
+    fn acquire(metrics: &Metrics, pixels: i64) -> Self {
+        metrics.add_render_in_flight_pixels(pixels);
+        Self {
+            metrics: metrics.clone(),
+            pixels,
+        }
+    }
+}
+
+impl Drop for InFlightPixels {
+    fn drop(&mut self) {
+        self.metrics.sub_render_in_flight_pixels(self.pixels);
     }
 }

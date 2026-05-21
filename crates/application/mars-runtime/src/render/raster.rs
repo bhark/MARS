@@ -27,13 +27,17 @@ const WEB_MERCATOR_HALF_EXTENT_M: f64 = 20_037_508.342_789_244;
 /// layer entry. Tile fetches run concurrently, bounded by
 /// `page_fetch_concurrency`. Returned ops are ordered `(y ascending, x
 /// ascending)` so neighbouring-tile z-stacking is deterministic.
+///
+/// Returns `(ops, page_count)` where `page_count` is the number of tiles
+/// requested before TileAbsent filtering, mirroring the vector path's
+/// pages-per-layer accounting.
 pub(crate) async fn render_raster_layer(
     state: &RuntimeState,
     deps: &Deps,
     plan: &RenderPlan,
     layer_id: &LayerId,
     page_fetch_concurrency: usize,
-) -> Result<Vec<DrawOp>, RuntimeError> {
+) -> Result<(Vec<DrawOp>, usize), RuntimeError> {
     let span = info_span!("render.layer.raster", layer = %layer_id);
     async move {
         let entry = lookup_entry(state, layer_id)?;
@@ -64,6 +68,7 @@ pub(crate) async fn render_raster_layer(
                 requests.push((x, y));
             }
         }
+        let page_count = requests.len();
 
         let fetches = requests.into_iter().map(|(x, y)| {
             let source = source.clone();
@@ -110,7 +115,7 @@ pub(crate) async fn render_raster_layer(
                 }
             })
             .collect();
-        Ok(ops)
+        Ok((ops, page_count))
     }
     .instrument(span)
     .await

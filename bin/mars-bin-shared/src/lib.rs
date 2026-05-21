@@ -153,7 +153,10 @@ pub async fn build_sources(cfg: &Config, pg_main: Option<Arc<PgSource>>) -> Resu
 /// Both halves come back together because they normally share a backend
 /// configuration; constructing them independently would re-validate the
 /// same fields and risk drift.
-pub fn build_store_and_publisher(cfg: &Config) -> Result<(Arc<dyn ObjectStore>, Arc<dyn ManifestStore>)> {
+pub fn build_store_and_publisher(
+    cfg: &Config,
+    metrics: &mars_observability::Metrics,
+) -> Result<(Arc<dyn ObjectStore>, Arc<dyn ManifestStore>)> {
     match cfg.artifacts.store.kind.as_str() {
         "fs" => {
             let p = cfg
@@ -164,6 +167,8 @@ pub fn build_store_and_publisher(cfg: &Config) -> Result<(Arc<dyn ObjectStore>, 
                 .ok_or_else(|| anyhow!("artifacts.store.path required for type=fs"))?;
             let store: Arc<dyn ObjectStore> = Arc::new(FsStore::new(p).context("open fs store")?);
             let publisher: Arc<dyn ManifestStore> = Arc::new(FsPublisher::new(p).context("open fs manifest store")?);
+            // FsStore is local; no origin request histogram for it.
+            let _ = metrics;
             Ok((store, publisher))
         }
         "s3" => {
@@ -215,7 +220,7 @@ pub fn build_store_and_publisher(cfg: &Config) -> Result<(Arc<dyn ObjectStore>, 
             let publisher: Arc<dyn ManifestStore> = Arc::new(
                 S3Publisher::from_store(&store_inner).with_allow_non_atomic_publish(s3.allow_non_atomic_publish),
             );
-            let store: Arc<dyn ObjectStore> = Arc::new(store_inner);
+            let store: Arc<dyn ObjectStore> = Arc::new(store_inner.with_metrics(metrics.clone()));
             Ok((store, publisher))
         }
         other => Err(anyhow!("artifacts.store.type='{other}' unsupported; use 'fs' or 's3'")),

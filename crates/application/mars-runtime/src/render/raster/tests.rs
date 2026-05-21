@@ -229,8 +229,9 @@ async fn world_view_renders_single_z0_tile() {
     srcs.insert(SourceCollectionId::new("osm"), fake.clone());
     let deps = fake_deps(srcs);
 
-    let ops = render_raster_layer(&state, &deps, &plan, &layer, 4).await.unwrap();
+    let (ops, pages) = render_raster_layer(&state, &deps, &plan, &layer, 4).await.unwrap();
     assert_eq!(ops.len(), 1, "world view at z=0 has exactly one tile");
+    assert_eq!(pages, 1, "page_count mirrors tile request count");
     let calls = fake.calls.lock().unwrap();
     assert_eq!(*calls, vec![(0u32, 0u32, 0u32)]);
     match &ops[0] {
@@ -304,7 +305,7 @@ async fn absent_tiles_are_skipped_not_propagated() {
     let mut srcs = RasterSourceRegistry::new();
     srcs.insert(SourceCollectionId::new("osm"), src);
     let deps = fake_deps(srcs);
-    let ops = render_raster_layer(&state, &deps, &plan, &layer, 4).await.unwrap();
+    let (ops, _pages) = render_raster_layer(&state, &deps, &plan, &layer, 4).await.unwrap();
     assert!(ops.is_empty(), "absent tiles must be skipped, not produce ops");
 }
 
