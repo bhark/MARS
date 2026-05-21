@@ -53,6 +53,7 @@ fn deps_with(renderer: Arc<CountingRenderer>) -> Deps {
         fonts: Arc::new(Fonts::with_default()),
         images: Arc::new(crate::images::MutableImageRegistry::new()),
         raster_sources: crate::RasterSourceRegistry::new(),
+        render_pool: crate::new_render_pool(1).unwrap(),
     }
 }
 

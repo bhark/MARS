@@ -174,6 +174,7 @@ fn fake_deps(raster_sources: RasterSourceRegistry) -> Deps {
         fonts: Arc::new(crate::Fonts::with_default()),
         images: Arc::new(MutableImageRegistry::new()),
         raster_sources,
+        render_pool: crate::new_render_pool(1).expect("test render pool"),
     }
 }
 

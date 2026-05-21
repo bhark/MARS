@@ -465,6 +465,7 @@ async fn osm_parity_matrix() -> Result<()> {
             fonts,
             images,
             raster_sources: RasterSourceRegistry::new(),
+            render_pool: mars_runtime::new_render_pool(0).expect("render pool"),
         },
     );
 

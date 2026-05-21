@@ -227,6 +227,7 @@ where
         fonts,
         images: Arc::new(crate::images::MutableImageRegistry::new()),
         raster_sources: crate::RasterSourceRegistry::new(),
+        render_pool: crate::new_render_pool(1).expect("test render pool"),
     };
     let runtime = Arc::new(Runtime::from_state(Arc::new(state), deps));
 

@@ -147,6 +147,28 @@ pub struct Deps {
     /// `RasterLayerEntry` to dispatch tile fetches. Empty when no raster
     /// layers are declared.
     pub raster_sources: RasterSourceRegistry,
+    /// CPU-bound paint+encode pool. `render_plan` dispatches the rasterise
+    /// and encode stages onto this pool via a oneshot, so the tokio worker
+    /// that owns the request future stays free for other I/O while the
+    /// rasteriser runs. Sized by the bin (typically to physical-cores).
+    /// See [`new_render_pool`].
+    pub render_pool: Arc<rayon::ThreadPool>,
+}
+
+/// Build a sensibly-sized rayon thread pool for paint+encode work. Threads
+/// are named so they show up in samply / pprof traces as `mars-render-{n}`.
+/// `pool_size = 0` falls back to `num_cpus::get_physical()`.
+pub fn new_render_pool(pool_size: usize) -> Result<Arc<rayon::ThreadPool>, rayon::ThreadPoolBuildError> {
+    let n = if pool_size == 0 {
+        std::thread::available_parallelism().map(usize::from).unwrap_or(1)
+    } else {
+        pool_size
+    };
+    rayon::ThreadPoolBuilder::new()
+        .num_threads(n)
+        .thread_name(|i| format!("mars-render-{i}"))
+        .build()
+        .map(Arc::new)
 }
 
 /// The render plan as produced by the interface adapter (WMS / WMTS).

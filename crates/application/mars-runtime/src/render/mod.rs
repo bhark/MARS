@@ -24,10 +24,11 @@ mod raster;
 use futures_util::StreamExt;
 use futures_util::stream::FuturesUnordered;
 use mars_config::{Layer, ScaleWindow};
-use mars_render_port::{Canvas, DrawOp, Renderer};
+use mars_observability::Metrics;
+use mars_render_port::{Canvas, DrawOp, Encoder, RenderError, Renderer};
 use mars_style::{LabelSurvival, LayerGeomKind, Placement, default_placement};
 use mars_types::{BindingMetadata, ImageFormat, LayerId, PageEntry};
-use tracing::{Instrument, info_span};
+use tracing::{Instrument, Span, info_span};
 
 use crate::state::RuntimeState;
 use crate::{Deps, RenderPlan, RuntimeError};
@@ -37,12 +38,14 @@ use decode::{DecodedPage, decode_page_to_ops};
 use label::{PreparedLabel, collide_and_emit_labels, prepare_labels};
 
 /// drive one render plan end-to-end. produces encoded image bytes ready to
-/// hand back to the WMS / WMTS interface.
+/// hand back to the WMS / WMTS interface. paint+encode are CPU-bound; they
+/// run on the configured rayon pool so the tokio worker that owns this
+/// future stays free for other I/O while the rasteriser does its work.
 pub(crate) async fn render_plan(state: &RuntimeState, deps: &Deps, plan: &RenderPlan) -> Result<Vec<u8>, RuntimeError> {
     let span = render_plan_span(plan);
     async move {
         let (canvas, all_ops) = assemble_all_ops(state, deps, plan).await?;
-        paint_and_encode(deps, canvas, &all_ops, plan.format)
+        paint_and_encode_on_pool(deps, canvas, all_ops, plan.format).await
     }
     .instrument(span)
     .await
@@ -61,11 +64,49 @@ pub(crate) async fn render_plan_capture(
     let span = render_plan_span(plan);
     async move {
         let (canvas, all_ops) = assemble_all_ops(state, deps, plan).await?;
+        // capture path: paint+encode inline so we get the bytes back together
+        // with the ops. avoiding the pool keeps the capture deterministic and
+        // sidesteps the oneshot await for what is a one-shot warmup call.
         let bytes = paint_and_encode(deps, canvas, &all_ops, plan.format)?;
         Ok((bytes, canvas, all_ops))
     }
     .instrument(span)
     .await
+}
+
+/// dispatch paint+encode to the rayon render pool and await the result via a
+/// oneshot. moves `ops` (owned) into the rayon task so no borrow escapes the
+/// tokio future. the tokio task is suspended while paint runs; tokio workers
+/// are free for other requests, which is the entire point of T2.1.
+async fn paint_and_encode_on_pool(
+    deps: &Deps,
+    canvas: Canvas,
+    ops: Vec<DrawOp>,
+    format: ImageFormat,
+) -> Result<Vec<u8>, RuntimeError> {
+    let renderer = deps.renderer.clone();
+    let encoder = deps.encoder.clone();
+    let metrics = deps.metrics.clone();
+    let pool = deps.render_pool.clone();
+    // forward the current tracing context. capture the parent span AND the
+    // active dispatcher so render.paint / render.encode events emitted from a
+    // rayon worker still nest under the originating render.plan and reach
+    // whichever subscriber is set on the calling thread (incl. thread-local
+    // dispatchers used in tests).
+    let parent = Span::current();
+    let dispatch = tracing::dispatcher::get_default(|d| d.clone());
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    pool.spawn(move || {
+        let _g_dispatch = tracing::dispatcher::set_default(&dispatch);
+        let _g_span = parent.enter();
+        let result = paint_and_encode_inner(renderer.as_ref(), encoder.as_ref(), &metrics, canvas, &ops, format);
+        let _ = tx.send(result);
+    });
+    rx.await.map_err(|_| {
+        RuntimeError::Render(RenderError::Backend(
+            "render pool dropped paint task before completion".into(),
+        ))
+    })?
 }
 
 fn render_plan_span(plan: &RenderPlan) -> tracing::Span {
@@ -129,22 +170,43 @@ async fn assemble_all_ops(
 }
 
 /// paint `ops` onto `canvas` and encode the result. observes PAINT + ENCODE
-/// on `deps.metrics`. callable from the bench harness in renderer-only mode
-/// via the `bench-internals` feature.
+/// on `deps.metrics`. used by the bench harness in renderer-only mode and by
+/// the capture path; production [`render_plan`] dispatches through the
+/// rayon pool via [`paint_and_encode_on_pool`].
+#[cfg(feature = "bench-internals")]
 pub(crate) fn paint_and_encode(
     deps: &Deps,
     canvas: Canvas,
     ops: &[DrawOp],
     format: ImageFormat,
 ) -> Result<Vec<u8>, RuntimeError> {
+    paint_and_encode_inner(
+        deps.renderer.as_ref(),
+        deps.encoder.as_ref(),
+        &deps.metrics,
+        canvas,
+        ops,
+        format,
+    )
+}
+
+/// stage-instrumented paint+encode core. takes the deps unpacked so the
+/// rayon path can `move` cheaply-cloneable handles into the spawned closure
+/// without dragging the full `Deps` struct across the thread boundary.
+fn paint_and_encode_inner(
+    renderer: &dyn Renderer,
+    encoder: &dyn Encoder,
+    metrics: &Metrics,
+    canvas: Canvas,
+    ops: &[DrawOp],
+    format: ImageFormat,
+) -> Result<Vec<u8>, RuntimeError> {
     let paint_started = std::time::Instant::now();
-    let pixmap = info_span!("render.paint", ops = ops.len()).in_scope(|| deps.renderer.render(canvas, ops))?;
-    deps.metrics
-        .observe_render_stage(mars_observability::render_stage::PAINT, paint_started.elapsed());
+    let pixmap = info_span!("render.paint", ops = ops.len()).in_scope(|| renderer.render(canvas, ops))?;
+    metrics.observe_render_stage(mars_observability::render_stage::PAINT, paint_started.elapsed());
     let encode_started = std::time::Instant::now();
-    let bytes = info_span!("render.encode", format = ?format).in_scope(|| deps.encoder.encode(&pixmap, format))?;
-    deps.metrics
-        .observe_render_stage(mars_observability::render_stage::ENCODE, encode_started.elapsed());
+    let bytes = info_span!("render.encode", format = ?format).in_scope(|| encoder.encode(&pixmap, format))?;
+    metrics.observe_render_stage(mars_observability::render_stage::ENCODE, encode_started.elapsed());
     Ok(bytes)
 }
 

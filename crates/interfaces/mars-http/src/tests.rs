@@ -74,6 +74,7 @@ fn empty_runtime(metrics: &Metrics) -> Arc<Runtime> {
         fonts: Arc::new(mars_runtime::Fonts::with_default()),
         images: Arc::new(mars_runtime::images::MutableImageRegistry::new()),
         raster_sources: mars_runtime::RasterSourceRegistry::new(),
+        render_pool: mars_runtime::new_render_pool(1).unwrap(),
     }))
 }
 

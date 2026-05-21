@@ -120,6 +120,7 @@ async fn garage_compile_then_runtime_renders_decodable_png() -> Result<()> {
         fonts,
         images,
         raster_sources: RasterSourceRegistry::new(),
+        render_pool: mars_runtime::new_render_pool(0).context("render pool")?,
     }));
     let stylesheet = build_stylesheet(&cfg);
     let state = RuntimeState::from_config_and_manifest(&cfg, stylesheet, manifest).context("build runtime state")?;

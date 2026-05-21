@@ -34,6 +34,7 @@ pub(crate) async fn run(cfg: Arc<Config>, shutdown: CancellationToken) -> Result
     let pixel_budget = mars_runtime::resolve_pixel_budget(&cfg.render).context("resolve render.pixel_budget")?;
     let images = Arc::new(mars_runtime::images::MutableImageRegistry::new());
     let raster_sources = composition::build_raster_sources(&cfg).context("build raster source registry")?;
+    let render_pool = mars_runtime::new_render_pool(cfg.render.render_pool_size).context("build render thread pool")?;
     let runtime = Arc::new(Runtime::with_pixel_budget(
         RuntimeDeps {
             store,
@@ -47,6 +48,7 @@ pub(crate) async fn run(cfg: Arc<Config>, shutdown: CancellationToken) -> Result
             fonts,
             images,
             raster_sources,
+            render_pool,
         },
         pixel_budget,
         None,
