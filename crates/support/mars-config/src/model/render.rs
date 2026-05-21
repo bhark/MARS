@@ -56,14 +56,6 @@ pub struct Render {
     /// number of physical cores via `std::thread::available_parallelism()`.
     #[serde(default)]
     pub render_pool_size: usize,
-    /// Reuse `tiny_skia::Pixmap` allocations across renders by keeping a
-    /// per-render-worker thread-local pool keyed on (width, height). Off by
-    /// default - the win is from cache locality, not allocation, and pooling
-    /// trades a 4 MiB memcpy on finish (the port-level pixmap still owns its
-    /// bytes) against a 4 MiB malloc+zero per render. Enable to measure on a
-    /// specific workload; leave off otherwise.
-    #[serde(default)]
-    pub pool_pixmaps: bool,
     /// HTTP client knobs for XYZ raster sources. One client is shared across
     /// every XYZ-backed raster collection in the process.
     #[serde(default)]
@@ -120,7 +112,6 @@ impl Default for Render {
             png_compression: PngCompression::default(),
             page_fetch_concurrency: default_page_fetch_concurrency(),
             render_pool_size: 0,
-            pool_pixmaps: false,
             xyz_client: XyzClient::default(),
         }
     }

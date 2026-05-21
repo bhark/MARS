@@ -17,7 +17,6 @@ use tiny_skia::Pixmap as SkPixmap;
 
 use crate::canvas::fill_background;
 use crate::ops;
-use crate::pool;
 
 /// Concrete `Surface` impl backed by a tiny-skia `Pixmap`. Constructed once
 /// per render call; consumed via `finish` which yields the port-level
@@ -31,49 +30,26 @@ pub(crate) struct TinySkiaSurface {
     /// passes `Some` and the Surface emits one observation per call to
     /// `mars_render_paint_subsystem_seconds`.
     metrics: Option<Metrics>,
-    /// When true, `finish` copies the rendered bytes out of the pixmap and
-    /// returns the empty `SkPixmap` shell to a per-thread pool keyed on
-    /// `(width, height)`. When false, the buffer moves out via `pm.take()`
-    /// (zero-copy) and the pixmap is dropped.
-    pool_pixmaps: bool,
 }
 
 impl TinySkiaSurface {
     /// Allocate a fresh tiny-skia pixmap of the requested size. Returns an
     /// error if the allocation fails (impossible in practice for sensible
-    /// sizes but tiny-skia exposes it so we propagate). When `pool_pixmaps`
-    /// is set, first tries to recycle a same-size shell from the per-thread
-    /// pool and zero its buffer before returning.
+    /// sizes but tiny-skia exposes it so we propagate).
     pub(crate) fn new(
         width: u32,
         height: u32,
         fonts: Arc<Fonts>,
         images: Arc<dyn mars_render_port::ImageRegistry>,
         metrics: Option<Metrics>,
-        pool_pixmaps: bool,
     ) -> Result<Self, RenderError> {
-        let pm = if pool_pixmaps {
-            match pool::acquire(width, height) {
-                Some(mut pm) => {
-                    // recycled buffer is dirty from the prior render. zero
-                    // it so a panic between here and `finish` cannot leak
-                    // pixels into the next render that pops the same shell.
-                    pm.data_mut().fill(0);
-                    pm
-                }
-                None => SkPixmap::new(width, height)
-                    .ok_or_else(|| RenderError::Backend(format!("pixmap alloc {width}x{height}")))?,
-            }
-        } else {
-            SkPixmap::new(width, height)
-                .ok_or_else(|| RenderError::Backend(format!("pixmap alloc {width}x{height}")))?
-        };
+        let pm = SkPixmap::new(width, height)
+            .ok_or_else(|| RenderError::Backend(format!("pixmap alloc {width}x{height}")))?;
         Ok(Self {
             pm,
             fonts,
             images,
             metrics,
-            pool_pixmaps,
         })
     }
 
@@ -152,25 +128,13 @@ impl Surface for TinySkiaSurface {
     }
 
     fn finish(self: Box<Self>) -> Pixmap {
-        let width = self.pm.width();
-        let height = self.pm.height();
-        if self.pool_pixmaps {
-            // copy bytes out so the empty shell can be recycled. the
-            // port-level `Pixmap` still owns a `Vec<u8>`; lifting that
-            // contract to recycle the buffer too is a port redesign.
-            let premultiplied_rgba = self.pm.data().to_vec();
-            pool::release(self.pm);
-            Pixmap {
-                width,
-                height,
-                premultiplied_rgba,
-            }
-        } else {
-            Pixmap {
-                width,
-                height,
-                premultiplied_rgba: self.pm.take(),
-            }
+        let pm = self.pm;
+        let width = pm.width();
+        let height = pm.height();
+        Pixmap {
+            width,
+            height,
+            premultiplied_rgba: pm.take(),
         }
     }
 }

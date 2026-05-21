@@ -10,9 +10,6 @@ package mars_schema
 	page_fetch_concurrency?: int & >=1 | *16
 	// rayon pool size for paint + encode. 0 = auto-size to physical cores.
 	render_pool_size?: int & >=0 | *0
-	// reuse `tiny_skia::Pixmap` allocations via a per-render-worker thread-
-	// local pool. off by default; the win is cache locality, not allocation.
-	pool_pixmaps?: bool | *false
 	xyz_client?: #XyzClient
 }
 

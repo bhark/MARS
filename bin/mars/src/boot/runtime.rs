@@ -39,10 +39,11 @@ pub(crate) async fn run(cfg: Arc<Config>, shutdown: CancellationToken) -> Result
         RuntimeDeps {
             store,
             cache,
-            renderer: Arc::new(
-                TinySkiaRenderer::with_metrics(fonts.clone(), images.clone(), metrics.clone())
-                    .with_pool_pixmaps(cfg.render.pool_pixmaps),
-            ),
+            renderer: Arc::new(TinySkiaRenderer::with_metrics(
+                fonts.clone(),
+                images.clone(),
+                metrics.clone(),
+            )),
             encoder: Arc::new(TinySkiaEncoder::new(
                 cfg.render.jpeg_quality,
                 map_png_compression(cfg.render.png_compression),
