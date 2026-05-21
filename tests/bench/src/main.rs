@@ -375,7 +375,9 @@ async fn bring_up(
     let state = RuntimeState::from_config_and_manifest(&cfg, stylesheet, manifest)
         .map_err(|e| anyhow::anyhow!("runtime state: {e}"))?;
     let store = Arc::new(FsStore::new(store_dir.path()).context("open store")?);
-    let cache = Arc::new(FsCache::new(cache_dir.path(), u64::MAX).context("open cache")?);
+    let cache = Arc::new(
+        FsCache::with_trust_path_hash(cache_dir.path(), u64::MAX, true).context("open cache")?,
+    );
     let fonts = Arc::new(mars_runtime::Fonts::with_default());
     let images = Arc::new(mars_runtime::images::MutableImageRegistry::new());
     let runtime = Runtime::from_state(
