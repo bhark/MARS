@@ -46,6 +46,7 @@ pub mod bench_internals {
         PositionCandidate, PreparedLabel, PreparedPlacement, collide_and_emit_labels, new_position_candidate,
         new_prepared_label,
     };
+    pub use crate::render::paint_and_encode_for_bench as paint_and_encode;
 }
 
 pub use budget::resolve_pixel_budget;
@@ -281,6 +282,38 @@ impl Runtime {
     /// bypasses state so it works even when no manifest is loaded yet.
     pub fn inimage_error(&self, plan: &RenderPlan, message: &str) -> Result<Vec<u8>, RuntimeError> {
         exceptions::inimage_error_bytes(&self.deps, self.pixel_budget, plan, message)
+    }
+
+    /// Execute one render plan and return the encoded bytes plus the
+    /// assembled canvas + draw-op stream. Lets the bench harness capture a
+    /// real workload once and then replay paint+encode without re-running
+    /// the fetch+decode stages. Feature-gated: never compiled in production.
+    #[cfg(feature = "bench-internals")]
+    pub async fn render_capture(
+        &self,
+        plan: &RenderPlan,
+    ) -> Result<(Vec<u8>, mars_render_port::Canvas, Vec<mars_render_port::DrawOp>), RuntimeError> {
+        let state = self.current_state().ok_or(RuntimeError::NotReady)?;
+        let pixels = u64::from(plan.width).saturating_mul(u64::from(plan.height));
+        if pixels > u64::from(self.pixel_budget) {
+            return Err(RuntimeError::PixelBudgetExceeded {
+                requested: pixels,
+                budget: self.pixel_budget,
+            });
+        }
+        let permits = u32::try_from(pixels).map_err(|_| RuntimeError::PixelBudgetExceeded {
+            requested: pixels,
+            budget: self.pixel_budget,
+        })?;
+        let _permit = self.render_sem.acquire_many(permits).await.map_err(|_| {
+            RuntimeError::Render(mars_render_port::RenderError::Backend("render semaphore closed".into()))
+        })?;
+        let started = std::time::Instant::now();
+        let result = render::render_plan_capture(&state, &self.deps, plan).await;
+        self.deps
+            .metrics
+            .observe_render_stage(mars_observability::render_stage::RENDER_TOTAL, started.elapsed());
+        result
     }
 
     /// Execute one render plan and return encoded image bytes.

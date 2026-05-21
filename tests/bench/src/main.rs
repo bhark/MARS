@@ -34,6 +34,7 @@ use mars_bin_shared::build_stylesheet;
 use mars_compiler::{Compiler, Deps as CompilerDeps, SourceRegistry};
 use mars_config::{Config, config_dir};
 use mars_render::{TinySkiaEncoder, TinySkiaRenderer};
+use mars_render_port::{Canvas, DrawOp};
 use mars_runtime::{Deps as RuntimeDeps, RasterSourceRegistry, RenderPlan, Runtime, RuntimeState};
 use mars_source_postgres::{PgConfig, PgSource};
 use mars_store::ManifestStore;
@@ -73,6 +74,23 @@ struct Args {
     /// and (when `concurrency` has >1 entry) `concurrency.csv`.
     #[arg(long, default_value = ".local/bench/stage1")]
     out_dir: PathBuf,
+    /// pipeline shape per sample iteration. `full` runs fetch+decode+paint+
+    /// encode for every render (default; matches the in-process Runtime
+    /// path); `renderer-only` captures the assembled DrawOp stream from one
+    /// warmup render per case and replays paint+encode against the captured
+    /// stream for every sample. iteration loops on the renderer + encoder
+    /// stay fast (no postgres / no decode) so Tier 1 / Tier 2 perf work can
+    /// reuse a single bench process across many runs.
+    #[arg(long, value_enum, default_value_t = BenchMode::Full)]
+    bench_mode: BenchMode,
+}
+
+#[derive(clap::ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+enum BenchMode {
+    /// full per-iteration pipeline: fetch + decode + paint + encode.
+    Full,
+    /// replay captured ops through paint + encode only.
+    RendererOnly,
 }
 
 const ALL_LAYERS: &[&str] = &[
@@ -89,6 +107,16 @@ const ALL_LAYERS: &[&str] = &[
 struct Case {
     name: &'static str,
     plan: RenderPlan,
+}
+
+/// captured workload for `--bench-mode renderer-only`. holds the assembled
+/// `Vec<DrawOp>` so the sample loop can paint+encode without rerunning the
+/// fetch+decode stages. ops are `Arc`-shared across concurrent samples.
+struct Captured {
+    name: &'static str,
+    plan: RenderPlan,
+    canvas: Canvas,
+    ops: Arc<Vec<DrawOp>>,
 }
 
 fn cases() -> Vec<Case> {
@@ -186,21 +214,62 @@ async fn main() -> Result<()> {
         args.concurrency.clone()
     };
     eprintln!(
-        "mars-bench: {} cases x ({} warmup + {} samples) at concurrency {:?}",
+        "mars-bench: mode={:?} {} cases x ({} warmup + {} samples) at concurrency {:?}",
+        args.bench_mode,
         cases.len(),
         args.warmup,
         args.samples,
         levels,
     );
 
-    for case in &cases {
-        for _ in 0..args.warmup {
-            runtime
-                .render(&case.plan)
-                .await
-                .with_context(|| format!("warmup render case {}", case.name))?;
+    // warmup populates page-cache + working-set; in renderer-only mode the
+    // first warmup iteration also captures the ops stream so the sample loop
+    // can replay paint+encode without re-running fetch+decode.
+    let captures: Option<Vec<Captured>> = match args.bench_mode {
+        BenchMode::Full => {
+            for case in &cases {
+                for _ in 0..args.warmup {
+                    runtime
+                        .render(&case.plan)
+                        .await
+                        .with_context(|| format!("warmup render case {}", case.name))?;
+                }
+            }
+            None
         }
-    }
+        BenchMode::RendererOnly => {
+            let mut caps = Vec::with_capacity(cases.len());
+            for case in &cases {
+                let (_bytes, canvas, ops) = runtime
+                    .render_capture(&case.plan)
+                    .await
+                    .with_context(|| format!("capture case {}", case.name))?;
+                eprintln!(
+                    "mars-bench: captured case {} ({} ops, {}x{}, format={:?})",
+                    case.name, ops.len(), canvas.width, canvas.height, case.plan.format,
+                );
+                // remaining warmup iterations replay the captured stream so
+                // first-touch renderer state (font cache, image LUT) is hot
+                // before the sample loop, mirroring the full-mode warmup shape.
+                for _ in 1..args.warmup {
+                    mars_runtime::bench_internals::paint_and_encode(
+                        runtime.deps(),
+                        canvas,
+                        &ops,
+                        case.plan.format,
+                    )
+                    .with_context(|| format!("warmup replay case {}", case.name))?;
+                }
+                caps.push(Captured {
+                    name: case.name,
+                    plan: case.plan.clone(),
+                    canvas,
+                    ops: Arc::new(ops),
+                });
+            }
+            Some(caps)
+        }
+    };
 
     // collect one breakdown per concurrency level plus the global aggregate at
     // the end. `concurrency.csv` rolls up render_total per level so a reader
@@ -214,7 +283,10 @@ async fn main() -> Result<()> {
             .encode_text()
             .context("encode baseline metrics")?;
         let wall_start = std::time::Instant::now();
-        run_concurrent(&runtime, &cases, args.samples, c).await?;
+        match &captures {
+            None => run_concurrent(&runtime, &cases, args.samples, c).await?,
+            Some(caps) => run_concurrent_replay(&runtime, caps, args.samples, c).await?,
+        }
         let wall = wall_start.elapsed();
         let after = runtime.deps().metrics.encode_text().context("encode level metrics")?;
         let report = report::compute_breakdown(&baseline, &after)?;
@@ -265,6 +337,46 @@ async fn run_concurrent(runtime: &Arc<Runtime>, cases: &[Case], samples: usize, 
                     .render(&plan)
                     .await
                     .with_context(|| format!("render case {name} iter {idx}"))
+            }));
+        }
+    }
+    for h in handles {
+        h.await.context("join")??;
+    }
+    Ok(())
+}
+
+/// renderer-only sample loop: replay each captured ops stream through
+/// paint+encode. observes RENDER_TOTAL itself so the breakdown CSV still
+/// produces a render_total row; in this mode it covers paint+encode only.
+async fn run_concurrent_replay(
+    runtime: &Arc<Runtime>,
+    captures: &[Captured],
+    samples: usize,
+    concurrency: usize,
+) -> Result<()> {
+    use tokio::sync::Semaphore;
+    let sem = Arc::new(Semaphore::new(concurrency.max(1)));
+    let mut handles = Vec::with_capacity(captures.len() * samples);
+    for i in 0..samples {
+        for cap in captures {
+            let permit = sem.clone().acquire_owned().await.expect("semaphore");
+            let runtime = runtime.clone();
+            let canvas = cap.canvas;
+            let ops = cap.ops.clone();
+            let format = cap.plan.format;
+            let name = cap.name;
+            let idx = i;
+            handles.push(tokio::spawn(async move {
+                let _permit = permit;
+                let started = std::time::Instant::now();
+                let res = mars_runtime::bench_internals::paint_and_encode(runtime.deps(), canvas, &ops, format);
+                runtime
+                    .deps()
+                    .metrics
+                    .observe_render_stage(mars_observability::render_stage::RENDER_TOTAL, started.elapsed());
+                res.map(|_| ())
+                    .with_context(|| format!("replay case {name} iter {idx}"))
             }));
         }
     }

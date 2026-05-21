@@ -26,7 +26,7 @@ use futures_util::stream::FuturesUnordered;
 use mars_config::{Layer, ScaleWindow};
 use mars_render_port::{Canvas, DrawOp, Renderer};
 use mars_style::{LabelSurvival, LayerGeomKind, Placement, default_placement};
-use mars_types::{BindingMetadata, LayerId, PageEntry};
+use mars_types::{BindingMetadata, ImageFormat, LayerId, PageEntry};
 use tracing::{Instrument, info_span};
 
 use crate::state::RuntimeState;
@@ -39,67 +39,127 @@ use label::{PreparedLabel, collide_and_emit_labels, prepare_labels};
 /// drive one render plan end-to-end. produces encoded image bytes ready to
 /// hand back to the WMS / WMTS interface.
 pub(crate) async fn render_plan(state: &RuntimeState, deps: &Deps, plan: &RenderPlan) -> Result<Vec<u8>, RuntimeError> {
-    let span = info_span!(
+    let span = render_plan_span(plan);
+    async move {
+        let (canvas, all_ops) = assemble_all_ops(state, deps, plan).await?;
+        paint_and_encode(deps, canvas, &all_ops, plan.format)
+    }
+    .instrument(span)
+    .await
+}
+
+/// like [`render_plan`] but also surfaces the assembled `Vec<DrawOp>` and
+/// canvas alongside the encoded bytes. enables the bench harness to capture
+/// a real workload once and then replay paint+encode without re-running the
+/// fetch+decode stages. feature-gated so production never compiles it.
+#[cfg(feature = "bench-internals")]
+pub(crate) async fn render_plan_capture(
+    state: &RuntimeState,
+    deps: &Deps,
+    plan: &RenderPlan,
+) -> Result<(Vec<u8>, Canvas, Vec<DrawOp>), RuntimeError> {
+    let span = render_plan_span(plan);
+    async move {
+        let (canvas, all_ops) = assemble_all_ops(state, deps, plan).await?;
+        let bytes = paint_and_encode(deps, canvas, &all_ops, plan.format)?;
+        Ok((bytes, canvas, all_ops))
+    }
+    .instrument(span)
+    .await
+}
+
+fn render_plan_span(plan: &RenderPlan) -> tracing::Span {
+    info_span!(
         "render.plan",
         width = plan.width,
         height = plan.height,
         layers = plan.layers.len(),
-    );
-    async move {
-        let config = state.config_or_err()?;
-        let page_fetch_concurrency = config.render.page_fetch_concurrency.max(1);
-        let canvas = Canvas {
-            width: plan.width,
-            height: plan.height,
-            background: None,
-        };
-        // ζ.1: overlap per-layer work via FuturesUnordered, then reassemble in
-        // plan order so z-stacking and label collision priority stay
-        // deterministic regardless of completion order.
-        let mut futs: FuturesUnordered<_> = plan
-            .layers
-            .iter()
-            .enumerate()
-            .map(|(idx, layer_id)| render_one_layer(idx, layer_id, state, deps, plan, config, page_fetch_concurrency))
-            .collect();
-        let mut slots: Vec<Option<LayerOutput>> = (0..plan.layers.len()).map(|_| None).collect();
-        while let Some(res) = futs.next().await {
-            let (idx, out) = res?;
-            slots[idx] = out;
-        }
-        drop(futs);
+    )
+}
 
-        let mut all_ops: Vec<DrawOp> = Vec::new();
-        let mut all_labels: Vec<PreparedLabel> = Vec::new();
-        for slot in slots.into_iter().flatten() {
-            all_ops.extend(slot.ops);
-            all_labels.extend(slot.labels);
-        }
-
-        // greedy collision over the accumulated label set: sort by priority
-        // descending, place survivors that don't collide with already-placed
-        // labels' approximate text bbox.
-        let collide_started = std::time::Instant::now();
-        let label_ops = info_span!("render.collide", n = all_labels.len())
-            .in_scope(|| collide_and_emit_labels(all_labels, plan.width, plan.height));
-        deps.metrics
-            .observe_render_stage(mars_observability::render_stage::COLLIDE, collide_started.elapsed());
-        all_ops.extend(label_ops);
-
-        let paint_started = std::time::Instant::now();
-        let pixmap =
-            info_span!("render.paint", ops = all_ops.len()).in_scope(|| deps.renderer.render(canvas, &all_ops))?;
-        deps.metrics
-            .observe_render_stage(mars_observability::render_stage::PAINT, paint_started.elapsed());
-        let encode_started = std::time::Instant::now();
-        let bytes = info_span!("render.encode", format = ?plan.format)
-            .in_scope(|| deps.encoder.encode(&pixmap, plan.format))?;
-        deps.metrics
-            .observe_render_stage(mars_observability::render_stage::ENCODE, encode_started.elapsed());
-        Ok(bytes)
+/// fetch+decode every layer the plan asks for, fan out per-layer work via
+/// FuturesUnordered, then collide labels and return the canvas + final
+/// op stream. observes COLLIDE on `deps.metrics`.
+async fn assemble_all_ops(
+    state: &RuntimeState,
+    deps: &Deps,
+    plan: &RenderPlan,
+) -> Result<(Canvas, Vec<DrawOp>), RuntimeError> {
+    let config = state.config_or_err()?;
+    let page_fetch_concurrency = config.render.page_fetch_concurrency.max(1);
+    let canvas = Canvas {
+        width: plan.width,
+        height: plan.height,
+        background: None,
+    };
+    // ζ.1: overlap per-layer work via FuturesUnordered, then reassemble in
+    // plan order so z-stacking and label collision priority stay
+    // deterministic regardless of completion order.
+    let mut futs: FuturesUnordered<_> = plan
+        .layers
+        .iter()
+        .enumerate()
+        .map(|(idx, layer_id)| render_one_layer(idx, layer_id, state, deps, plan, config, page_fetch_concurrency))
+        .collect();
+    let mut slots: Vec<Option<LayerOutput>> = (0..plan.layers.len()).map(|_| None).collect();
+    while let Some(res) = futs.next().await {
+        let (idx, out) = res?;
+        slots[idx] = out;
     }
-    .instrument(span)
-    .await
+    drop(futs);
+
+    let mut all_ops: Vec<DrawOp> = Vec::new();
+    let mut all_labels: Vec<PreparedLabel> = Vec::new();
+    for slot in slots.into_iter().flatten() {
+        all_ops.extend(slot.ops);
+        all_labels.extend(slot.labels);
+    }
+
+    // greedy collision over the accumulated label set: sort by priority
+    // descending, place survivors that don't collide with already-placed
+    // labels' approximate text bbox.
+    let collide_started = std::time::Instant::now();
+    let label_ops = info_span!("render.collide", n = all_labels.len())
+        .in_scope(|| collide_and_emit_labels(all_labels, plan.width, plan.height));
+    deps.metrics
+        .observe_render_stage(mars_observability::render_stage::COLLIDE, collide_started.elapsed());
+    all_ops.extend(label_ops);
+
+    Ok((canvas, all_ops))
+}
+
+/// paint `ops` onto `canvas` and encode the result. observes PAINT + ENCODE
+/// on `deps.metrics`. callable from the bench harness in renderer-only mode
+/// via the `bench-internals` feature.
+pub(crate) fn paint_and_encode(
+    deps: &Deps,
+    canvas: Canvas,
+    ops: &[DrawOp],
+    format: ImageFormat,
+) -> Result<Vec<u8>, RuntimeError> {
+    let paint_started = std::time::Instant::now();
+    let pixmap = info_span!("render.paint", ops = ops.len()).in_scope(|| deps.renderer.render(canvas, ops))?;
+    deps.metrics
+        .observe_render_stage(mars_observability::render_stage::PAINT, paint_started.elapsed());
+    let encode_started = std::time::Instant::now();
+    let bytes = info_span!("render.encode", format = ?format).in_scope(|| deps.encoder.encode(&pixmap, format))?;
+    deps.metrics
+        .observe_render_stage(mars_observability::render_stage::ENCODE, encode_started.elapsed());
+    Ok(bytes)
+}
+
+/// bench-only re-export. `bench_internals::paint_and_encode` resolves to this
+/// shim, which forwards to the crate-private impl above. without the feature
+/// the symbol simply doesn't exist; with the feature it surfaces the existing
+/// stage-instrumented code path so the bench can drive paint+encode directly.
+#[cfg(feature = "bench-internals")]
+pub fn paint_and_encode_for_bench(
+    deps: &Deps,
+    canvas: Canvas,
+    ops: &[DrawOp],
+    format: ImageFormat,
+) -> Result<Vec<u8>, RuntimeError> {
+    paint_and_encode(deps, canvas, ops, format)
 }
 
 /// drive a single layer's pipeline (binding pick -> page resolve -> page
