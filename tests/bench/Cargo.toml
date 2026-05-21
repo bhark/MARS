@@ -21,7 +21,7 @@ path = "src/main.rs"
 mars-bin-shared      = { path = "../../bin/mars-bin-shared" }
 mars-compiler        = { path = "../../crates/application/mars-compiler" }
 mars-config          = { path = "../../crates/support/mars-config" }
-mars-observability   = { path = "../../crates/support/mars-observability" }
+mars-observability   = { path = "../../crates/support/mars-observability", features = ["bench"] }
 mars-render          = { path = "../../crates/adapters/mars-render" }
 mars-runtime         = { path = "../../crates/application/mars-runtime", features = ["bench-internals"] }
 mars-render-port     = { path = "../../crates/ports/mars-render-port" }

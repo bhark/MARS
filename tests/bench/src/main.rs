@@ -605,14 +605,19 @@ async fn bring_up(
     );
     let fonts = Arc::new(mars_runtime::Fonts::with_default());
     let images = Arc::new(mars_runtime::images::MutableImageRegistry::new());
+    let metrics = mars_observability::Metrics::new().expect("metrics");
     let runtime = Runtime::from_state(
         Arc::new(state),
         RuntimeDeps {
             store,
             cache,
-            renderer: Arc::new(TinySkiaRenderer::with_images(fonts.clone(), images.clone())),
+            renderer: Arc::new(TinySkiaRenderer::with_metrics(
+                fonts.clone(),
+                images.clone(),
+                metrics.clone(),
+            )),
             encoder: Arc::new(TinySkiaEncoder::default()),
-            metrics: mars_observability::Metrics::new().expect("metrics"),
+            metrics,
             fonts,
             images,
             raster_sources: RasterSourceRegistry::new(),
