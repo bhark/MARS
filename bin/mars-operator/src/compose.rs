@@ -73,7 +73,10 @@ pub(crate) fn compose_config(
     }
 
     let sources = select_sources(&cluster.spec.sources_catalog, spec_sources)?;
-    let artifacts: Artifacts = from_value_field(&cluster.spec.artifact_store, "artifactStore", "Artifacts")?;
+    let mut artifacts: Artifacts = from_value_field(&cluster.spec.artifact_store, "artifactStore", "Artifacts")?;
+    // collapse compatibility profile (e.g. `garage`) to the individual flags so
+    // downstream consumers see one consistent shape.
+    artifacts.store.apply_compatibility_profile();
     let cluster_reprojection: Reprojection =
         from_optional_field(cluster.spec.reprojection.as_ref(), "reprojection", "Reprojection")?;
     let observability: Observability =

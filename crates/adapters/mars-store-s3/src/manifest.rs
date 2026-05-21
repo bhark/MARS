@@ -231,9 +231,10 @@ impl ManifestStore for S3Publisher {
             // see body-put match above for why both error variants are caught here.
             Err(object_store::Error::NotSupported { .. } | object_store::Error::NotImplemented { .. }) => {
                 if self.allow_non_atomic_publish {
-                    tracing::warn!(
-                        "s3 backend does not support conditional put; manifest swap is not atomic across writers"
-                    );
+                    // operator opted in via `allow_non_atomic_publish` (or a
+                    // compat profile that implies it); skip the per-publish
+                    // warn that mirrors what the config already encodes.
+                    tracing::debug!("s3 backend does not support conditional put; non-atomic manifest swap");
                     self.backend
                         .put(&current_path, pointer_body.into())
                         .await

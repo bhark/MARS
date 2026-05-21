@@ -1,5 +1,7 @@
 use crate::SourceId;
-use crate::model::{BindingKind, Compiler, PngCompression, Render, SimplifierKind, SourceBinding};
+use crate::model::{
+    ArtifactStore, BindingKind, Compiler, PngCompression, Render, SimplifierKind, SourceBinding, StoreCompatibility,
+};
 use crate::model::{DEFAULT_PAGE_SIZE_TARGET_BYTES, DEFAULT_RECONCILE_EVERY_CYCLES, DEFAULT_SIDECAR_SIZE_WARN_BYTES};
 
 fn minimal_binding() -> SourceBinding {
@@ -117,4 +119,50 @@ fn simplifier_naive_yaml_roundtrip() {
     assert_eq!(parsed, SimplifierKind::Naive);
     let yaml = "guesswork";
     assert!(serde_yaml_ng::from_str::<SimplifierKind>(yaml).is_err());
+}
+
+#[test]
+fn artifact_store_compatibility_garage_sets_required_flags() {
+    let yaml = "type: s3\nbucket: b\ncompatibility: garage\n";
+    let mut s: ArtifactStore = serde_yaml_ng::from_str(yaml).unwrap();
+    assert!(!s.allow_http);
+    assert!(!s.allow_non_atomic_publish);
+    assert!(s.conditional_put.is_none());
+    s.apply_compatibility_profile();
+    assert!(s.allow_http);
+    assert!(s.allow_non_atomic_publish);
+    assert_eq!(s.conditional_put.as_deref(), Some("disabled"));
+    assert_eq!(s.compatibility, Some(StoreCompatibility::Garage));
+}
+
+#[test]
+fn artifact_store_compatibility_garage_overrides_explicit_flags() {
+    // profile is authoritative: deserialised individual flags lose to the
+    // profile so the live store config matches the profile's contract.
+    let yaml = "type: s3\nbucket: b\nallow_http: false\nconditional_put: etag\nallow_non_atomic_publish: false\ncompatibility: garage\n";
+    let mut s: ArtifactStore = serde_yaml_ng::from_str(yaml).unwrap();
+    s.apply_compatibility_profile();
+    assert!(s.allow_http);
+    assert_eq!(s.conditional_put.as_deref(), Some("disabled"));
+    assert!(s.allow_non_atomic_publish);
+}
+
+#[test]
+fn artifact_store_no_compatibility_leaves_flags_untouched() {
+    let yaml = "type: s3\nbucket: b\nallow_http: true\n";
+    let mut s: ArtifactStore = serde_yaml_ng::from_str(yaml).unwrap();
+    assert!(s.allow_http);
+    assert!(!s.allow_non_atomic_publish);
+    assert!(s.conditional_put.is_none());
+    s.apply_compatibility_profile();
+    assert!(s.allow_http);
+    assert!(!s.allow_non_atomic_publish);
+    assert!(s.conditional_put.is_none());
+    assert!(s.compatibility.is_none());
+}
+
+#[test]
+fn artifact_store_compatibility_unknown_profile_errors() {
+    let yaml = "type: s3\nbucket: b\ncompatibility: minio\n";
+    assert!(serde_yaml_ng::from_str::<ArtifactStore>(yaml).is_err());
 }

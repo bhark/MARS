@@ -237,6 +237,30 @@ fn malformed_artifact_store_surfaces_typed_error() {
 }
 
 #[test]
+fn compose_applies_garage_compatibility_profile() {
+    let cluster = cluster_with(MarsServiceClusterSpec {
+        sources_catalog: vec![json!({
+            "id": "kf_postgis",
+            "native_crs": "EPSG:25832",
+            "type": "postgis",
+            "dsn": "postgresql://catalog/db"
+        })],
+        artifact_store: json!({
+            "store": { "type": "s3", "bucket": "b", "endpoint": "http://garage:3900", "compatibility": "garage" },
+            "cache": { "path": "/cache", "max_size": "1GiB" }
+        }),
+        reprojection: None,
+        observability: None,
+        defaults: ClusterDefaults::default(),
+    });
+    let svc = svc_with(vec!["kf_postgis".into()], None);
+    let cfg = compose_config(&svc, &cluster, minimal_def()).expect("ok");
+    assert!(cfg.artifacts.store.allow_http);
+    assert!(cfg.artifacts.store.allow_non_atomic_publish);
+    assert_eq!(cfg.artifacts.store.conditional_put.as_deref(), Some("disabled"));
+}
+
+#[test]
 fn malformed_source_catalog_entry_surfaces_typed_error() {
     // 'type' on a postgis source is required by SourceBackend's tag.
     let cluster = cluster_with(MarsServiceClusterSpec {

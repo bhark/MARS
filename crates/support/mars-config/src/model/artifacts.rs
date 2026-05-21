@@ -47,6 +47,48 @@ pub struct ArtifactStore {
     /// Garage that do not enforce these headers.
     #[serde(default)]
     pub conditional_put: Option<String>,
+    /// Backend-specific compatibility profile. When set, normalises the
+    /// individual flags above to the values the named backend requires
+    /// (see `apply_compatibility_profile`). Authoritative on apply: the
+    /// profile wins over any value previously deserialised into the
+    /// individual flags so the chosen profile is internally consistent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compatibility: Option<StoreCompatibility>,
+}
+
+/// Named compatibility profile for object-store backends that diverge from
+/// strict S3 semantics. Selecting a profile is shorthand for the canonical
+/// flag tuple the backend needs (no per-flag fiddling required).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "lowercase")]
+pub enum StoreCompatibility {
+    /// Garage (https://garagehq.deuxfleurs.fr/) does not implement
+    /// `If-Match` / `If-None-Match` conditional headers. Requires
+    /// `allow_http`, `conditional_put: disabled`, and
+    /// `allow_non_atomic_publish` to interoperate.
+    Garage,
+}
+
+impl ArtifactStore {
+    /// Apply the named compatibility profile, overwriting the individual
+    /// flags so the live configuration matches the profile's contract.
+    /// No-op when `compatibility` is unset.
+    ///
+    /// Operators that need fine-grained control should leave `compatibility`
+    /// unset and configure the individual flags directly.
+    pub fn apply_compatibility_profile(&mut self) {
+        let Some(profile) = self.compatibility else {
+            return;
+        };
+        match profile {
+            StoreCompatibility::Garage => {
+                self.allow_http = true;
+                self.conditional_put = Some("disabled".into());
+                self.allow_non_atomic_publish = true;
+            }
+        }
+    }
 }
 
 /// Local artifact cache config.
