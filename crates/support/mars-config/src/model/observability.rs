@@ -16,6 +16,13 @@ pub struct Observability {
     /// OTLP tracing config.
     #[serde(default)]
     pub tracing: Option<TracingConfig>,
+    /// Debug profiling listen address (e.g. `127.0.0.1:9095`). When `Some` and
+    /// the binary is built with the `pprof` cargo feature, the runtime binds
+    /// a second listener exposing `/debug/pprof/profile` and
+    /// `/debug/pprof/flamegraph`. Intended for cluster-internal access only;
+    /// the operator is responsible for not exposing this address via Ingress.
+    #[serde(default)]
+    pub debug_pprof_listen: Option<String>,
 }
 
 /// OTLP tracing configuration.

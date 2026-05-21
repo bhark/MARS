@@ -10,6 +10,8 @@ use mars_config::Config;
 mod boot;
 mod cli;
 mod composition;
+#[cfg(feature = "pprof")]
+mod profiling;
 mod tooling;
 
 use cli::{Cli, Mode, Tool};

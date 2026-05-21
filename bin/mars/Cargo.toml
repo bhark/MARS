@@ -22,6 +22,12 @@ default = []
 # because docker is not always available. plain `cargo test` skips them.
 # (true e2e lives under tests/e2e/, a separate kind-based suite.)
 integration = []
+# pprof CPU-profile endpoint on the debug listener. compile-time gate so
+# release builds without the feature contain zero pprof code; runtime gate
+# (`observability.debug_pprof_listen`) decides whether to actually bind.
+# the endpoint is meant for cluster-internal access only; the operator
+# decides whether to expose it via Service/Ingress.
+pprof = ["dep:pprof"]
 
 [dependencies]
 # composition root: names every concrete adapter
@@ -53,6 +59,9 @@ bytes        = { workspace = true }
 serde_json   = { workspace = true }
 futures-util = { workspace = true }
 reqwest      = { workspace = true, default-features = true, features = ["blocking"] }
+serde        = { workspace = true }
+axum         = { workspace = true }
+pprof        = { workspace = true, optional = true }
 
 [dev-dependencies]
 async-trait    = { workspace = true }

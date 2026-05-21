@@ -119,6 +119,20 @@ pub(crate) async fn run(cfg: Arc<Config>, shutdown: CancellationToken) -> Result
         shutdown.clone(),
     ));
 
+    // optional debug pprof listener. compiled out unless `--features pprof`.
+    // a None listen address is a no-op even when the feature is on, so the
+    // operator can ship one image and choose at config-time whether to bind.
+    #[cfg(feature = "pprof")]
+    let pprof_task = {
+        let listen = cfg.observability.debug_pprof_listen.clone();
+        let shutdown = shutdown.clone();
+        tokio::spawn(async move {
+            if let Err(e) = crate::profiling::serve(listen.as_deref(), shutdown).await {
+                tracing::error!(error = %e, "pprof listener stopped");
+            }
+        })
+    };
+
     let serve_result = mars_http::serve(
         mars_http::ServerConfig { listen },
         runtime,
@@ -139,12 +153,17 @@ pub(crate) async fn run(cfg: Arc<Config>, shutdown: CancellationToken) -> Result
     // tear down promptly even when the watch is mid-poll.
     shutdown.cancel();
     let drain = Duration::from_secs(30);
-    if tokio::time::timeout(drain, async {
+    #[cfg(feature = "pprof")]
+    let drain_result = tokio::time::timeout(drain, async {
+        let _ = tokio::join!(reload_task, caps_task, pprof_task);
+    })
+    .await;
+    #[cfg(not(feature = "pprof"))]
+    let drain_result = tokio::time::timeout(drain, async {
         let _ = tokio::join!(reload_task, caps_task);
     })
-    .await
-    .is_err()
-    {
+    .await;
+    if drain_result.is_err() {
         tracing::warn!("background tasks did not drain within {}s", drain.as_secs());
     }
 
