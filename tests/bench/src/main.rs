@@ -369,13 +369,15 @@ fn write_summary_json(
     concurrency: usize,
     report: &report::Breakdown,
 ) -> Result<()> {
+    // encode no longer rides on render_stage_seconds; it has its own
+    // histogram (mars_render_encode_seconds, format-labelled). bench summary
+    // skips it for now - render_total is the latency signal we compare on.
     let stage_keys: &[&'static str] = &[
         mars_observability::render_stage::PARSE,
         mars_observability::render_stage::FETCH,
         mars_observability::render_stage::DECODE,
         mars_observability::render_stage::COLLIDE,
         mars_observability::render_stage::PAINT,
-        mars_observability::render_stage::ENCODE,
         mars_observability::render_stage::RENDER_TOTAL,
     ];
     let mut stages = std::collections::BTreeMap::new();
@@ -493,17 +495,18 @@ fn write_concurrency_csv(
     rows: &[(usize, usize, std::time::Duration, f64, report::Breakdown)],
 ) -> Result<()> {
     use std::fmt::Write as _;
+    // encode column dropped: encode is on its own format-labelled histogram
+    // now and bench summary aggregation hasn't been ported to it yet.
     let mut s = String::from(
         "concurrency,total_requests,wall_seconds,rps,render_total_mean_ms,render_total_p50_ms,\
-         render_total_p95_ms,render_total_p99_ms,paint_mean_ms,paint_p95_ms,encode_mean_ms\n",
+         render_total_p95_ms,render_total_p99_ms,paint_mean_ms,paint_p95_ms\n",
     );
     for (c, n, wall, rps, report) in rows {
         let r = report.stage_summary(mars_observability::render_stage::RENDER_TOTAL);
         let p = report.stage_summary(mars_observability::render_stage::PAINT);
-        let e = report.stage_summary(mars_observability::render_stage::ENCODE);
         let _ = writeln!(
             s,
-            "{},{},{:.6},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3}",
+            "{},{},{:.6},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3}",
             c,
             n,
             wall.as_secs_f64(),
@@ -514,7 +517,6 @@ fn write_concurrency_csv(
             r.p99_ms,
             p.mean_ms,
             p.p95_ms,
-            e.mean_ms,
         );
     }
     std::fs::write(path, s).with_context(|| format!("write {}", path.display()))?;

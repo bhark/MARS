@@ -284,7 +284,6 @@ impl Breakdown {
             mars_observability::render_stage::DECODE,
             mars_observability::render_stage::COLLIDE,
             mars_observability::render_stage::PAINT,
-            mars_observability::render_stage::ENCODE,
             mars_observability::render_stage::RENDER_TOTAL,
         ];
         let mut seen_stages = std::collections::BTreeSet::new();
@@ -324,7 +323,6 @@ impl Breakdown {
             mars_observability::render_stage::DECODE,
             mars_observability::render_stage::COLLIDE,
             mars_observability::render_stage::PAINT,
-            mars_observability::render_stage::ENCODE,
             mars_observability::render_stage::RENDER_TOTAL,
         ];
         let mut seen = std::collections::BTreeSet::new();
