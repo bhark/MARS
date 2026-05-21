@@ -43,6 +43,11 @@ tests/parity/target
 target/parity-fixtures
 target/parity-output
 
+# bench harness has its own [workspace] and target/ dir; its Cargo.lock is
+# regenerated alongside per-crate cargo runs and is not authoritative.
+tests/bench/target
+tests/bench/Cargo.lock
+
 # OS junk
 .DS_Store
 Thumbs.db

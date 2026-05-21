@@ -45,10 +45,13 @@ members = [
 # don't want in default `cargo test --workspace`. invoked via scripts/run-e2e.sh.
 # tests/parity anchors rendering against external reference goldens; needs a
 # docker daemon plus a local dump. invoked via scripts/run-parity.sh.
+# tests/bench is the in-process perf-attribution driver (Stage 1); needs a
+# docker daemon plus the parity osm dump. invoked via scripts/bench-getmap.sh.
 exclude = [
     "fuzz",
     "tests/e2e",
     "tests/parity",
+    "tests/bench",
 ]
 
 [workspace.package]

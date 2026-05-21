@@ -1,0 +1,52 @@
+# Excluded from the root [workspace] (see /Cargo.toml `exclude`). Stage 1 of
+# the deep-perf benchmarking effort: drives the runtime against the OSM parity
+# fixture in-process and dumps the per-stage histograms exposed by
+# mars-observability. HTTP-level timing (keep-alive, TLS) lives in Stage 4.
+[workspace]
+members = []
+
+[package]
+name        = "mars-bench"
+version     = "0.0.0-dev"
+edition     = "2024"
+license     = "MIT OR Apache-2.0"
+publish     = false
+description = "in-process perf-attribution driver for MARS; populates mars_render_stage_seconds and dumps CSV under .local/bench/"
+
+[[bin]]
+name = "mars-bench"
+path = "src/main.rs"
+
+[dependencies]
+mars-bin-shared      = { path = "../../bin/mars-bin-shared" }
+mars-compiler        = { path = "../../crates/application/mars-compiler" }
+mars-config          = { path = "../../crates/support/mars-config" }
+mars-observability   = { path = "../../crates/support/mars-observability" }
+mars-render          = { path = "../../crates/adapters/mars-render" }
+mars-runtime         = { path = "../../crates/application/mars-runtime" }
+mars-source-postgres = { path = "../../crates/adapters/mars-source-postgres" }
+mars-store           = { path = "../../crates/ports/mars-store" }
+mars-store-fs        = { path = "../../crates/adapters/mars-store-fs" }
+mars-types           = { path = "../../crates/domain/mars-types" }
+
+anyhow         = "1.0.102"
+clap           = { version = "4.5.59", features = ["derive"] }
+rand           = { version = "0.10.1", features = ["std_rng"] }
+tempfile       = "3.27.0"
+testcontainers = "0.27.3"
+tokio          = { version = "1.52.3", features = ["rt-multi-thread", "macros", "time", "sync"] }
+tokio-postgres = "0.7.17"
+tokio-util     = { version = "0.7.18", features = ["rt"] }
+tracing        = "0.1.44"
+
+[lints.rust]
+unsafe_code     = "deny"
+unreachable_pub = "warn"
+
+[lints.clippy]
+all         = { level = "warn", priority = -1 }
+unwrap_used = "warn"
+expect_used = "warn"
+panic       = "warn"
+todo        = "warn"
+dbg_macro   = "warn"

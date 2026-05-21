@@ -1,0 +1,461 @@
+//! mars-bench: Stage 1 driver. brings up the OSM parity stack, compiles a
+//! snapshot, builds the runtime in-process, fires N renders per case, and
+//! dumps a per-stage breakdown CSV plus the raw `/metrics`-equivalent text.
+//!
+//! the per-stage histograms (`mars_render_stage_seconds{stage}`) are
+//! populated by mars-runtime regardless of whether render is driven over
+//! HTTP or in-process; Stage 1 takes the in-process path to avoid hauling
+//! in a TCP server + reqwest just for this attribution.
+//!
+//! output: `.local/bench/stage1/breakdown.csv` + `.local/bench/stage1/metrics.txt`.
+//!
+//! HTTP-level timing (keep-alive vs fresh TLS, connect cost) is Stage 4.
+
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use anyhow::{Context, Result};
+use clap::Parser;
+use mars_bin_shared::build_stylesheet;
+use mars_compiler::{Compiler, Deps as CompilerDeps, SourceRegistry};
+use mars_config::{Config, config_dir};
+use mars_render::{TinySkiaEncoder, TinySkiaRenderer};
+use mars_runtime::{Deps as RuntimeDeps, RasterSourceRegistry, RenderPlan, Runtime, RuntimeState};
+use mars_source_postgres::{PgConfig, PgSource};
+use mars_store::ManifestStore;
+use mars_store_fs::{FsCache, FsPublisher, FsStore};
+use mars_types::{Bbox, CrsCode, ImageFormat, LayerId};
+use rand::distr::{Alphanumeric, SampleString};
+use tempfile::TempDir;
+use testcontainers::{
+    GenericImage, ImageExt,
+    core::{AccessMode, IntoContainerPort, Mount, WaitFor},
+    runners::AsyncRunner,
+};
+use tokio_postgres::NoTls;
+use tokio_util::sync::CancellationToken;
+
+mod report;
+
+#[derive(Parser, Debug)]
+#[command(version, about = "MARS perf-attribution driver", long_about = None)]
+struct Args {
+    /// number of timed render iterations per case at each concurrency level.
+    /// each iteration populates the per-stage histograms; bigger N tightens
+    /// percentile estimates.
+    #[arg(long, default_value_t = 50)]
+    samples: usize,
+    /// number of untimed warmup iterations per case before sampling starts.
+    /// excluded from the histograms so cold-mmap reads do not skew p50.
+    #[arg(long, default_value_t = 5)]
+    warmup: usize,
+    /// concurrency levels to sweep, comma-separated (e.g. `1,4,16,64`). at
+    /// each level the driver issues `samples` requests with that many
+    /// in-flight at once, and emits an rps + p50/p95/p99 row. when the
+    /// list has one entry the output matches Stage 1.
+    #[arg(long, default_value = "1", value_delimiter = ',')]
+    concurrency: Vec<usize>,
+    /// output directory; the driver writes `breakdown.csv`, `metrics.txt`,
+    /// and (when `concurrency` has >1 entry) `concurrency.csv`.
+    #[arg(long, default_value = ".local/bench/stage1")]
+    out_dir: PathBuf,
+}
+
+const ALL_LAYERS: &[&str] = &[
+    "landuse",
+    "water",
+    "waterways",
+    "roads_minor",
+    "roads_major",
+    "buildings",
+    "boundary",
+    "places",
+];
+
+struct Case {
+    name: &'static str,
+    plan: RenderPlan,
+}
+
+fn cases() -> Vec<Case> {
+    let crs_3857 = || CrsCode::new("EPSG:3857");
+    let scale_m = mars_runtime::OGC_STANDARDIZED_PIXEL_SIZE_M;
+    let layers = |names: &[&str]| names.iter().map(|n| LayerId::new(*n)).collect::<Vec<_>>();
+
+    vec![
+        // mid-zoom all-layers render. closest analogue to REPORT_NOCOMMIT.md
+        // detail-coast: multiple layers + page intersection in the working set.
+        Case {
+            name: "mid-vaduz-3857-1024",
+            plan: RenderPlan {
+                layers: layers(ALL_LAYERS),
+                bbox: Bbox::new(1_057_000.0, 5_958_000.0, 1_063_000.0, 5_964_000.0),
+                width: 1024,
+                height: 1024,
+                crs: crs_3857(),
+                format: ImageFormat::Png,
+                scale_pixel_size_m: scale_m,
+            },
+        },
+        // overview all-layers. closest analogue to continental-dk: wide bbox,
+        // many pages, low feature density per pixel.
+        Case {
+            name: "overview-3857-512",
+            plan: RenderPlan {
+                layers: layers(ALL_LAYERS),
+                bbox: Bbox::new(1_040_000.0, 5_930_000.0, 1_090_000.0, 6_000_000.0),
+                width: 512,
+                height: 512,
+                crs: crs_3857(),
+                format: ImageFormat::Png,
+                scale_pixel_size_m: scale_m,
+            },
+        },
+        // single-layer detail. isolates layers with heavy line geometry.
+        Case {
+            name: "detail-vaduz-roads-only-512",
+            plan: RenderPlan {
+                layers: layers(&["roads_major", "roads_minor"]),
+                bbox: Bbox::new(1_059_400.0, 5_960_400.0, 1_060_600.0, 5_961_600.0),
+                width: 512,
+                height: 512,
+                crs: crs_3857(),
+                format: ImageFormat::Png,
+                scale_pixel_size_m: scale_m,
+            },
+        },
+    ]
+}
+
+fn fixture_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../parity/fixtures/osm")
+}
+
+fn dump_path() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/parity-fixtures/osm-parity.sql.gz")
+        .canonicalize()
+        .unwrap_or_else(|_| {
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/parity-fixtures/osm-parity.sql.gz")
+        })
+}
+
+#[tokio::main(flavor = "multi_thread")]
+async fn main() -> Result<()> {
+    let args = Args::parse();
+
+    let fixture = fixture_dir();
+    let dump = dump_path();
+    if !dump.exists() {
+        return Err(anyhow::anyhow!(
+            "osm-parity dump missing at {}\nrun `scripts/run-parity.sh` (auto-fetches) or \
+             `tests/parity/scripts/fetch-fixture.sh` first; see {}/README.md.",
+            dump.display(),
+            fixture.display()
+        ));
+    }
+
+    let (runtime, _container, _store_dir, _cache_dir, _cfg_dir) = bring_up(&fixture, &dump).await?;
+    let runtime = Arc::new(runtime);
+
+    // resolve outputs early so a permissions / mkdir failure surfaces before
+    // the workload runs.
+    std::fs::create_dir_all(&args.out_dir).with_context(|| format!("create out dir {}", args.out_dir.display()))?;
+    let breakdown_path = args.out_dir.join("breakdown.csv");
+    let metrics_path = args.out_dir.join("metrics.txt");
+    let concurrency_path = args.out_dir.join("concurrency.csv");
+
+    let cases = cases();
+    let levels = if args.concurrency.is_empty() {
+        vec![1]
+    } else {
+        args.concurrency.clone()
+    };
+    eprintln!(
+        "mars-bench: {} cases x ({} warmup + {} samples) at concurrency {:?}",
+        cases.len(),
+        args.warmup,
+        args.samples,
+        levels,
+    );
+
+    for case in &cases {
+        for _ in 0..args.warmup {
+            runtime
+                .render(&case.plan)
+                .await
+                .with_context(|| format!("warmup render case {}", case.name))?;
+        }
+    }
+
+    // collect one breakdown per concurrency level plus the global aggregate at
+    // the end. `concurrency.csv` rolls up render_total per level so a reader
+    // can spot superlinear p95 growth without diffing histograms manually.
+    let mut concurrency_rows = Vec::new();
+    let mut final_metrics = String::new();
+    for &c in &levels {
+        let baseline = runtime
+            .deps()
+            .metrics
+            .encode_text()
+            .context("encode baseline metrics")?;
+        let wall_start = std::time::Instant::now();
+        run_concurrent(&runtime, &cases, args.samples, c).await?;
+        let wall = wall_start.elapsed();
+        let after = runtime.deps().metrics.encode_text().context("encode level metrics")?;
+        let report = report::compute_breakdown(&baseline, &after)?;
+        let total_requests = cases.len() * args.samples;
+        let rps = total_requests as f64 / wall.as_secs_f64();
+        eprintln!(
+            "mars-bench: concurrency={c} wall={:.3}s rps={:.1}\n{}",
+            wall.as_secs_f64(),
+            rps,
+            report.summary_table()
+        );
+        if c == levels[0] {
+            report.write_csv(&breakdown_path)?;
+            eprintln!("mars-bench: wrote {}", breakdown_path.display());
+        }
+        concurrency_rows.push((c, total_requests, wall, rps, report));
+        final_metrics = after;
+    }
+
+    std::fs::write(&metrics_path, &final_metrics).with_context(|| format!("write {}", metrics_path.display()))?;
+    eprintln!("mars-bench: wrote {}", metrics_path.display());
+
+    if levels.len() > 1 {
+        write_concurrency_csv(&concurrency_path, &concurrency_rows)?;
+        eprintln!("mars-bench: wrote {}", concurrency_path.display());
+    }
+
+    Ok(())
+}
+
+async fn run_concurrent(runtime: &Arc<Runtime>, cases: &[Case], samples: usize, concurrency: usize) -> Result<()> {
+    use tokio::sync::Semaphore;
+    let sem = Arc::new(Semaphore::new(concurrency.max(1)));
+    let mut handles = Vec::with_capacity(cases.len() * samples);
+    // round-robin across cases so each concurrency wave touches all of them.
+    // the alternative (per-case batches) would over-warm one case's working
+    // set before moving to the next and hide cross-case contention.
+    for i in 0..samples {
+        for case in cases {
+            let permit = sem.clone().acquire_owned().await.expect("semaphore");
+            let runtime = runtime.clone();
+            let plan = case.plan.clone();
+            let name = case.name;
+            let idx = i;
+            handles.push(tokio::spawn(async move {
+                let _permit = permit;
+                runtime
+                    .render(&plan)
+                    .await
+                    .with_context(|| format!("render case {name} iter {idx}"))
+            }));
+        }
+    }
+    for h in handles {
+        h.await.context("join")??;
+    }
+    Ok(())
+}
+
+fn write_concurrency_csv(
+    path: &Path,
+    rows: &[(usize, usize, std::time::Duration, f64, report::Breakdown)],
+) -> Result<()> {
+    use std::fmt::Write as _;
+    let mut s = String::from(
+        "concurrency,total_requests,wall_seconds,rps,render_total_mean_ms,render_total_p50_ms,\
+         render_total_p95_ms,render_total_p99_ms,paint_mean_ms,paint_p95_ms,encode_mean_ms\n",
+    );
+    for (c, n, wall, rps, report) in rows {
+        let r = report.stage_summary(mars_observability::render_stage::RENDER_TOTAL);
+        let p = report.stage_summary(mars_observability::render_stage::PAINT);
+        let e = report.stage_summary(mars_observability::render_stage::ENCODE);
+        let _ = writeln!(
+            s,
+            "{},{},{:.6},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3}",
+            c,
+            n,
+            wall.as_secs_f64(),
+            rps,
+            r.mean_ms,
+            r.p50_ms,
+            r.p95_ms,
+            r.p99_ms,
+            p.mean_ms,
+            p.p95_ms,
+            e.mean_ms,
+        );
+    }
+    std::fs::write(path, s).with_context(|| format!("write {}", path.display()))?;
+    Ok(())
+}
+
+async fn bring_up(
+    fixture: &Path,
+    dump: &Path,
+) -> Result<(
+    Runtime,
+    testcontainers::ContainerAsync<GenericImage>,
+    TempDir,
+    TempDir,
+    TempDir,
+)> {
+    let json_template = std::fs::read_to_string(fixture.join("service.json")).context("read service.json")?;
+    let seed_sql = fixture.join("seed.sql");
+    let restore_sh = fixture.join("restore.sh");
+    let views_sql = fixture.join("02-views.sql");
+
+    let password = Alphanumeric.sample_string(&mut rand::rng(), 16);
+    let container = GenericImage::new("postgis/postgis", "18-3.6")
+        .with_exposed_port(5432.tcp())
+        .with_wait_for(WaitFor::message_on_stderr(
+            "database system is ready to accept connections",
+        ))
+        .with_mount(
+            Mount::bind_mount(seed_sql.to_string_lossy(), "/docker-entrypoint-initdb.d/00-seed.sql")
+                .with_access_mode(AccessMode::ReadOnly),
+        )
+        .with_mount(
+            Mount::bind_mount(
+                restore_sh.to_string_lossy(),
+                "/docker-entrypoint-initdb.d/01-restore.sh",
+            )
+            .with_access_mode(AccessMode::ReadOnly),
+        )
+        .with_mount(
+            Mount::bind_mount(views_sql.to_string_lossy(), "/docker-entrypoint-initdb.d/02-views.sql")
+                .with_access_mode(AccessMode::ReadOnly),
+        )
+        .with_mount(
+            Mount::bind_mount(dump.to_string_lossy(), "/opt/parity-fixture/osm-parity.sql.gz")
+                .with_access_mode(AccessMode::ReadOnly),
+        )
+        .with_env_var("POSTGRES_PASSWORD", &password)
+        .with_env_var("POSTGRES_USER", "mars")
+        .with_env_var("POSTGRES_DB", "mars")
+        .start()
+        .await
+        .context("start postgis container")?;
+    let port = container.get_host_port_ipv4(5432).await.context("host port")?;
+    let dsn = format!("host=127.0.0.1 port={port} user=mars password={password} dbname=mars");
+
+    wait_for_dump_ready(&dsn).await.context("wait for postgres + dump")?;
+
+    let store_dir = TempDir::new().context("store tempdir")?;
+    let cache_dir = TempDir::new().context("cache tempdir")?;
+    let cfg_dir = TempDir::new().context("cfg tempdir")?;
+
+    let json = json_template
+        .replace("{{DSN}}", &dsn)
+        .replace("{{STORE}}", store_dir.path().to_str().unwrap())
+        .replace("{{CACHE}}", cache_dir.path().to_str().unwrap());
+    let cfg_path = cfg_dir.path().join("mars.json");
+    std::fs::write(&cfg_path, json).context("write rendered json")?;
+
+    let mut cfg: Config = mars_config::load_json(&cfg_path).context("load fixture config")?;
+    mars_config::validate(&mut cfg, &config_dir(&cfg_path)).context("validate fixture config")?;
+
+    run_compile(&cfg).await.context("compile snapshot")?;
+
+    let publisher = FsPublisher::new(store_dir.path()).context("open publisher")?;
+    let manifest = publisher
+        .current()
+        .await
+        .context("read current manifest")?
+        .context("manifest absent after compile")?;
+    assert!(!manifest.pages.is_empty(), "no page artifacts published");
+
+    let stylesheet = build_stylesheet(&cfg);
+    let state = RuntimeState::from_config_and_manifest(&cfg, stylesheet, manifest)
+        .map_err(|e| anyhow::anyhow!("runtime state: {e}"))?;
+    let store = Arc::new(FsStore::new(store_dir.path()).context("open store")?);
+    let cache = Arc::new(FsCache::new(cache_dir.path(), u64::MAX).context("open cache")?);
+    let fonts = Arc::new(mars_runtime::Fonts::with_default());
+    let images = Arc::new(mars_runtime::images::MutableImageRegistry::new());
+    let runtime = Runtime::from_state(
+        Arc::new(state),
+        RuntimeDeps {
+            store,
+            cache,
+            renderer: Arc::new(TinySkiaRenderer::with_images(fonts.clone(), images.clone())),
+            encoder: Arc::new(TinySkiaEncoder::default()),
+            metrics: mars_observability::Metrics::new().expect("metrics"),
+            fonts,
+            images,
+            raster_sources: RasterSourceRegistry::new(),
+        },
+    );
+
+    Ok((runtime, container, store_dir, cache_dir, cfg_dir))
+}
+
+async fn wait_for_dump_ready(dsn: &str) -> Result<()> {
+    let mut last_err = None;
+    for _ in 0..240 {
+        match tokio_postgres::connect(dsn, NoTls).await {
+            Ok((client, conn)) => {
+                tokio::spawn(async move {
+                    if let Err(e) = conn.await {
+                        tracing::warn!("postgres connection ended: {e}");
+                    }
+                });
+                let row: Option<bool> = client
+                    .query_one("SELECT to_regclass('public.parity_landuse') IS NOT NULL", &[])
+                    .await
+                    .ok()
+                    .and_then(|r| r.try_get::<_, bool>(0).ok());
+                if row == Some(true) {
+                    return Ok(());
+                }
+            }
+            Err(e) => last_err = Some(e),
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    Err(anyhow::anyhow!(
+        "postgres / osm-parity dump did not become ready: {:?}",
+        last_err
+    ))
+}
+
+async fn run_compile(cfg: &Config) -> Result<()> {
+    let pg_source_cfg = cfg
+        .sources
+        .iter()
+        .find_map(|s| s.postgis().map(|b| (s.id.clone(), b)))
+        .context("config has no postgis source")?;
+    let pg_cfg = PgConfig {
+        dsn: pg_source_cfg.1.dsn.clone(),
+        publication: String::new(),
+        slot: String::new(),
+        ..Default::default()
+    };
+    let source = Arc::new(PgSource::connect(pg_cfg).await.context("pg connect")?);
+    let store = Arc::new(FsStore::new(cfg.artifacts.store.path.as_deref().unwrap()).context("open compile store")?);
+    let publisher =
+        Arc::new(FsPublisher::new(cfg.artifacts.store.path.as_deref().unwrap()).context("open compile publisher")?);
+    let mut registry = SourceRegistry::new();
+    registry.insert(pg_source_cfg.0, source.clone());
+    let compiler = Compiler::new(
+        CompilerDeps {
+            sources: Arc::new(registry),
+            change_feed: source.clone(),
+            leader_lock: source,
+            store,
+            manifest: publisher,
+            metrics: mars_observability::Metrics::new().unwrap(),
+        },
+        cfg.clone(),
+    );
+    compiler
+        .run_snapshot_once(CancellationToken::new())
+        .await
+        .map(|_| ())
+        .map_err(|e| anyhow::anyhow!(e))
+}
