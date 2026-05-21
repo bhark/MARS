@@ -161,6 +161,12 @@ planus-codegen      = "1.3.0"
 planus-translation  = "1.3.0"
 png                 = "0.18.1"
 pprof               = { version = "0.15.0", default-features = false, features = ["flamegraph", "protobuf-codec"] }
+# Optional global allocator alternatives. Off by default; bin/mars exposes
+# `--features mimalloc-allocator` / `--features jemalloc-allocator` so a
+# release build can A/B the allocator under concurrent load without changing
+# code. Not added to the default dependency graph anywhere.
+mimalloc            = { version = "0.1.51", default-features = false }
+tikv-jemallocator   = { version = "0.6.1", default-features = false }
 proptest            = "1.11.0"
 prometheus          = "0.14.0"
 proj-sys            = "0.27.0"

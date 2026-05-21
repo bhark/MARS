@@ -7,6 +7,21 @@ use anyhow::{Result, anyhow};
 use clap::Parser;
 use mars_config::Config;
 
+// build-time allocator pick. mutually exclusive features; the Cargo.toml
+// feature definitions document the trade-off. neither selected -> system
+// malloc. selecting both is a build error so the operator cannot
+// accidentally ship an ambiguous binary.
+#[cfg(all(feature = "mimalloc-allocator", feature = "jemalloc-allocator"))]
+compile_error!("features `mimalloc-allocator` and `jemalloc-allocator` are mutually exclusive");
+
+#[cfg(feature = "mimalloc-allocator")]
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
+#[cfg(feature = "jemalloc-allocator")]
+#[global_allocator]
+static GLOBAL: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
+
 mod boot;
 mod cli;
 mod composition;

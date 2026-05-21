@@ -28,6 +28,12 @@ integration = []
 # the endpoint is meant for cluster-internal access only; the operator
 # decides whether to expose it via Service/Ingress.
 pprof = ["dep:pprof"]
+# alternative global allocators. mutually exclusive; pick one. default build
+# uses the system malloc. picked at build-time only - swapping at runtime is
+# not possible. Stage 5 of the deep-perf rollout uses these to A/B under
+# concurrent load.
+mimalloc-allocator = ["dep:mimalloc"]
+jemalloc-allocator = ["dep:tikv-jemallocator"]
 
 [dependencies]
 # composition root: names every concrete adapter
@@ -62,6 +68,8 @@ reqwest      = { workspace = true, default-features = true, features = ["blockin
 serde        = { workspace = true }
 axum         = { workspace = true }
 pprof        = { workspace = true, optional = true }
+mimalloc     = { workspace = true, optional = true }
+tikv-jemallocator = { workspace = true, optional = true }
 
 [dev-dependencies]
 async-trait    = { workspace = true }
