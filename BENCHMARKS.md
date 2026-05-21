@@ -86,7 +86,7 @@ cargo bench -p mars-runtime --bench render_e2e -- --baseline pre-optimization
 | `mars-artifact/benches/iter.rs`                  | Geometry iteration / decode throughput.                          |
 | `mars-artifact/benches/spatial_index.rs`         | R-tree build, query at varying selectivity, combined gate.       |
 | `mars-expr/benches/parse_eval.rs`                | Expression parse + eval over 10k rows.                           |
-| `mars-render/benches/draw_encode.rs`             | Tiny-skia rasterise + PNG/JPEG encode.                           |
+| `mars-render/benches/draw_encode.rs`             | Tiny-skia rasterise + PNG/JPEG encode; includes a PNG deflate-level sweep. |
 | `mars-render/benches/hatch.rs`                   | Hatched fill regression gate vs solid baseline.                  |
 | `mars-proj/benches/transform.rs`                 | PROJ transformer construction + warm transform paths.            |
 

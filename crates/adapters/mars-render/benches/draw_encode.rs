@@ -189,5 +189,47 @@ fn bench_encode(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, bench_draw_polygons, bench_draw_lines, bench_encode);
+/// sweep PNG deflate levels at 256x256 and 1024x1024 so the report shows
+/// time-vs-output-size for each level. Stage 5 reads this to pick a
+/// production default; the current default is `Fast` (deflate level 1)
+/// which the bench will validate against `Fastest` and the slower options.
+fn bench_encode_png_compression_sweep(c: &mut Criterion) {
+    use mars_render::PngCompression;
+
+    let levels: &[(&str, PngCompression)] = &[
+        ("none", PngCompression::None),
+        ("fastest", PngCompression::Fastest),
+        ("fast", PngCompression::Fast),
+        ("balanced", PngCompression::Balanced),
+        ("high", PngCompression::High),
+    ];
+
+    let mut group = c.benchmark_group("render_encode_png_sweep");
+    for (label, w, h) in [("256x256", 256u32, 256u32), ("1024x1024", 1024, 1024)] {
+        let pm = make_pixmap(w, h);
+        group.throughput(Throughput::Bytes((w * h * 4) as u64));
+        for (lvl_name, lvl) in levels {
+            let encoder = TinySkiaEncoder::new(80, *lvl);
+            group.bench_with_input(
+                BenchmarkId::new(format!("{label}_{lvl_name}"), lvl_name),
+                &pm,
+                |b, pm| {
+                    b.iter(|| {
+                        let bytes = encoder.encode(pm, ImageFormat::Png).unwrap();
+                        black_box(bytes.len())
+                    });
+                },
+            );
+        }
+    }
+    group.finish();
+}
+
+criterion_group!(
+    benches,
+    bench_draw_polygons,
+    bench_draw_lines,
+    bench_encode,
+    bench_encode_png_compression_sweep
+);
 criterion_main!(benches);
