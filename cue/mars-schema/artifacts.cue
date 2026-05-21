@@ -27,7 +27,14 @@ package mars_schema
 	allow_non_atomic_publish?: bool | *false
 	// override conditional-put: `etag` (default) | `disabled`.
 	conditional_put?: "etag" | "disabled"
+	// named compatibility profile for backends that diverge from strict s3
+	// semantics. authoritative on apply: wins over any individual flags set
+	// above so the resulting tuple is internally consistent.
+	compatibility?: #StoreCompatibility
 }
+
+// known compatibility profiles for object-store backends.
+#StoreCompatibility: "garage"
 
 // local on-disk artifact cache.
 #Cache: {

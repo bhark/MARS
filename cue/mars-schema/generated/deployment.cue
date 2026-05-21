@@ -76,6 +76,16 @@ package mars_schema_generated
 		// Bucket name for object stores.
 		bucket?: null | string
 
+		// Backend-specific compatibility profile. When set, normalises
+		// the
+		// individual flags above to the values the named backend requires
+		// (see `apply_compatibility_profile`). Authoritative on apply:
+		// the
+		// profile wins over any value previously deserialised into the
+		// individual flags so the chosen profile is internally
+		// consistent.
+		compatibility?: matchN(>=1, [#StoreCompatibility, null])
+
 		// Override conditional-put behaviour in the object_store S3
 		// client.
 		// `etag` (default) uses If-Match / If-None-Match. `disabled`
@@ -519,6 +529,13 @@ package mars_schema_generated
 		statement_timeout_ms?: null | int & >=0
 		...
 	}
+
+	// Named compatibility profile for object-store backends that
+	// diverge from
+	// strict S3 semantics. Selecting a profile is shorthand for the
+	// canonical
+	// flag tuple the backend needs (no per-flag fiddling required).
+	#StoreCompatibility: "garage"
 
 	// OTLP tracing configuration.
 	#TracingConfig: {
