@@ -17,6 +17,7 @@ mod path;
 mod path_offset;
 mod pattern;
 mod polyline;
+mod pool;
 mod prepare;
 mod raster;
 mod stroke;
@@ -48,6 +49,7 @@ pub struct TinySkiaRenderer {
     fonts: Arc<Fonts>,
     images: Arc<dyn ImageRegistry>,
     metrics: Option<Metrics>,
+    pool_pixmaps: bool,
 }
 
 impl TinySkiaRenderer {
@@ -60,6 +62,7 @@ impl TinySkiaRenderer {
             fonts,
             images: Arc::new(EmptyImageRegistry),
             metrics: None,
+            pool_pixmaps: false,
         }
     }
 
@@ -71,6 +74,7 @@ impl TinySkiaRenderer {
             fonts,
             images,
             metrics: None,
+            pool_pixmaps: false,
         }
     }
 
@@ -82,7 +86,17 @@ impl TinySkiaRenderer {
             fonts,
             images,
             metrics: Some(metrics),
+            pool_pixmaps: false,
         }
+    }
+
+    /// Recycle `tiny_skia::Pixmap` allocations via a per-render-worker
+    /// thread-local pool keyed on (width, height). Off by default; the
+    /// trade-off is explained on `mars_config::Render::pool_pixmaps`.
+    #[must_use]
+    pub fn with_pool_pixmaps(mut self, on: bool) -> Self {
+        self.pool_pixmaps = on;
+        self
     }
 }
 
@@ -98,6 +112,7 @@ impl Renderer for TinySkiaRenderer {
             self.fonts.clone(),
             self.images.clone(),
             self.metrics.clone(),
+            self.pool_pixmaps,
         )?);
 
         if let Some(bg) = canvas.background {

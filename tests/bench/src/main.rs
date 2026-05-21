@@ -606,16 +606,17 @@ async fn bring_up(
     let fonts = Arc::new(mars_runtime::Fonts::with_default());
     let images = Arc::new(mars_runtime::images::MutableImageRegistry::new());
     let metrics = mars_observability::Metrics::new().expect("metrics");
+    // env-driven so the bench can A/B without touching config wiring.
+    let pool_pixmaps = matches!(std::env::var("MARS_POOL_PIXMAPS").as_deref(), Ok("1" | "true"));
     let runtime = Runtime::from_state(
         Arc::new(state),
         RuntimeDeps {
             store,
             cache,
-            renderer: Arc::new(TinySkiaRenderer::with_metrics(
-                fonts.clone(),
-                images.clone(),
-                metrics.clone(),
-            )),
+            renderer: Arc::new(
+                TinySkiaRenderer::with_metrics(fonts.clone(), images.clone(), metrics.clone())
+                    .with_pool_pixmaps(pool_pixmaps),
+            ),
             encoder: Arc::new(TinySkiaEncoder::default()),
             metrics,
             fonts,

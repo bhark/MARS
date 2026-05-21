@@ -1181,6 +1181,19 @@ import "list"
 		// needed.
 		png_compression?: #PngCompression
 
+		// Reuse `tiny_skia::Pixmap` allocations across renders by keeping
+		// a
+		// per-render-worker thread-local pool keyed on (width, height).
+		// Off by
+		// default - the win is from cache locality, not allocation, and
+		// pooling
+		// trades a 4 MiB memcpy on finish (the port-level pixmap still
+		// owns its
+		// bytes) against a 4 MiB malloc+zero per render. Enable to
+		// measure on a
+		// specific workload; leave off otherwise.
+		pool_pixmaps?: bool
+
 		// CPU thread pool size for paint + encode. Paint and encode run
 		// on a
 		// dedicated rayon pool so the tokio async workers stay free for
