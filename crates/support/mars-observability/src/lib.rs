@@ -129,6 +129,25 @@ pub fn init_tracing(json: bool, log_level: Option<&str>) -> Result<(), Observabi
     result.map_err(ObservabilityError::Subscriber)
 }
 
+/// Resolve the tokio worker-thread count for a service binary. Reads the
+/// `TOKIO_WORKER_THREADS` env var (the same name tokio honours when no
+/// explicit `.worker_threads()` is set on the builder); falls back to `4`.
+///
+/// Paint + encode now run on a dedicated rayon pool, so the tokio runtime
+/// is left with I/O, fetch and decode — none of which scale with cpu count
+/// the way paint did. Sizing tokio to `available_parallelism()` (the tokio
+/// default) on the same host as a rayon pool of equal size oversubscribes
+/// the cores 2x; capping tokio at 4 keeps the async side responsive without
+/// fighting the rasteriser for cycles. Operators that need a different
+/// count set the env var.
+pub fn tokio_worker_threads() -> usize {
+    std::env::var("TOKIO_WORKER_THREADS")
+        .ok()
+        .and_then(|s| s.parse::<usize>().ok())
+        .filter(|&n| n > 0)
+        .unwrap_or(4)
+}
+
 /// Bounded label values for `mars_render_stage_seconds{stage}`. Stage names
 /// mirror the spans emitted by the render path so a flamegraph and the
 /// histograms read against the same vocabulary.

@@ -30,7 +30,10 @@ struct Cli {
 
 fn main() -> Result<()> {
     let cli = Cli::parse();
-    let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(mars_observability::tokio_worker_threads())
+        .enable_all()
+        .build()?;
     runtime.block_on(async move {
         let mut cfg = load_config_from_disk(&cli.config).with_context(|| format!("load {}", cli.config.display()))?;
         let log_level = cfg.observability.log_level.clone();

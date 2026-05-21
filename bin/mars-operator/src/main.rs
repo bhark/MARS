@@ -47,6 +47,7 @@ fn main() -> Result<()> {
     mars_observability::init_tracing(cli.log_format.is_json(), Some(&cli.log_level)).context("init tracing")?;
 
     let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(mars_observability::tokio_worker_threads())
         .enable_all()
         .build()
         .context("build tokio runtime")?;

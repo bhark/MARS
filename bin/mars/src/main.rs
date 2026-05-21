@@ -59,7 +59,10 @@ fn main() -> Result<()> {
         eprintln!("warning: tracing init failed: {e}");
     }
 
-    let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(mars_observability::tokio_worker_threads())
+        .enable_all()
+        .build()?;
     runtime.block_on(async_main(cli, cfg))
 }
 
