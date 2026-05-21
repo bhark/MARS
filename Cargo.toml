@@ -115,6 +115,9 @@ async-trait         = "0.1.89"
 axum                = "0.8.9"
 blake3              = "1.8.5"
 bytes               = "1.11.1"
+# safe POD-cast helpers. used by mars-render to view a 32-byte rgba chunk as a
+# [u32; 8] without unsafe, so the simd demultiply can do a single packed load.
+bytemuck            = "1.25.0"
 clap                = { version = "4.6.1", features = ["derive", "env"] }
 criterion           = { version = "0.8.2", default-features = false, features = ["cargo_bench_support"] }
 deadpool-postgres   = "0.14.1"
@@ -191,6 +194,9 @@ tempfile            = "3.27.0"
 testcontainers      = "0.27.3"
 thiserror           = "2.0.18"
 tiny-skia           = "0.12.0"
+# safe SIMD wrappers (portable, no nightly, no unsafe escape hatch). used by
+# mars-render for the demultiply path that feeds the png + webp encoders.
+wide                = "1.4.0"
 tokio               = { version = "1.52.3", features = ["rt-multi-thread", "macros", "signal", "sync", "time", "fs", "net"] }
 tokio-stream        = "0.1.18"
 tokio-postgres      = "0.7.17"

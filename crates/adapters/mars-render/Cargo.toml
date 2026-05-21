@@ -26,6 +26,8 @@ tiny-skia          = { workspace = true }
 png                = { workspace = true }
 jpeg-encoder       = { workspace = true }
 image-webp         = { workspace = true }
+wide               = { workspace = true }
+bytemuck           = { workspace = true }
 
 [dev-dependencies]
 png              = { workspace = true }
