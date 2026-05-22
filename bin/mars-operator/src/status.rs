@@ -4,7 +4,7 @@
 
 use k8s_openapi::api::apps::v1::Deployment;
 
-use crate::conditions::{condition, raw_condition};
+use crate::conditions::{condition, merge_conditions, raw_condition};
 use crate::crd::spec::{Condition, DefinitionObserved, DefinitionStatus, MarsServiceStatus};
 
 /// kubectl-rollout-status semantics: a Deployment is "available" only when
@@ -53,6 +53,10 @@ pub(crate) struct StatusInputs<'a> {
     pub(crate) compiler_ready: bool,
     pub(crate) runtime_ready: bool,
     pub(crate) degraded: Option<&'a str>,
+    /// Conditions from the live CR's status (if any). Used so `compute`
+    /// preserves `last_transition_time` across reconciles that re-assert the
+    /// same status value, per K8s convention.
+    pub(crate) prev_conditions: &'a [Condition],
 }
 
 /// Tri-state outcome of an upstream resolution step.
@@ -185,7 +189,7 @@ pub(crate) fn compute(inputs: StatusInputs<'_>) -> MarsServiceStatus {
     MarsServiceStatus {
         phase: Some(phase.into()),
         observed_generation: Some(inputs.observed_generation),
-        conditions,
+        conditions: merge_conditions(inputs.prev_conditions, conditions),
         definition: inputs.definition_observed.map(|o| DefinitionStatus {
             observed: DefinitionObserved {
                 adapter: o.adapter.into(),

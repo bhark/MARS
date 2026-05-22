@@ -22,6 +22,7 @@ fn baseline_inputs<'a>(catalog: Resolution<'a>, definition: Resolution<'a>) -> S
         compiler_ready: false,
         runtime_ready: false,
         degraded: None,
+        prev_conditions: &[],
     }
 }
 

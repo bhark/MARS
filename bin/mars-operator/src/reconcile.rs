@@ -91,7 +91,7 @@ async fn reconcile_inner(cr: Arc<MarsService>, ctx: Arc<Ctx>) -> Result<Action> 
         let msg = e.to_string();
         warn!(svc = %svc_name, "spec admission failed: {msg}");
         let (catalog, definition) = classify_spec_validation(&e, &msg);
-        return surface_resolution_failure(&ctx, &svc_name, &ns, generation, catalog, definition, &msg).await;
+        return surface_resolution_failure(&ctx, &cr, catalog, definition, &msg).await;
     }
 
     // register the per-CR poller for credentialed definition sources. inline /
@@ -108,7 +108,7 @@ async fn reconcile_inner(cr: Arc<MarsService>, ctx: Arc<Ctx>) -> Result<Action> 
             let msg = e.to_string();
             warn!(svc = %svc_name, "effective config: {msg}");
             let (catalog, definition) = classify_resolve_error(&e, &msg);
-            return surface_resolution_failure(&ctx, &svc_name, &ns, generation, catalog, definition, &msg).await;
+            return surface_resolution_failure(&ctx, &cr, catalog, definition, &msg).await;
         }
     };
 
@@ -120,7 +120,7 @@ async fn reconcile_inner(cr: Arc<MarsService>, ctx: Arc<Ctx>) -> Result<Action> 
     if let Err(e) = crate::config_json::validate(&resolved.config) {
         let msg = e.to_string();
         warn!(svc = %svc_name, "effective config invalid: {msg}");
-        return surface_config_invalid(&ctx, &svc_name, &ns, generation, &resolved.definition, &msg).await;
+        return surface_config_invalid(&ctx, &cr, &resolved.definition, &msg).await;
     }
 
     let observed = Some(observed_from(&resolved.definition));
@@ -140,6 +140,7 @@ async fn reconcile_inner(cr: Arc<MarsService>, ctx: Arc<Ctx>) -> Result<Action> 
             compiler_ready: false,
             runtime_ready: false,
             degraded: Some(&reason),
+            prev_conditions: prior_conditions(&cr),
         });
         apply::patch_status(&ctx, &svc_name, &ns, status_body).await?;
         return Ok(Action::requeue(Duration::from_secs(30)));
@@ -227,10 +228,37 @@ async fn reconcile_inner(cr: Arc<MarsService>, ctx: Arc<Ctx>) -> Result<Action> 
         compiler_ready,
         runtime_ready,
         degraded: None,
+        prev_conditions: prior_conditions(&cr),
     });
     apply::patch_status(&ctx, &svc_name, &ns, status_body).await?;
 
     Ok(Action::requeue(Duration::from_secs(30)))
+}
+
+/// Live conditions from the CR's status subresource, or an empty slice when
+/// status has not yet been written. Threaded into `StatusInputs.prev_conditions`
+/// so `compute()` can preserve `last_transition_time` across reconciles that
+/// re-assert the same status value.
+fn prior_conditions(cr: &MarsService) -> &[crate::crd::spec::Condition] {
+    cr.status.as_ref().map(|s| s.conditions.as_slice()).unwrap_or(&[])
+}
+
+/// `(name, namespace, generation)` triple. Used by the surface helpers so
+/// they don't redundantly enumerate the metadata params their callers already
+/// pulled off `cr`.
+fn cr_coords(cr: &MarsService) -> Result<(String, String, i64)> {
+    let name = cr
+        .metadata
+        .name
+        .clone()
+        .ok_or_else(|| OperatorError::MissingField("metadata.name".into()))?;
+    let ns = cr
+        .metadata
+        .namespace
+        .clone()
+        .ok_or_else(|| OperatorError::MissingField("metadata.namespace".into()))?;
+    let generation = cr.metadata.generation.unwrap_or(0);
+    Ok((name, ns, generation))
 }
 
 /// PVC defaults for the fs-store artifact volume. Per-service overrides
@@ -271,13 +299,12 @@ pub(crate) fn error_policy(_cr: Arc<MarsService>, error: &OperatorError, _ctx: A
 
 async fn surface_resolution_failure(
     ctx: &Ctx,
-    svc_name: &str,
-    ns: &str,
-    generation: i64,
+    cr: &MarsService,
     catalog: Resolution<'_>,
     definition: Resolution<'_>,
     message: &str,
 ) -> Result<Action> {
+    let (svc_name, ns, generation) = cr_coords(cr)?;
     let status_body = status::compute(StatusInputs {
         observed_generation: generation,
         catalog,
@@ -290,19 +317,19 @@ async fn surface_resolution_failure(
         compiler_ready: false,
         runtime_ready: false,
         degraded: None,
+        prev_conditions: prior_conditions(cr),
     });
-    apply::patch_status(ctx, svc_name, ns, status_body).await?;
+    apply::patch_status(ctx, &svc_name, &ns, status_body).await?;
     Ok(Action::requeue(Duration::from_secs(30)))
 }
 
 async fn surface_config_invalid(
     ctx: &Ctx,
-    svc_name: &str,
-    ns: &str,
-    generation: i64,
+    cr: &MarsService,
     resolved_def: &ResolvedDefinition,
     message: &str,
 ) -> Result<Action> {
+    let (svc_name, ns, generation) = cr_coords(cr)?;
     let status_body = status::compute(StatusInputs {
         observed_generation: generation,
         catalog: Resolution::Resolved,
@@ -315,8 +342,9 @@ async fn surface_config_invalid(
         compiler_ready: false,
         runtime_ready: false,
         degraded: None,
+        prev_conditions: prior_conditions(cr),
     });
-    apply::patch_status(ctx, svc_name, ns, status_body).await?;
+    apply::patch_status(ctx, &svc_name, &ns, status_body).await?;
     Ok(Action::requeue(Duration::from_secs(30)))
 }
 

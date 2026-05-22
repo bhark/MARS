@@ -79,3 +79,22 @@ pub(crate) fn raw_condition(type_: &str, status: &str, reason: &str, message: &s
         last_transition_time: now_rfc3339(),
     }
 }
+
+/// For each entry in `next`, if `prev` carries a condition of the same `type_`
+/// with an identical `status` value, keep the prior `last_transition_time`.
+/// K8s convention: the transition timestamp marks the last *flip*, not the
+/// last reconcile that re-asserted the same state. Without this every
+/// reconcile rewrites the field and breaks consumers watching the timestamp.
+pub(crate) fn merge_conditions(prev: &[Condition], mut next: Vec<Condition>) -> Vec<Condition> {
+    for cond in &mut next {
+        if let Some(p) = prev.iter().find(|p| p.type_ == cond.type_)
+            && p.status == cond.status
+        {
+            cond.last_transition_time = p.last_transition_time.clone();
+        }
+    }
+    next
+}
+
+#[cfg(test)]
+mod tests;
