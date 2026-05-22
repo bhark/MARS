@@ -10,7 +10,6 @@ use anyhow::{Context, Result, anyhow};
 use futures_util::StreamExt;
 use mars_bin_shared::{build_store_and_publisher, build_stylesheet, load_fonts};
 use mars_config::{Config, PngCompression as ConfigPngCompression};
-use mars_ows_common::PublicUrl;
 use mars_render::{PngCompression as RenderPngCompression, TinySkiaEncoder, TinySkiaRenderer};
 use mars_runtime::{Deps as RuntimeDeps, Runtime, RuntimeState, run_manifest_reload_loop};
 use mars_store::{LocalCache, ManifestStore};
@@ -104,40 +103,12 @@ pub(crate) async fn run(cfg: Arc<Config>, shutdown: CancellationToken) -> Result
         }
     });
 
-    let initial_manifest_for_caps = manifest_opt.clone().unwrap_or_else(|| empty_manifest(&cfg));
-    // bootstrap public-url placeholder. capabilities are re-rendered per
-    // request once the forwarded-headers middleware lands; this initial
-    // value only exists so the cache is non-empty before the first request.
-    let bootstrap_public = bootstrap_public_url(&listen);
-    let initial_wms_caps_130 = mars_wms::capabilities_xml(
-        &cfg,
-        &initial_manifest_for_caps,
-        mars_wms::WmsVersion::V130,
-        &bootstrap_public,
-    )
-    .map_err(|e| anyhow!("wms 1.3.0 capabilities: {e}"))?;
-    let initial_wms_caps_111 = mars_wms::capabilities_xml(
-        &cfg,
-        &initial_manifest_for_caps,
-        mars_wms::WmsVersion::V111,
-        &bootstrap_public,
-    )
-    .map_err(|e| anyhow!("wms 1.1.1 capabilities: {e}"))?;
-    let initial_wmts_caps = mars_wmts::capabilities_xml(&cfg, &initial_manifest_for_caps, &bootstrap_public)
-        .map_err(|e| anyhow!("wmts capabilities: {e}"))?;
-    let caps_bundle = mars_http::CapabilitiesBundle {
-        wms: mars_http::WmsCapabilitiesHandles {
-            v111: mars_http::capabilities_handle(initial_wms_caps_111),
-            v130: mars_http::capabilities_handle(initial_wms_caps_130),
-        },
-        wmts: mars_http::capabilities_handle(initial_wmts_caps),
-    };
+    let initial_manifest_for_caps = Arc::new(manifest_opt.clone().unwrap_or_else(|| empty_manifest(&cfg)));
+    let caps_bundle = build_capabilities_bundle(cfg.clone(), initial_manifest_for_caps);
 
     let caps_task = tokio::spawn(rebuild_capabilities_loop(
         manifests.clone(),
-        cfg.clone(),
         caps_bundle.clone(),
-        bootstrap_public.clone(),
         metrics.clone(),
         shutdown.clone(),
     ));
@@ -198,15 +169,14 @@ pub(crate) async fn run(cfg: Arc<Config>, shutdown: CancellationToken) -> Result
     serve_result.map_err(Into::into)
 }
 
-/// Subscribe to the manifest watch stream and atomically swap the cached
-/// capabilities body whenever the manifest changes. Errors on the watch are
-/// logged; the task keeps running so transient adapter failures do not freeze
-/// the capabilities document.
+/// Subscribe to the manifest watch stream and invalidate every cached
+/// capabilities document whenever the manifest changes. The next
+/// GetCapabilities request re-renders against the freshly-installed
+/// manifest. Errors on the watch are logged; the task keeps running so
+/// transient adapter failures do not freeze the document.
 async fn rebuild_capabilities_loop(
     manifests: Arc<dyn ManifestStore>,
-    cfg: Arc<Config>,
-    handles: mars_http::CapabilitiesBundle,
-    public: PublicUrl,
+    bundle: mars_http::CapabilitiesBundle,
     metrics: mars_observability::Metrics,
     shutdown: CancellationToken,
 ) {
@@ -235,37 +205,38 @@ async fn rebuild_capabilities_loop(
                 continue;
             }
         };
-        match mars_wms::capabilities_xml(&cfg, &manifest, mars_wms::WmsVersion::V130, &public) {
-            Ok(body) => handles.wms.v130.store(Arc::new(mars_http::CapabilitiesDoc::new(body))),
-            Err(e) => {
-                metrics.inc_capabilities_rebuild_failures();
-                tracing::error!(error = %e, "capabilities: wms 1.3.0 rebuild failed");
-            }
-        }
-        match mars_wms::capabilities_xml(&cfg, &manifest, mars_wms::WmsVersion::V111, &public) {
-            Ok(body) => handles.wms.v111.store(Arc::new(mars_http::CapabilitiesDoc::new(body))),
-            Err(e) => {
-                metrics.inc_capabilities_rebuild_failures();
-                tracing::error!(error = %e, "capabilities: wms 1.1.1 rebuild failed");
-            }
-        }
-        match mars_wmts::capabilities_xml(&cfg, &manifest, &public) {
-            Ok(body) => handles.wmts.store(Arc::new(mars_http::CapabilitiesDoc::new(body))),
-            Err(e) => {
-                metrics.inc_capabilities_rebuild_failures();
-                tracing::error!(error = %e, "capabilities: wmts rebuild failed");
-            }
-        }
+        bundle.invalidate(Arc::new(manifest));
     }
 }
 
-/// Bootstrap public URL: scheme `http` against the listen address. The
-/// per-request middleware overrides this once requests start flowing.
-fn bootstrap_public_url(listen: &SocketAddr) -> PublicUrl {
-    PublicUrl {
-        scheme: "http".to_owned(),
-        host: listen.to_string(),
-        prefix: String::new(),
+/// Build the per-protocol capabilities-cache bundle. Each cache captures
+/// a clone of the service `Config` so the render closure can be invoked
+/// off the request path without re-fetching config from the runtime.
+fn build_capabilities_bundle(cfg: Arc<Config>, initial_manifest: Arc<Manifest>) -> mars_http::CapabilitiesBundle {
+    let cfg_v111 = cfg.clone();
+    let v111 = Arc::new(mars_http::CapabilitiesCache::new(
+        initial_manifest.clone(),
+        move |m, p| {
+            mars_wms::capabilities_xml(&cfg_v111, m, mars_wms::WmsVersion::V111, p)
+                .map_err(|e| Box::<dyn std::error::Error + Send + Sync>::from(e.to_string()))
+        },
+    ));
+    let cfg_v130 = cfg.clone();
+    let v130 = Arc::new(mars_http::CapabilitiesCache::new(
+        initial_manifest.clone(),
+        move |m, p| {
+            mars_wms::capabilities_xml(&cfg_v130, m, mars_wms::WmsVersion::V130, p)
+                .map_err(|e| Box::<dyn std::error::Error + Send + Sync>::from(e.to_string()))
+        },
+    ));
+    let cfg_wmts = cfg;
+    let wmts = Arc::new(mars_http::CapabilitiesCache::new(initial_manifest, move |m, p| {
+        mars_wmts::capabilities_xml(&cfg_wmts, m, p)
+            .map_err(|e| Box::<dyn std::error::Error + Send + Sync>::from(e.to_string()))
+    }));
+    mars_http::CapabilitiesBundle {
+        wms: mars_http::WmsCapabilitiesCache { v111, v130 },
+        wmts,
     }
 }
 

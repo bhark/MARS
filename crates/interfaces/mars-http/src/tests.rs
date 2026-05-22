@@ -17,9 +17,11 @@ use mars_wms::{GfiTemplates, WmsConfig};
 use mars_wmts::WmtsConfig;
 use tower::ServiceExt;
 
+use mars_types::Manifest;
+use parking_lot::Mutex;
+
 use crate::{
-    CapabilitiesBundle, CapabilitiesDoc, InterfacesConfig, ResolverState, TrustPolicy, WmsCapabilitiesHandles,
-    capabilities_handle, router,
+    CapabilitiesBundle, CapabilitiesCache, InterfacesConfig, ResolverState, TrustPolicy, WmsCapabilitiesCache, router,
 };
 
 fn test_resolver() -> ResolverState {
@@ -27,6 +29,26 @@ fn test_resolver() -> ResolverState {
         trust: Arc::new(TrustPolicy::default()),
         override_url: None,
     }
+}
+
+fn test_manifest() -> Arc<Manifest> {
+    Arc::new(Manifest::empty(1, "test"))
+}
+
+/// Build a cache whose render closure returns `body` verbatim regardless of
+/// public URL. Replaces the previous `capabilities_handle` test seam.
+fn fixed_cache(body: &str) -> Arc<CapabilitiesCache> {
+    let body = body.to_owned();
+    Arc::new(CapabilitiesCache::new(test_manifest(), move |_m, _p| Ok(body.clone())))
+}
+
+/// Build a cache whose render closure reads `body` on every render. Lets
+/// tests model manifest reload: mutate `body` then call `cache.invalidate`.
+fn mutable_cache(body: Arc<Mutex<String>>) -> Arc<CapabilitiesCache> {
+    let b = body;
+    Arc::new(CapabilitiesCache::new(test_manifest(), move |_m, _p| {
+        Ok(b.lock().clone())
+    }))
 }
 
 #[derive(Debug)]
@@ -95,11 +117,11 @@ fn router_with_cors(cors: Option<CorsConfig>) -> Router {
     router(
         empty_runtime(&metrics),
         CapabilitiesBundle {
-            wms: WmsCapabilitiesHandles {
-                v111: capabilities_handle("<wmscaps111/>".into()),
-                v130: capabilities_handle("<wmscaps/>".into()),
+            wms: WmsCapabilitiesCache {
+                v111: fixed_cache("<wmscaps111/>"),
+                v130: fixed_cache("<wmscaps/>"),
             },
-            wmts: capabilities_handle("<wmtscaps/>".into()),
+            wmts: fixed_cache("<wmtscaps/>"),
         },
         InterfacesConfig {
             wms: test_wms_cfg(),
@@ -398,11 +420,11 @@ async fn readyz_200_after_swap_state() {
     let app = router(
         runtime.clone(),
         CapabilitiesBundle {
-            wms: WmsCapabilitiesHandles {
-                v111: capabilities_handle("<wmscaps111/>".into()),
-                v130: capabilities_handle("<wmscaps/>".into()),
+            wms: WmsCapabilitiesCache {
+                v111: fixed_cache("<wmscaps111/>"),
+                v130: fixed_cache("<wmscaps/>"),
             },
-            wmts: capabilities_handle("<wmtscaps/>".into()),
+            wmts: fixed_cache("<wmtscaps/>"),
         },
         InterfacesConfig {
             wms: test_wms_cfg(),
@@ -470,15 +492,16 @@ async fn wms_capabilities_304_on_matching_etag_per_version() {
 #[tokio::test]
 async fn wms_capabilities_reflects_swap() {
     let metrics = Metrics::new().unwrap();
-    let caps = capabilities_handle("<caps>v1</caps>".into());
+    let body = Arc::new(Mutex::new("<caps>v1</caps>".to_owned()));
+    let caps = mutable_cache(body.clone());
     let app = router(
         empty_runtime(&metrics),
         CapabilitiesBundle {
-            wms: WmsCapabilitiesHandles {
-                v111: capabilities_handle("<caps111>v1</caps111>".into()),
+            wms: WmsCapabilitiesCache {
+                v111: fixed_cache("<caps111>v1</caps111>"),
                 v130: caps.clone(),
             },
-            wmts: capabilities_handle("<wmtscaps/>".into()),
+            wmts: fixed_cache("<wmtscaps/>"),
         },
         InterfacesConfig {
             wms: test_wms_cfg(),
@@ -489,7 +512,8 @@ async fn wms_capabilities_reflects_swap() {
         },
         metrics,
     );
-    caps.store(Arc::new(CapabilitiesDoc::new("<caps>v2</caps>".to_owned())));
+    *body.lock() = "<caps>v2</caps>".to_owned();
+    caps.invalidate(test_manifest());
     let resp = app
         .oneshot(
             Request::builder()
@@ -931,18 +955,19 @@ async fn metrics_render_stage_has_no_case_label_in_production() {
 #[tokio::test]
 async fn wms_capabilities_reflects_swap_for_v111() {
     // counterpart to wms_capabilities_reflects_swap: verify the v111
-    // handle is wired to the same ArcSwap mechanic so a manifest change
-    // also rotates the 1.1.1 document.
+    // cache invalidates and re-renders when the manifest reload kicks
+    // (matching the v130 path tested above).
     let metrics = Metrics::new().unwrap();
-    let v111 = capabilities_handle("<caps111>v1</caps111>".into());
+    let body = Arc::new(Mutex::new("<caps111>v1</caps111>".to_owned()));
+    let v111 = mutable_cache(body.clone());
     let app = router(
         empty_runtime(&metrics),
         CapabilitiesBundle {
-            wms: WmsCapabilitiesHandles {
+            wms: WmsCapabilitiesCache {
                 v111: v111.clone(),
-                v130: capabilities_handle("<caps>v1</caps>".into()),
+                v130: fixed_cache("<caps>v1</caps>"),
             },
-            wmts: capabilities_handle("<wmtscaps/>".into()),
+            wmts: fixed_cache("<wmtscaps/>"),
         },
         InterfacesConfig {
             wms: test_wms_cfg(),
@@ -953,7 +978,8 @@ async fn wms_capabilities_reflects_swap_for_v111() {
         },
         metrics,
     );
-    v111.store(Arc::new(CapabilitiesDoc::new("<caps111>v2</caps111>".to_owned())));
+    *body.lock() = "<caps111>v2</caps111>".to_owned();
+    v111.invalidate(test_manifest());
     let resp = app
         .oneshot(
             Request::builder()
@@ -1007,11 +1033,11 @@ fn router_with_wms_cfg(wms_cfg: WmsConfig) -> Router {
     router(
         empty_runtime(&metrics),
         CapabilitiesBundle {
-            wms: WmsCapabilitiesHandles {
-                v111: capabilities_handle("<wmscaps111/>".into()),
-                v130: capabilities_handle("<wmscaps/>".into()),
+            wms: WmsCapabilitiesCache {
+                v111: fixed_cache("<wmscaps111/>"),
+                v130: fixed_cache("<wmscaps/>"),
             },
-            wmts: capabilities_handle("<wmtscaps/>".into()),
+            wmts: fixed_cache("<wmtscaps/>"),
         },
         InterfacesConfig {
             wms: wms_cfg,
@@ -1029,11 +1055,11 @@ fn router_with_wmts_cfg(wmts_cfg: WmtsConfig) -> Router {
     router(
         empty_runtime(&metrics),
         CapabilitiesBundle {
-            wms: WmsCapabilitiesHandles {
-                v111: capabilities_handle("<wmscaps111/>".into()),
-                v130: capabilities_handle("<wmscaps/>".into()),
+            wms: WmsCapabilitiesCache {
+                v111: fixed_cache("<wmscaps111/>"),
+                v130: fixed_cache("<wmscaps/>"),
             },
-            wmts: capabilities_handle("<wmtscaps/>".into()),
+            wmts: fixed_cache("<wmtscaps/>"),
         },
         InterfacesConfig {
             wms: test_wms_cfg(),

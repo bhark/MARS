@@ -1,12 +1,22 @@
-//! cached capabilities-document serving with ETag negotiation.
+//! Capabilities-document serving with ETag negotiation. The per-request
+//! `ResolvedPublicUrl` is read from request extensions and used to key the
+//! cache lookup. Cache misses render synchronously inside the handler;
+//! cardinality is bounded so the latency cost is paid once per ingress.
 
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use mars_ows_common::PublicUrl;
 
-use crate::state::CapabilitiesHandle;
+use crate::capabilities_cache::CapabilitiesCache;
 
-pub(crate) fn serve_capabilities(handle: &CapabilitiesHandle, headers: &HeaderMap) -> Response {
-    let doc = handle.load_full();
+pub(crate) fn serve_capabilities(cache: &CapabilitiesCache, public: &PublicUrl, headers: &HeaderMap) -> Response {
+    let doc = match cache.resolve(public) {
+        Ok(doc) => doc,
+        Err(e) => {
+            tracing::error!(error = %e, "capabilities: render failed");
+            return (StatusCode::INTERNAL_SERVER_ERROR, "capabilities render failed").into_response();
+        }
+    };
     let etag_value = match HeaderValue::from_str(&doc.etag) {
         Ok(v) => v,
         Err(_) => return (StatusCode::INTERNAL_SERVER_ERROR, "bad etag").into_response(),

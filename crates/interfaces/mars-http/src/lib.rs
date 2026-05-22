@@ -30,6 +30,7 @@ use tower_http::limit::RequestBodyLimitLayer;
 use tower_http::timeout::TimeoutLayer;
 
 mod capabilities;
+mod capabilities_cache;
 mod config;
 mod errors;
 mod handlers;
@@ -40,13 +41,12 @@ mod trust;
 #[cfg(test)]
 mod tests;
 
+pub use capabilities_cache::{CapabilitiesBundle, CapabilitiesCache, RenderError, WmsCapabilitiesCache};
 pub use config::{InterfacesConfig, ServerConfig};
 pub use errors::*;
 pub use handlers::*;
 pub use middleware::*;
-pub use state::{
-    AppState, CapabilitiesBundle, CapabilitiesDoc, CapabilitiesHandle, WmsCapabilitiesHandles, capabilities_handle,
-};
+pub use state::{AppState, CapabilitiesDoc};
 pub use trust::TrustPolicy;
 
 use config::{BODY_LIMIT_BYTES, REQUEST_TIMEOUT};

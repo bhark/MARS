@@ -3024,6 +3024,7 @@ dependencies = [
  "mars-types",
  "mars-wms",
  "mars-wmts",
+ "parking_lot",
  "thiserror 2.0.18",
  "tokio",
  "tokio-util",

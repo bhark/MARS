@@ -1,4 +1,4 @@
-use axum::extract::{Path, RawQuery, State};
+use axum::extract::{Extension, Path, RawQuery, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use tracing::Instrument;
@@ -7,14 +7,19 @@ use mars_wms::WmsRequest;
 use mars_wmts::WmtsRequest;
 
 use crate::capabilities::serve_capabilities;
-use crate::middleware::request_id;
+use crate::middleware::{ResolvedPublicUrl, request_id};
 use crate::state::AppState;
 use crate::{
     runtime_error_response, wms_error_response, wms_runtime_xml_response, wms_runtime_xml_response_plain,
     wmts_error_response, wmts_runtime_error_response,
 };
 
-pub async fn handle_wms(State(state): State<AppState>, headers: HeaderMap, raw_query: RawQuery) -> Response {
+pub async fn handle_wms(
+    State(state): State<AppState>,
+    Extension(public): Extension<ResolvedPublicUrl>,
+    headers: HeaderMap,
+    raw_query: RawQuery,
+) -> Response {
     let req_id = request_id(&state, &headers);
     let span = tracing::info_span!("wms", req_id = %req_id);
 
@@ -41,7 +46,9 @@ pub async fn handle_wms(State(state): State<AppState>, headers: HeaderMap, raw_q
         };
 
         match parsed {
-            WmsRequest::GetCapabilities => serve_capabilities(state.wms_capabilities.for_version(version), &headers),
+            WmsRequest::GetCapabilities => {
+                serve_capabilities(state.wms_capabilities.for_version(version), &public.url, &headers)
+            }
             WmsRequest::GetMap(mars_wms::ResolvedGetMap { plan, exceptions }) => {
                 let mime = plan.format.mime();
                 match state.runtime.render(&plan).await {
@@ -91,7 +98,12 @@ pub async fn handle_wms(State(state): State<AppState>, headers: HeaderMap, raw_q
     .await
 }
 
-pub async fn handle_wmts(State(state): State<AppState>, headers: HeaderMap, raw_query: RawQuery) -> Response {
+pub async fn handle_wmts(
+    State(state): State<AppState>,
+    Extension(public): Extension<ResolvedPublicUrl>,
+    headers: HeaderMap,
+    raw_query: RawQuery,
+) -> Response {
     let req_id = request_id(&state, &headers);
     let span = tracing::info_span!("wmts", req_id = %req_id);
 
@@ -111,7 +123,7 @@ pub async fn handle_wmts(State(state): State<AppState>, headers: HeaderMap, raw_
         };
 
         match parsed {
-            WmtsRequest::GetCapabilities => serve_capabilities(&state.wmts_capabilities, &headers),
+            WmtsRequest::GetCapabilities => serve_capabilities(&state.wmts_capabilities, &public.url, &headers),
             WmtsRequest::GetTile(mars_wmts::ResolvedGetTile { plan }) => {
                 let mime = plan.format.mime();
                 match state.runtime.render(&plan).await {
