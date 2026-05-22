@@ -9,6 +9,8 @@ use kube::api::{Api, Patch, PatchParams};
 use serde_json::json;
 
 use crate::children::labels;
+use crate::cluster_reconcile::ClusterCtx;
+use crate::crd::cluster::{MarsServiceCluster, MarsServiceClusterStatus};
 use crate::crd::spec::MarsService;
 use crate::error::Result;
 use crate::reconcile::Ctx;
@@ -96,6 +98,18 @@ pub(crate) async fn patch_status(
     status_body: crate::crd::spec::MarsServiceStatus,
 ) -> Result<()> {
     let api: Api<MarsService> = Api::namespaced(ctx.client.clone(), ns);
+    let body = json!({ "status": status_body });
+    api.patch_status(name, &PatchParams::default(), &Patch::Merge(&body))
+        .await?;
+    Ok(())
+}
+
+pub(crate) async fn patch_cluster_status(
+    ctx: &ClusterCtx,
+    name: &str,
+    status_body: MarsServiceClusterStatus,
+) -> Result<()> {
+    let api: Api<MarsServiceCluster> = Api::all(ctx.client.clone());
     let body = json!({ "status": status_body });
     api.patch_status(name, &PatchParams::default(), &Patch::Merge(&body))
         .await?;

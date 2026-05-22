@@ -11,10 +11,16 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use k8s_openapi::api::batch::v1::Job;
+use k8s_openapi::api::core::v1::Secret;
+use kube::api::Api;
 use kube::runtime::controller::Action;
 use tracing::{error, info, warn};
 
-use crate::crd::cluster::{MarsServiceCluster, SecretKeyRef};
+use crate::apply;
+use crate::cluster_status::{self, CatalogOutcome, StatusInputs};
+use crate::conditions::now_rfc3339;
+use crate::crd::cluster::{MarsServiceCluster, SecretKeyRef, SourceStatus};
 use crate::error::{OperatorError, Result};
 use crate::metrics::Metrics;
 use crate::owner::owner_reference;
@@ -23,6 +29,7 @@ mod jobs;
 pub(crate) mod plan;
 mod secrets;
 
+use jobs::SourceApplyOutcome;
 use plan::plan_jobs;
 
 /// Shared state for the cluster reconciler. Distinct from
@@ -77,29 +84,140 @@ async fn reconcile_inner(cr: Arc<MarsServiceCluster>, ctx: Arc<ClusterCtx>) -> R
     // the apiserver). delete-cascade handles GC for those Jobs / ConfigMaps.
     let owner = owner_reference(cr.as_ref())?;
     let ns = ctx.operator_namespace.as_str();
+    let generation = cr.metadata.generation.unwrap_or(0);
+    let prev_conditions = prior_conditions(&cr);
 
     let plans = match plan_jobs(&cr) {
         Ok(p) => p,
         Err(e) => {
-            // catalog parsing failed; surface and bail out. surfacing as a
-            // status condition is a future enhancement.
-            warn!(cluster = %cluster_name, "catalog parse: {e}");
+            let msg = format!("catalog parse: {e}");
+            warn!(cluster = %cluster_name, "{msg}");
+            patch_status(
+                &ctx,
+                &cluster_name,
+                StatusInputs {
+                    observed_generation: generation,
+                    catalog: CatalogOutcome::Failed { message: &msg },
+                    sources: Vec::new(),
+                    prev_conditions,
+                },
+            )
+            .await;
             return Ok(Action::requeue(Duration::from_secs(60)));
         }
     };
 
     if plans.is_empty() {
         info!(cluster = %cluster_name, "no sourcesCatalog[].bootstrap entries; nothing to do");
+        patch_status(
+            &ctx,
+            &cluster_name,
+            StatusInputs {
+                observed_generation: generation,
+                catalog: CatalogOutcome::Resolved,
+                sources: Vec::new(),
+                prev_conditions,
+            },
+        )
+        .await;
         return Ok(Action::requeue(Duration::from_secs(60)));
     }
 
-    for plan in plans {
-        if let Err(e) = jobs::apply_one(&ctx, &cluster_name, ns, &plan, owner.clone()).await {
-            error!(cluster = %cluster_name, source = %plan.source_id, "bootstrap apply: {e}");
+    let mut sources = Vec::with_capacity(plans.len());
+    let secret_api: Api<Secret> = Api::namespaced(ctx.client.clone(), ns);
+    let job_api: Api<Job> = Api::namespaced(ctx.client.clone(), ns);
+
+    for plan in &plans {
+        if !plan.bootstrap.enabled {
+            continue;
+        }
+        match jobs::apply_one(&ctx, &cluster_name, ns, plan, owner.clone()).await {
+            Ok(Some(outcome)) => {
+                let source = observe_source(&secret_api, &job_api, outcome).await;
+                sources.push(source);
+            }
+            Ok(None) => {
+                // bootstrap.enabled was checked above; this branch is unreachable.
+            }
+            Err(e) => {
+                error!(cluster = %cluster_name, source = %plan.source_id, "bootstrap apply: {e}");
+                sources.push(SourceStatus {
+                    id: plan.source_id.clone(),
+                    secret_ready: false,
+                    job_succeeded: false,
+                    job_name: None,
+                    last_transition_time: now_rfc3339(),
+                });
+            }
         }
     }
 
+    patch_status(
+        &ctx,
+        &cluster_name,
+        StatusInputs {
+            observed_generation: generation,
+            catalog: CatalogOutcome::Resolved,
+            sources,
+            prev_conditions,
+        },
+    )
+    .await;
+
     Ok(Action::requeue(Duration::from_secs(30)))
+}
+
+/// Project the current state of one source into a `SourceStatus`. Reads the
+/// runtime-password Secret (BYO or managed) and the current-plan-hash Job
+/// straight off the API and snapshots the result. The `last_transition_time`
+/// here is provisional; `cluster_status::compute` does not re-merge per-source
+/// timestamps so this field is a "now" stamp on every reconcile - acceptable
+/// because the source array is detail not contract.
+async fn observe_source(secret_api: &Api<Secret>, job_api: &Api<Job>, outcome: SourceApplyOutcome) -> SourceStatus {
+    let secret_ready = secret_exists(secret_api, &outcome.runtime_secret_ref).await;
+    let job_succeeded = job_succeeded(job_api, &outcome.job_name).await;
+    SourceStatus {
+        id: outcome.source_id,
+        secret_ready,
+        job_succeeded,
+        job_name: Some(outcome.job_name),
+        last_transition_time: now_rfc3339(),
+    }
+}
+
+async fn secret_exists(api: &Api<Secret>, r: &SecretKeyRef) -> bool {
+    match api.get_opt(&r.name).await {
+        Ok(Some(secret)) => secret.data.as_ref().map(|d| d.contains_key(&r.key)).unwrap_or(false),
+        Ok(None) => false,
+        Err(e) => {
+            warn!(secret = %r.name, "secret_exists lookup failed: {e}");
+            false
+        }
+    }
+}
+
+async fn job_succeeded(api: &Api<Job>, name: &str) -> bool {
+    match api.get_opt(name).await {
+        Ok(Some(j)) => j.status.and_then(|s| s.succeeded).unwrap_or(0) >= 1,
+        Ok(None) => false,
+        Err(e) => {
+            warn!(job = %name, "job_succeeded lookup failed: {e}");
+            false
+        }
+    }
+}
+
+fn prior_conditions(cr: &MarsServiceCluster) -> &[crate::crd::spec::Condition] {
+    cr.status.as_ref().map(|s| s.conditions.as_slice()).unwrap_or(&[])
+}
+
+/// Status patches are best-effort: a status write that races a CR update can
+/// 409, and we don't want that to fail the reconcile. log + carry on.
+async fn patch_status(ctx: &ClusterCtx, cluster_name: &str, inputs: StatusInputs<'_>) {
+    let body = cluster_status::compute(inputs);
+    if let Err(e) = apply::patch_cluster_status(ctx, cluster_name, body).await {
+        warn!(cluster = %cluster_name, "patch cluster status: {e}");
+    }
 }
 
 #[cfg(test)]

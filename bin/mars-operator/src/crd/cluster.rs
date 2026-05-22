@@ -14,6 +14,8 @@ use kube::CustomResource;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use super::spec::Condition;
+
 /// MarsServiceCluster - one cluster-scoped CR per logical deployment cluster.
 #[derive(CustomResource, Clone, Debug, Default, Serialize, Deserialize, JsonSchema)]
 #[kube(
@@ -22,6 +24,9 @@ use serde::{Deserialize, Serialize};
     kind = "MarsServiceCluster",
     plural = "marsserviceclusters",
     shortname = "msvcc",
+    status = "MarsServiceClusterStatus",
+    printcolumn = r#"{"name":"Phase","type":"string","jsonPath":".status.phase"}"#,
+    printcolumn = r#"{"name":"BootstrapReady","type":"string","jsonPath":".status.conditions[?(@.type==\"BootstrapReady\")].status"}"#,
     printcolumn = r#"{"name":"Age","type":"date","jsonPath":".metadata.creationTimestamp"}"#
 )]
 #[serde(rename_all = "camelCase")]
@@ -135,6 +140,47 @@ impl Default for TeardownPolicy {
             role: false,
         }
     }
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct MarsServiceClusterStatus {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) phase: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) observed_generation: Option<i64>,
+    /// Conditions on the cluster CR. Currently emits a single `BootstrapReady`
+    /// aggregate over every `sourcesCatalog[].bootstrap.enabled=true` entry.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) conditions: Vec<Condition>,
+    /// Per-source readiness detail. One entry per `bootstrap.enabled=true`
+    /// catalog entry; consumers use this to project the aggregate condition
+    /// onto the subset of sources a `MarsService` actually references.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) sources: Vec<SourceStatus>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct SourceStatus {
+    pub(crate) id: String,
+    /// The runtime-password Secret the bootstrap Job + downstream MarsService
+    /// pods consume has been observed. For managed sources this is the
+    /// operator-generated Secret; for BYO sources it is the user-provided
+    /// ref. Both must exist before pods can mount it.
+    pub(crate) secret_ready: bool,
+    /// Whether the current-plan-hash bootstrap Job has `status.succeeded >= 1`.
+    /// The Job provisions the postgres role / slot / publication regardless
+    /// of BYO vs managed credentials, so this is the gating signal for
+    /// "MarsService runtime can actually connect".
+    pub(crate) job_succeeded: bool,
+    /// Name of the current-plan-hash bootstrap Job. `None` only when
+    /// `apply_one` errored before creating it (e.g. admin DSN resolve
+    /// failed). Catalog edits rotate the hash, so this field tracks the
+    /// *current* plan's job, not historical Jobs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) job_name: Option<String>,
+    pub(crate) last_transition_time: String,
 }
 
 #[cfg(test)]

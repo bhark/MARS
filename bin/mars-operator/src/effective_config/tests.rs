@@ -38,6 +38,7 @@ fn cluster() -> MarsServiceCluster {
             observability: None,
             defaults: ClusterDefaults::default(),
         },
+        status: None,
     }
 }
 

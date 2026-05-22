@@ -19,19 +19,33 @@ use super::{ClusterCtx, SecretKeyRef};
 use crate::children::labels;
 use crate::error::Result;
 
+/// Outcome of `apply_one` for one source: what the cluster reconciler needs
+/// to project status. `None` from `apply_one` means the catalog entry was
+/// skipped (e.g. `bootstrap.enabled=false`).
+pub(super) struct SourceApplyOutcome {
+    pub(super) source_id: String,
+    /// The runtime-password Secret the Job + downstream MarsService pods
+    /// consume. Operator-managed name for managed sources, BYO ref for BYO.
+    pub(super) runtime_secret_ref: SecretKeyRef,
+    /// Current-plan-hash bootstrap Job name. Always present when this
+    /// outcome is returned (apply_one is past the secret-resolve + Job-apply
+    /// steps).
+    pub(super) job_name: String,
+}
+
 pub(super) async fn apply_one(
     ctx: &ClusterCtx,
     cluster_name: &str,
     ns: &str,
     plan: &CatalogBootstrapPlan,
     owner: OwnerReference,
-) -> Result<()> {
+) -> Result<Option<SourceApplyOutcome>> {
     if !plan.bootstrap.enabled {
         info!(
             cluster = %cluster_name, source = %plan.source_id,
             "bootstrap.enabled=false; skipping Job creation"
         );
-        return Ok(());
+        return Ok(None);
     }
 
     // resolve admin DSN + runtime password (mirrors per-service flow). the
@@ -75,10 +89,13 @@ pub(super) async fn apply_one(
         let succeeded = existing.status.as_ref().and_then(|s| s.succeeded).unwrap_or(0);
         if succeeded >= 1 {
             info!(cluster = %cluster_name, source = %plan.source_id, job = %job_name, "bootstrap Job already Complete");
-            return Ok(());
         }
-        // either still running or in retry-backoff; let it be.
-        return Ok(());
+        // either complete, still running, or in retry-backoff; let it be.
+        return Ok(Some(SourceApplyOutcome {
+            source_id: plan.source_id.clone(),
+            runtime_secret_ref: runtime_password_ref,
+            job_name,
+        }));
     }
 
     let job = build_job(
@@ -100,7 +117,11 @@ pub(super) async fn apply_one(
         )
         .await?;
     info!(cluster = %cluster_name, source = %plan.source_id, job = %job_name, "bootstrap Job created");
-    Ok(())
+    Ok(Some(SourceApplyOutcome {
+        source_id: plan.source_id.clone(),
+        runtime_secret_ref: runtime_password_ref,
+        job_name,
+    }))
 }
 
 /// Build a one-source `mars_config::Config` payload as a JSON value so the

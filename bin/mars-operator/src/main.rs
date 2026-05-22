@@ -13,6 +13,7 @@ mod apply;
 mod children;
 mod cli;
 mod cluster_reconcile;
+mod cluster_status;
 mod clusterrole;
 mod compose;
 mod conditions;

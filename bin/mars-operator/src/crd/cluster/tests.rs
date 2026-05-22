@@ -85,6 +85,7 @@ fn building_a_cr_round_trips_through_yaml() {
             ..ObjectMeta::default()
         },
         spec,
+        status: None,
     };
     let yaml = serde_yaml_ng::to_string(&cr).expect("serialise");
     let reparsed: MarsServiceCluster = serde_yaml_ng::from_str(&yaml).expect("re-parse");

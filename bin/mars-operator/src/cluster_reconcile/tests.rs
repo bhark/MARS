@@ -27,6 +27,7 @@ fn cluster(name: &str, catalog: Vec<serde_json::Value>) -> MarsServiceCluster {
             observability: None,
             defaults: ClusterDefaults::default(),
         },
+        status: None,
     }
 }
 

@@ -21,6 +21,12 @@ spec:
   scope: Cluster
   versions:
   - additionalPrinterColumns:
+    - jsonPath: .status.phase
+      name: Phase
+      type: string
+    - jsonPath: .status.conditions[?(@.type=="BootstrapReady")].status
+      name: BootstrapReady
+      type: string
     - jsonPath: .metadata.creationTimestamp
       name: Age
       type: date
@@ -77,13 +83,98 @@ spec:
             required:
             - artifactStore
             type: object
+          status:
+            nullable: true
+            properties:
+              conditions:
+                description: |-
+                  Conditions on the cluster CR. Currently emits a single `BootstrapReady`
+                  aggregate over every `sourcesCatalog[].bootstrap.enabled=true` entry.
+                items:
+                  properties:
+                    lastTransitionTime:
+                      type: string
+                    message:
+                      type: string
+                    observedGeneration:
+                      description: |-
+                        Generation of the CR at which this condition was last evaluated.
+                        K8s convention: consumers compare against `metadata.generation` to
+                        know whether the condition reflects the desired-state revision they
+                        are looking at.
+                      format: int64
+                      nullable: true
+                      type: integer
+                    reason:
+                      type: string
+                    status:
+                      type: string
+                    type:
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+              observedGeneration:
+                format: int64
+                nullable: true
+                type: integer
+              phase:
+                nullable: true
+                type: string
+              sources:
+                description: |-
+                  Per-source readiness detail. One entry per `bootstrap.enabled=true`
+                  catalog entry; consumers use this to project the aggregate condition
+                  onto the subset of sources a `MarsService` actually references.
+                items:
+                  properties:
+                    id:
+                      type: string
+                    jobName:
+                      description: |-
+                        Name of the current-plan-hash bootstrap Job. `None` only when
+                        `apply_one` errored before creating it (e.g. admin DSN resolve
+                        failed). Catalog edits rotate the hash, so this field tracks the
+                        *current* plan's job, not historical Jobs.
+                      nullable: true
+                      type: string
+                    jobSucceeded:
+                      description: |-
+                        Whether the current-plan-hash bootstrap Job has `status.succeeded >= 1`.
+                        The Job provisions the postgres role / slot / publication regardless
+                        of BYO vs managed credentials, so this is the gating signal for
+                        "MarsService runtime can actually connect".
+                      type: boolean
+                    lastTransitionTime:
+                      type: string
+                    secretReady:
+                      description: |-
+                        The runtime-password Secret the bootstrap Job + downstream MarsService
+                        pods consume has been observed. For managed sources this is the
+                        operator-generated Secret; for BYO sources it is the user-provided
+                        ref. Both must exist before pods can mount it.
+                      type: boolean
+                  required:
+                  - id
+                  - jobSucceeded
+                  - lastTransitionTime
+                  - secretReady
+                  type: object
+                type: array
+            type: object
         required:
         - spec
         title: MarsServiceCluster
         type: object
     served: true
     storage: true
-    subresources: {}
+    subresources:
+      status: {}
 ---
 apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition

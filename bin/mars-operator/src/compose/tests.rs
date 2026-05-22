@@ -16,6 +16,7 @@ fn cluster_with(spec: MarsServiceClusterSpec) -> MarsServiceCluster {
             ..ObjectMeta::default()
         },
         spec,
+        status: None,
     }
 }
 
