@@ -17,10 +17,25 @@ package mars_schema
 	scale_dpi?: float & >0 | *96
 	// full contact block.
 	contact?: #Contact
+	// verbatim public-base-url override. used as the absolute base for
+	// capabilities hrefs without further parsing. cdn / signed-url
+	// deployments only - the common case derives the base from forwarded
+	// headers / the request uri instead. format:
+	// `scheme://host[:port][/prefix]`.
+	public_url_override?: string
+	// trust policy for ingress-forwarded headers. defaults trust loopback +
+	// private-network peers; only touch this for dmz / hostNetwork pods.
+	forwarded_headers_trust?: #TrustPolicy
 	// cross-protocol ows service metadata.
 	ows?: #ServiceOws
 	// wms-only service metadata.
 	wms?: #ServiceWms
+}
+
+// trust policy for `Forwarded` / `X-Forwarded-*` header acceptance.
+#TrustPolicy: {
+	enabled?: bool | *true
+	additional_cidrs?: [...string]
 }
 
 // font discovery configuration.
@@ -55,9 +70,10 @@ package mars_schema
 }
 
 // service-level ows metadata. surfaced into both wms and wmts capabilities.
+// public-url configuration is on `#Service` itself; this block stays
+// scoped to ows xml shaping.
 #ServiceOws: {
 	keywords?: [...string]
-	online_resource?:    string
 	fees?:               string
 	access_constraints?: string
 	encoding?:           string

@@ -10,6 +10,7 @@
 use std::net::IpAddr;
 
 use ipnet::IpNet;
+use mars_config::TrustPolicyConfig;
 
 /// Resolved trust policy. Constructed from config once at boot and held
 /// behind `Arc<Self>` so the resolver middleware can clone cheaply.
@@ -22,6 +23,36 @@ pub struct TrustPolicy {
     /// headers. Default set covers loopback + private-network ranges; ops
     /// can extend it via config.
     pub trusted_cidrs: Vec<IpNet>,
+}
+
+/// Error returned when an `additional_cidrs` entry from config does not
+/// parse as a CIDR.
+#[derive(Debug, thiserror::Error)]
+#[error("invalid CIDR `{cidr}` in service.forwarded_headers_trust.additional_cidrs: {source}")]
+pub struct InvalidCidr {
+    pub cidr: String,
+    pub source: ipnet::AddrParseError,
+}
+
+impl TrustPolicy {
+    /// Build a [`TrustPolicy`] from wire-shaped config. Defaults are seeded
+    /// from [`Self::default`]; the configured `additional_cidrs` are
+    /// appended to the trusted set. Returns an error if any CIDR fails to
+    /// parse.
+    pub fn from_config(cfg: &TrustPolicyConfig) -> Result<Self, InvalidCidr> {
+        let mut trusted_cidrs = default_trusted_cidrs();
+        for raw in &cfg.additional_cidrs {
+            let net = raw.parse::<IpNet>().map_err(|source| InvalidCidr {
+                cidr: raw.clone(),
+                source,
+            })?;
+            trusted_cidrs.push(net);
+        }
+        Ok(Self {
+            enabled: cfg.enabled,
+            trusted_cidrs,
+        })
+    }
 }
 
 impl Default for TrustPolicy {

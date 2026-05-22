@@ -37,6 +37,18 @@ pub struct ServiceMeta {
     /// Email here takes precedence over [`Self::contact_email`] when set.
     #[serde(default)]
     pub contact: ContactInfo,
+    /// Verbatim public-base-URL override. When set, capabilities emit hrefs
+    /// against this exact URL instead of synthesising one from forwarded
+    /// headers / the request URI. Reserved for CDN / signed-URL deployments
+    /// where MARS cannot derive the correct base. Format: `scheme://host[:port][/prefix]`.
+    #[serde(default)]
+    pub public_url_override: Option<String>,
+    /// Trust policy for ingress-forwarded headers (`Forwarded` / `X-Forwarded-*`).
+    /// Defaults trust loopback + private-network peers; ops only touch this
+    /// for DMZ / hostNetwork deployments where the immediate peer is not in
+    /// a private range.
+    #[serde(default, skip_serializing_if = "TrustPolicyConfig::is_default")]
+    pub forwarded_headers_trust: TrustPolicyConfig,
     /// OWS metadata shared across capabilities-emitting protocols (WMS, WMTS,
     /// future WCS/WFS). Default-empty when omitted.
     #[serde(default)]
@@ -56,10 +68,51 @@ impl Default for ServiceMeta {
             fonts: Fonts::default(),
             scale_dpi: default_scale_dpi(),
             contact: ContactInfo::default(),
+            public_url_override: None,
+            forwarded_headers_trust: TrustPolicyConfig::default(),
             ows: ServiceOws::default(),
             wms: ServiceWms::default(),
         }
     }
+}
+
+/// Wire-shaped trust policy. Parsed into the resolved policy by the
+/// composition root (bin/mars), which is where `ipnet` parsing lives -
+/// keeping `mars-config` free of network-stack deps.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct TrustPolicyConfig {
+    /// When false, forwarded headers are ignored unconditionally. Defaults
+    /// to `true` (i.e. honour headers from trusted peers).
+    #[serde(default = "default_trust_enabled")]
+    pub enabled: bool,
+    /// Extra CIDRs to trust on top of the baked-in private-network defaults.
+    /// IPv4 or IPv6, in `prefix/length` form. Empty for the common case.
+    #[serde(default)]
+    pub additional_cidrs: Vec<String>,
+}
+
+impl Default for TrustPolicyConfig {
+    fn default() -> Self {
+        Self {
+            enabled: default_trust_enabled(),
+            additional_cidrs: Vec::new(),
+        }
+    }
+}
+
+impl TrustPolicyConfig {
+    /// True when this matches the boot-time default. Used as the
+    /// `skip_serializing_if` predicate so the default policy doesn't
+    /// clutter emitted YAML / JSON.
+    #[must_use]
+    pub fn is_default(&self) -> bool {
+        self.enabled == default_trust_enabled() && self.additional_cidrs.is_empty()
+    }
+}
+
+fn default_trust_enabled() -> bool {
+    true
 }
 
 impl ServiceMeta {

@@ -858,6 +858,15 @@ import "list"
 		// Font discovery for label rendering.
 		fonts?: #Fonts
 
+		// Trust policy for ingress-forwarded headers (`Forwarded` /
+		// `X-Forwarded-*`).
+		// Defaults trust loopback + private-network peers; ops only touch
+		// this
+		// for DMZ / hostNetwork deployments where the immediate peer is
+		// not in
+		// a private range.
+		forwarded_headers_trust?: #TrustPolicyConfig
+
 		// Service slug used in URLs and manifest paths.
 		name!: string
 
@@ -865,6 +874,16 @@ import "list"
 		// (WMS, WMTS,
 		// future WCS/WFS). Default-empty when omitted.
 		ows?: #ServiceOws
+
+		// Verbatim public-base-URL override. When set, capabilities emit
+		// hrefs
+		// against this exact URL instead of synthesising one from
+		// forwarded
+		// headers / the request URI. Reserved for CDN / signed-URL
+		// deployments
+		// where MARS cannot derive the correct base. Format:
+		// `scheme://host[:port][/prefix]`.
+		public_url_override?: null | string
 
 		// DPI used to compute the scale denominator from a request's
 		// `(bbox, width)`. Affects WMS layer routing against
@@ -889,6 +908,14 @@ import "list"
 
 	// Service-level OWS metadata. Surfaced into both WMS and WMTS
 	// capabilities.
+	//
+	// Public-URL configuration lives on [`crate::ServiceMeta`]
+	// instead - it
+	// applies uniformly to every protocol the service exposes, so
+	// colocating
+	// it under `service.ows` would mislead readers into thinking it
+	// was an
+	// OWS-only knob.
 	#ServiceOws: {
 		// Free-text access-constraints clause, MapServer
 		// `ows_accessconstraints`.
@@ -904,11 +931,6 @@ import "list"
 		// Service-level keywords surfaced in WMS `<KeywordList>` and WMTS
 		// `ows:Keywords`. Empty = element omitted.
 		keywords?: [...string]
-
-		// Public URL used as `OnlineResource` href on the service block
-		// and
-		// per-operation `DCPType/HTTP/Get`. None = element omitted.
-		online_resource?: null | string
 		...
 	}
 
@@ -1278,6 +1300,25 @@ import "list"
 
 		// Top-left corner in CRS units.
 		top_left!: list.MaxItems(2) & [...number] & [_, _, ...]
+		...
+	}
+
+	// Wire-shaped trust policy. Parsed into the resolved policy by
+	// the
+	// composition root (bin/mars), which is where `ipnet` parsing
+	// lives -
+	// keeping `mars-config` free of network-stack deps.
+	#TrustPolicyConfig: {
+		// Extra CIDRs to trust on top of the baked-in private-network
+		// defaults.
+		// IPv4 or IPv6, in `prefix/length` form. Empty for the common
+		// case.
+		additional_cidrs?: [...string]
+
+		// When false, forwarded headers are ignored unconditionally.
+		// Defaults
+		// to `true` (i.e. honour headers from trusted peers).
+		enabled?: bool
 		...
 	}
 

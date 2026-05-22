@@ -10,6 +10,7 @@ use anyhow::{Context, Result, anyhow};
 use futures_util::StreamExt;
 use mars_bin_shared::{build_store_and_publisher, build_stylesheet, load_fonts};
 use mars_config::{Config, PngCompression as ConfigPngCompression};
+use mars_ows_common::PublicUrl;
 use mars_render::{PngCompression as RenderPngCompression, TinySkiaEncoder, TinySkiaRenderer};
 use mars_runtime::{Deps as RuntimeDeps, Runtime, RuntimeState, run_manifest_reload_loop};
 use mars_store::{LocalCache, ManifestStore};
@@ -127,10 +128,7 @@ pub(crate) async fn run(cfg: Arc<Config>, shutdown: CancellationToken) -> Result
         })
     };
 
-    let resolver = mars_http::ResolverState {
-        trust: Arc::new(mars_http::TrustPolicy::default()),
-        override_url: None,
-    };
+    let resolver = build_resolver(&cfg)?;
     let serve_result = mars_http::serve(
         mars_http::ServerConfig { listen },
         runtime,
@@ -207,6 +205,28 @@ async fn rebuild_capabilities_loop(
         };
         bundle.invalidate(Arc::new(manifest));
     }
+}
+
+/// Build the forwarded-headers resolver state from service config.
+/// Validates the configured override URL and trust CIDRs up-front so a
+/// bad knob fails fast at boot rather than at first request.
+fn build_resolver(cfg: &Config) -> Result<mars_http::ResolverState> {
+    let trust = mars_http::TrustPolicy::from_config(&cfg.service.forwarded_headers_trust)
+        .context("service.forwarded_headers_trust")?;
+    let override_url = cfg
+        .service
+        .public_url_override
+        .as_deref()
+        .map(|raw| {
+            PublicUrl::parse(raw)
+                .ok_or_else(|| anyhow!("service.public_url_override is not a valid http(s) URL: {raw}"))
+        })
+        .transpose()?
+        .map(Arc::new);
+    Ok(mars_http::ResolverState {
+        trust: Arc::new(trust),
+        override_url,
+    })
 }
 
 /// Build the per-protocol capabilities-cache bundle. Each cache captures

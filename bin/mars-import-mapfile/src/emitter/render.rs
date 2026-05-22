@@ -124,6 +124,10 @@ fn build_service_meta(skel: &Skeleton, declared_formats: &[String]) -> ServiceMe
         fonts: Fonts::default(),
         scale_dpi: skel.scale_dpi.unwrap_or(96.0),
         contact: build_contact(svc),
+        // mapserver `wms_onlineresource` is semantically a verbatim public-base
+        // URL the operator wants advertised - preserve via the override knob.
+        public_url_override: svc.online_resource.clone(),
+        forwarded_headers_trust: mars_config::TrustPolicyConfig::default(),
         ows: build_service_ows(svc),
         wms: build_service_wms(skel, declared_formats),
     }
@@ -169,7 +173,6 @@ fn build_contact(svc: &ServiceMetaSkeleton) -> ContactInfo {
 fn build_service_ows(svc: &ServiceMetaSkeleton) -> ServiceOws {
     ServiceOws {
         keywords: svc.keywords.clone(),
-        online_resource: svc.online_resource.clone(),
         fees: svc.fees.clone(),
         access_constraints: svc.access_constraints.clone(),
         encoding: svc.encoding.clone(),

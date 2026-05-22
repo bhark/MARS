@@ -145,8 +145,8 @@ render: mars.#RenderDefinition & {
         "buildings",
         "parks",
       ]
-      online_resource: "https://wms.example.org/?"
     }
+    public_url_override: "https://wms.example.org/?"
     scale_dpi: 96.0
     title: "WMS metadata title"
     wms: {

@@ -57,3 +57,41 @@ fn display_matches_join_empty() {
     let p = PublicUrl::new("https", "example.org", "/mars/foo").unwrap();
     assert_eq!(p.to_string(), p.join(""));
 }
+
+#[test]
+fn parse_full_url_with_prefix() {
+    let p = PublicUrl::parse("https://maps.example.org/mars/foo").unwrap();
+    assert_eq!(p.scheme, "https");
+    assert_eq!(p.host, "maps.example.org");
+    assert_eq!(p.prefix, "/mars/foo");
+}
+
+#[test]
+fn parse_bare_host() {
+    let p = PublicUrl::parse("http://localhost:8080").unwrap();
+    assert_eq!(p.host, "localhost:8080");
+    assert_eq!(p.prefix, "");
+}
+
+#[test]
+fn parse_strips_trailing_slash() {
+    let p = PublicUrl::parse("https://maps.example.org/").unwrap();
+    assert_eq!(p.prefix, "");
+}
+
+#[test]
+fn parse_rejects_unknown_scheme() {
+    assert!(PublicUrl::parse("ftp://x.example").is_none());
+    assert!(PublicUrl::parse("javascript://evil").is_none());
+}
+
+#[test]
+fn parse_rejects_query_or_fragment() {
+    assert!(PublicUrl::parse("https://x.example/?q=1").is_none());
+    assert!(PublicUrl::parse("https://x.example/#frag").is_none());
+}
+
+#[test]
+fn parse_rejects_empty_host() {
+    assert!(PublicUrl::parse("https:///path").is_none());
+}

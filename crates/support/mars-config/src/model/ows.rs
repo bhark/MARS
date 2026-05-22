@@ -9,6 +9,11 @@ use serde::{Deserialize, Serialize};
 use super::wms::{Attribution, AuthorityRef, IdentifierRef, IncludeItems, MetadataUrl};
 
 /// Service-level OWS metadata. Surfaced into both WMS and WMTS capabilities.
+///
+/// Public-URL configuration lives on [`crate::ServiceMeta`] instead - it
+/// applies uniformly to every protocol the service exposes, so colocating
+/// it under `service.ows` would mislead readers into thinking it was an
+/// OWS-only knob.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ServiceOws {
@@ -16,10 +21,6 @@ pub struct ServiceOws {
     /// `ows:Keywords`. Empty = element omitted.
     #[serde(default)]
     pub keywords: Vec<String>,
-    /// Public URL used as `OnlineResource` href on the service block and
-    /// per-operation `DCPType/HTTP/Get`. None = element omitted.
-    #[serde(default)]
-    pub online_resource: Option<String>,
     /// Free-text fees clause, MapServer `ows_fees`. None = element omitted.
     #[serde(default)]
     pub fees: Option<String>,

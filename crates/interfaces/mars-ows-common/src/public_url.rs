@@ -58,6 +58,31 @@ impl PublicUrl {
         out
     }
 
+    /// Parse a `scheme://host[:port][/prefix]` URL into a [`PublicUrl`].
+    /// Query strings and fragments are rejected (the public base must
+    /// not carry them). Scheme is lower-cased and limited to `http` /
+    /// `https`. Used by the composition root to decode
+    /// `service.public_url_override`.
+    #[must_use]
+    pub fn parse(raw: &str) -> Option<Self> {
+        let (scheme, rest) = raw.split_once("://")?;
+        let scheme = scheme.to_ascii_lowercase();
+        if scheme != "http" && scheme != "https" {
+            return None;
+        }
+        if rest.contains('?') || rest.contains('#') {
+            return None;
+        }
+        let (host, prefix) = match rest.find('/') {
+            Some(idx) => (&rest[..idx], &rest[idx..]),
+            None => (rest, ""),
+        };
+        if host.is_empty() {
+            return None;
+        }
+        Self::new(scheme, host, prefix)
+    }
+
     /// Test helper. Yields a deterministic localhost base.
     #[must_use]
     pub fn for_test() -> Self {
