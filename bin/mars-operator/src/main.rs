@@ -15,6 +15,7 @@ mod cli;
 mod cluster_reconcile;
 mod clusterrole;
 mod compose;
+mod conditions;
 mod config_json;
 mod controller;
 mod crd;
