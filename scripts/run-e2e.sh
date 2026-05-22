@@ -111,9 +111,24 @@ MARS_IMAGE="localhost/mars:${MARS_TAG}"
 OPERATOR_IMAGE="localhost/mars-operator:${MARS_TAG}"
 
 if [[ "${SKIP_BUILD}" != "1" ]]; then
+  log "building mars + mars-operator release binaries"
+  # force proj-sys to compile proj from source instead of picking up the host's
+  # system libproj via pkg-config. matches CI (ubuntu-22.04 with no libproj-dev)
+  # and produces a binary the slim distroless image can actually load - host
+  # libproj would otherwise create a dynamic dep the runtime image lacks.
+  PKG_CONFIG_LIBDIR= PKG_CONFIG_PATH= cargo build --release --locked \
+    -p mars -p mars-operator
+  # slim Dockerfile expects the binary alongside it in the context (release.yml
+  # does the same dance in its `images` job). repo's bin/ already holds crate
+  # sources, so stage into target/e2e-ctx to avoid path collisions.
+  CTX="${ROOT}/target/e2e-ctx"
+  rm -rf "${CTX}"
+  mkdir -p "${CTX}"
+  cp "${ROOT}/target/release/mars" "${ROOT}/target/release/mars-operator" "${CTX}/"
+  cp "${ROOT}/Dockerfile" "${CTX}/Dockerfile"
   log "building mars + mars-operator images at ${MARS_TAG}"
-  docker build --build-arg BIN=mars          -t "${MARS_IMAGE}"     "${ROOT}"
-  docker build --build-arg BIN=mars-operator -t "${OPERATOR_IMAGE}" "${ROOT}"
+  docker build --build-arg BIN=mars          -t "${MARS_IMAGE}"     "${CTX}"
+  docker build --build-arg BIN=mars-operator -t "${OPERATOR_IMAGE}" "${CTX}"
 fi
 
 if ! kind get clusters | grep -qx "${CLUSTER}"; then
