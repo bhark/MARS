@@ -18,8 +18,16 @@ use mars_wmts::WmtsConfig;
 use tower::ServiceExt;
 
 use crate::{
-    CapabilitiesBundle, CapabilitiesDoc, InterfacesConfig, WmsCapabilitiesHandles, capabilities_handle, router,
+    CapabilitiesBundle, CapabilitiesDoc, InterfacesConfig, ResolverState, TrustPolicy, WmsCapabilitiesHandles,
+    capabilities_handle, router,
 };
+
+fn test_resolver() -> ResolverState {
+    ResolverState {
+        trust: Arc::new(TrustPolicy::default()),
+        override_url: None,
+    }
+}
 
 #[derive(Debug)]
 struct NoopRenderer;
@@ -98,6 +106,7 @@ fn router_with_cors(cors: Option<CorsConfig>) -> Router {
             wmts: test_wmts_cfg(),
             cors,
             gfi_templates: GfiTemplates::default(),
+            resolver: test_resolver(),
         },
         metrics,
     )
@@ -400,6 +409,7 @@ async fn readyz_200_after_swap_state() {
             wmts: test_wmts_cfg(),
             cors: None,
             gfi_templates: GfiTemplates::default(),
+            resolver: test_resolver(),
         },
         metrics,
     );
@@ -475,6 +485,7 @@ async fn wms_capabilities_reflects_swap() {
             wmts: test_wmts_cfg(),
             cors: None,
             gfi_templates: GfiTemplates::default(),
+            resolver: test_resolver(),
         },
         metrics,
     );
@@ -938,6 +949,7 @@ async fn wms_capabilities_reflects_swap_for_v111() {
             wmts: test_wmts_cfg(),
             cors: None,
             gfi_templates: GfiTemplates::default(),
+            resolver: test_resolver(),
         },
         metrics,
     );
@@ -1006,6 +1018,7 @@ fn router_with_wms_cfg(wms_cfg: WmsConfig) -> Router {
             wmts: test_wmts_cfg(),
             cors: None,
             gfi_templates: GfiTemplates::default(),
+            resolver: test_resolver(),
         },
         metrics,
     )
@@ -1027,6 +1040,7 @@ fn router_with_wmts_cfg(wmts_cfg: WmtsConfig) -> Router {
             wmts: wmts_cfg,
             cors: None,
             gfi_templates: GfiTemplates::default(),
+            resolver: test_resolver(),
         },
         metrics,
     )

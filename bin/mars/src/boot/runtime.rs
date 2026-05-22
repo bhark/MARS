@@ -156,6 +156,10 @@ pub(crate) async fn run(cfg: Arc<Config>, shutdown: CancellationToken) -> Result
         })
     };
 
+    let resolver = mars_http::ResolverState {
+        trust: Arc::new(mars_http::TrustPolicy::default()),
+        override_url: None,
+    };
     let serve_result = mars_http::serve(
         mars_http::ServerConfig { listen },
         runtime,
@@ -165,6 +169,7 @@ pub(crate) async fn run(cfg: Arc<Config>, shutdown: CancellationToken) -> Result
             wmts: wmts_cfg,
             cors: cfg.interfaces.cors.clone(),
             gfi_templates: mars_wms::GfiTemplates::from_config(&cfg),
+            resolver,
         },
         metrics,
         shutdown.clone(),

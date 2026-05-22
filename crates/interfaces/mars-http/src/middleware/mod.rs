@@ -8,6 +8,14 @@ use axum::response::Response;
 
 use crate::state::AppState;
 
+pub mod forwarded;
+
+pub use forwarded::{PublicUrlSource, ResolvedPublicUrl, ResolverState, resolve_public_url};
+
+/// Hard cap on host length (mirrors `REQUEST_ID_MAX_LEN`). Prevents poisoning
+/// of the capabilities cache key by an oversized Host header.
+pub(crate) const HOST_MAX_LEN: usize = 253;
+
 pub async fn observe_request(State(state): State<AppState>, req: Request, next: Next) -> Response {
     let interface = interface_label(req.uri().path());
     let start = Instant::now();

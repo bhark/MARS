@@ -7,6 +7,8 @@ use mars_config::CorsConfig;
 use mars_wms::{GfiTemplates, WmsConfig};
 use mars_wmts::WmtsConfig;
 
+use crate::middleware::forwarded::ResolverState;
+
 pub(crate) const BODY_LIMIT_BYTES: usize = 1 << 20; // 1 MiB
 pub(crate) const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 
@@ -25,4 +27,7 @@ pub struct InterfacesConfig {
     pub cors: Option<CorsConfig>,
     /// Pre-parsed per-layer GFI templates. Empty when no layer carries one.
     pub gfi_templates: GfiTemplates,
+    /// Trust policy + optional public-url override for the forwarded-headers
+    /// resolver middleware.
+    pub resolver: ResolverState,
 }

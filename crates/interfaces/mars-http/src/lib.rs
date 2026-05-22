@@ -13,6 +13,7 @@
 
 #![forbid(unsafe_code)]
 
+use std::net::SocketAddr;
 use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
 use std::time::Duration;
@@ -34,6 +35,7 @@ mod errors;
 mod handlers;
 mod middleware;
 mod state;
+mod trust;
 
 #[cfg(test)]
 mod tests;
@@ -45,6 +47,7 @@ pub use middleware::*;
 pub use state::{
     AppState, CapabilitiesBundle, CapabilitiesDoc, CapabilitiesHandle, WmsCapabilitiesHandles, capabilities_handle,
 };
+pub use trust::TrustPolicy;
 
 use config::{BODY_LIMIT_BYTES, REQUEST_TIMEOUT};
 
@@ -69,6 +72,7 @@ pub fn router(
         wmts: wmts_cfg,
         cors,
         gfi_templates,
+        resolver,
     } = interfaces;
     let state = AppState {
         runtime,
@@ -89,6 +93,9 @@ pub fn router(
         .route("/metrics", get(handle_metrics))
         .with_state(state.clone())
         .layer(axum::middleware::from_fn_with_state(state, observe_request))
+        // forwarded resolver runs FIRST (layers apply bottom-up). it inserts
+        // ResolvedPublicUrl into request extensions for downstream consumers.
+        .layer(axum::middleware::from_fn_with_state(resolver, resolve_public_url))
         .layer(RequestBodyLimitLayer::new(BODY_LIMIT_BYTES))
         .layer(TimeoutLayer::with_status_code(
             StatusCode::REQUEST_TIMEOUT,
@@ -150,7 +157,10 @@ pub async fn serve(
         .await
         .map_err(|e| HttpError::Listen(format!("bind {}: {e}", cfg.listen)))?;
     tracing::info!(addr = %cfg.listen, "http: listening");
-    axum::serve(listener, app)
+    // ConnectInfo<SocketAddr> is required by the forwarded resolver
+    // middleware. without into_make_service_with_connect_info the peer
+    // address is not surfaced into request extensions.
+    axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>())
         .with_graceful_shutdown(async move {
             shutdown.cancelled().await;
             tracing::info!("http: shutdown requested");
