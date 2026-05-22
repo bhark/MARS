@@ -44,6 +44,12 @@ fn main() -> Result<()> {
         None => {}
     }
 
+    // rustls 0.23 auto-pick fails when both ring and aws-lc-rs features are
+    // enabled in the resolved feature set (release build pulls in both via
+    // kube/reqwest/object_store), so wire the provider explicitly. ignore
+    // Err: benign if another component already installed one.
+    let _ = rustls::crypto::ring::default_provider().install_default();
+
     mars_observability::init_tracing(cli.log_format.is_json(), Some(&cli.log_level)).context("init tracing")?;
 
     let runtime = tokio::runtime::Builder::new_multi_thread()

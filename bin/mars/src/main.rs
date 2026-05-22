@@ -34,6 +34,12 @@ use cli::{Cli, Mode, Tool};
 fn main() -> Result<()> {
     let cli = Cli::parse();
 
+    // rustls 0.23 auto-pick fails when both ring and aws-lc-rs features are
+    // enabled in the resolved feature set (release build pulls in both via
+    // postgres/reqwest/object_store), so wire the provider explicitly. ignore
+    // Err: benign if another component already installed one.
+    let _ = rustls::crypto::ring::default_provider().install_default();
+
     // healthcheck is a one-shot blocking HTTP probe; building a multi-thread
     // tokio runtime to host a synchronous reqwest::blocking call would just
     // block a worker. short-circuit before the runtime is built.
