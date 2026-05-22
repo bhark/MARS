@@ -212,9 +212,15 @@ fn prior_conditions(cr: &MarsServiceCluster) -> &[crate::crd::spec::Condition] {
 }
 
 /// Status patches are best-effort: a status write that races a CR update can
-/// 409, and we don't want that to fail the reconcile. log + carry on.
+/// 409, and we don't want that to fail the reconcile. log + carry on. Also
+/// updates `bootstrap_ready{cluster}` to mirror the freshly-computed condition.
 async fn patch_status(ctx: &ClusterCtx, cluster_name: &str, inputs: StatusInputs<'_>) {
     let body = cluster_status::compute(inputs);
+    let ready = body
+        .conditions
+        .iter()
+        .any(|c| c.type_ == "BootstrapReady" && c.status == "True");
+    ctx.metrics.set_bootstrap_ready(cluster_name, ready);
     if let Err(e) = apply::patch_cluster_status(ctx, cluster_name, body).await {
         warn!(cluster = %cluster_name, "patch cluster status: {e}");
     }

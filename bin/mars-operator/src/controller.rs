@@ -23,7 +23,7 @@ use crate::cluster_reconcile::{self, ClusterCtx};
 use crate::crd::cluster::MarsServiceCluster;
 use crate::crd::spec::MarsService;
 use crate::metrics::{self, Metrics};
-use crate::poller::PollerManager;
+use crate::poller::{PollerManager, ReconcileTrigger};
 use crate::reconcile::{self, Ctx};
 
 const RECONCILE_TRIGGER_BUFFER: usize = 32;
@@ -68,6 +68,7 @@ pub(crate) async fn run(cli: Cli) -> Result<()> {
     // route into `Controller::reconcile_on` so the kube reconcile loop fans
     // them in alongside watch events.
     let (trigger_tx, trigger_rx) = mpsc::channel(RECONCILE_TRIGGER_BUFFER);
+    let cluster_trigger_tx = trigger_tx.clone();
     let poller = Arc::new(PollerManager::new(trigger_tx));
 
     let ctx = Arc::new(Ctx {
@@ -112,6 +113,19 @@ pub(crate) async fn run(cli: Cli) -> Result<()> {
             }
         });
 
+    // fan-in: cluster status flips wake every MarsService that references
+    // the affected cluster, so the bootstrap gate converges without waiting
+    // for the 30s requeue. blocking list per cluster event is acceptable at
+    // the cluster-status-change rate; a reflector::Store for MarsService
+    // would be marginally cleaner but Controller::store() exposes only the
+    // primary store and maintaining a sibling reflector is out of scope.
+    let cluster_fanout = {
+        let client = client.clone();
+        tokio::spawn(async move {
+            cluster_watch_fanout(client, cluster_trigger_tx).await;
+        })
+    };
+
     // cluster-scoped reconciler: owns one bootstrap Job per
     // sourcesCatalog[].bootstrap entry. shares the kube client with the
     // MarsService controller; runs concurrently.
@@ -141,6 +155,9 @@ pub(crate) async fn run(cli: Cli) -> Result<()> {
         _ = cluster_controller => {
             info!("MarsServiceCluster controller exited");
         }
+        _ = cluster_fanout => {
+            info!("MarsServiceCluster fan-out watcher exited");
+        }
         _ = metrics_serve => {
             info!("metrics server exited");
         }
@@ -154,6 +171,57 @@ pub(crate) async fn run(cli: Cli) -> Result<()> {
     }
 
     Ok(())
+}
+
+/// Watch `MarsServiceCluster` and, for every applied event, find every
+/// `MarsService` whose `spec.clusterRef.name` matches and forward a
+/// `ReconcileTrigger`. The MarsService controller picks it up via
+/// `reconcile_on`. On watch errors we log + sleep briefly and resume - the
+/// underlying `watcher` already handles re-list / rewatch on its own.
+async fn cluster_watch_fanout(client: Client, trigger_tx: mpsc::Sender<ReconcileTrigger>) {
+    use kube::api::ListParams;
+    use kube::runtime::watcher;
+    use kube::runtime::watcher::Event;
+
+    let cluster_api: Api<MarsServiceCluster> = Api::all(client.clone());
+    let svc_api: Api<MarsService> = Api::all(client.clone());
+
+    let stream = watcher(cluster_api, WatcherConfig::default());
+    tokio::pin!(stream);
+
+    while let Some(event) = stream.next().await {
+        let cluster_name = match event {
+            Ok(Event::Apply(c)) | Ok(Event::InitApply(c)) => c.metadata.name,
+            Ok(Event::Delete(_)) | Ok(Event::Init) | Ok(Event::InitDone) => continue,
+            Err(e) => {
+                warn!(error = %e, "cluster fan-out watch error; backing off");
+                tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                continue;
+            }
+        };
+        let Some(cluster_name) = cluster_name else { continue };
+
+        let services = match svc_api.list(&ListParams::default()).await {
+            Ok(l) => l,
+            Err(e) => {
+                warn!(cluster = %cluster_name, error = %e, "fan-out list MarsServices failed");
+                continue;
+            }
+        };
+        for svc in services.items {
+            if svc.spec.cluster_ref.name != cluster_name {
+                continue;
+            }
+            let (Some(name), Some(ns)) = (svc.metadata.name.clone(), svc.metadata.namespace.clone()) else {
+                continue;
+            };
+            let trigger = ReconcileTrigger { namespace: ns, name };
+            if let Err(e) = trigger_tx.send(trigger).await {
+                warn!(cluster = %cluster_name, "fan-out trigger send failed: {e}");
+                return;
+            }
+        }
+    }
 }
 
 /// Build a LeaseManager, park until we hold the Lease, return the watch

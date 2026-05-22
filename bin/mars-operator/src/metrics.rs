@@ -12,11 +12,13 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::routing::get;
-use prometheus::{Encoder, HistogramOpts, HistogramVec, IntCounterVec, Opts, Registry, TextEncoder};
+use prometheus::{Encoder, HistogramOpts, HistogramVec, IntCounterVec, IntGaugeVec, Opts, Registry, TextEncoder};
 
 pub(crate) const RECONCILE_TOTAL: &str = "mars_operator_reconcile_total";
 pub(crate) const RECONCILE_DURATION: &str = "mars_operator_reconcile_duration_seconds";
 pub(crate) const RECONCILE_ERRORS: &str = "mars_operator_reconcile_errors_total";
+pub(crate) const BOOTSTRAP_READY: &str = "mars_operator_bootstrap_ready";
+pub(crate) const BOOTSTRAP_GATE_BLOCKED: &str = "mars_operator_bootstrap_gate_blocked_total";
 
 #[derive(Clone)]
 pub(crate) struct Metrics {
@@ -24,6 +26,15 @@ pub(crate) struct Metrics {
     pub(crate) reconcile_total: IntCounterVec,
     pub(crate) reconcile_errors: IntCounterVec,
     pub(crate) reconcile_duration: HistogramVec,
+    /// `bootstrap_ready{cluster}` = 1 when the cluster's `BootstrapReady`
+    /// condition is `True`, 0 otherwise. Set by the cluster reconciler after
+    /// every status compute.
+    pub(crate) bootstrap_ready: IntGaugeVec,
+    /// `bootstrap_gate_blocked_total{cluster,service,reason}` counts every
+    /// MarsService reconcile that short-circuited because the gate was
+    /// `Pending`. `reason` is one of `WaitingForBootstrap`, `CatalogInvalid`,
+    /// `StatusMissing`.
+    pub(crate) bootstrap_gate_blocked: IntCounterVec,
 }
 
 impl Metrics {
@@ -42,14 +53,29 @@ impl Metrics {
                 .buckets(vec![0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0]),
             &["outcome"],
         )?;
+        let bootstrap_ready = IntGaugeVec::new(
+            Opts::new(BOOTSTRAP_READY, "1 when MarsServiceCluster BootstrapReady=True, else 0"),
+            &["cluster"],
+        )?;
+        let bootstrap_gate_blocked = IntCounterVec::new(
+            Opts::new(
+                BOOTSTRAP_GATE_BLOCKED,
+                "MarsService reconciles blocked by the bootstrap gate",
+            ),
+            &["cluster", "service", "reason"],
+        )?;
         registry.register(Box::new(reconcile_total.clone()))?;
         registry.register(Box::new(reconcile_errors.clone()))?;
         registry.register(Box::new(reconcile_duration.clone()))?;
+        registry.register(Box::new(bootstrap_ready.clone()))?;
+        registry.register(Box::new(bootstrap_gate_blocked.clone()))?;
         Ok(Self {
             registry,
             reconcile_total,
             reconcile_errors,
             reconcile_duration,
+            bootstrap_ready,
+            bootstrap_gate_blocked,
         })
     }
 
@@ -62,6 +88,18 @@ impl Metrics {
 
     pub(crate) fn record_error(&self, kind: &str) {
         self.reconcile_errors.with_label_values(&[kind]).inc();
+    }
+
+    pub(crate) fn set_bootstrap_ready(&self, cluster: &str, ready: bool) {
+        self.bootstrap_ready
+            .with_label_values(&[cluster])
+            .set(if ready { 1 } else { 0 });
+    }
+
+    pub(crate) fn inc_gate_blocked(&self, cluster: &str, service: &str, reason: &str) {
+        self.bootstrap_gate_blocked
+            .with_label_values(&[cluster, service, reason])
+            .inc();
     }
 }
 

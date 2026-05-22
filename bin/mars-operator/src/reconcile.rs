@@ -136,6 +136,8 @@ async fn reconcile_inner(cr: Arc<MarsService>, ctx: Arc<Ctx>) -> Result<Action> 
         Gate::Ready => Resolution::Resolved,
         Gate::Pending { reason, message } => {
             info!(svc = %svc_name, reason = ?reason, "bootstrap gate pending: {message}");
+            ctx.metrics
+                .inc_gate_blocked(&cr.spec.cluster_ref.name, &svc_name, pending_reason_label(reason));
             return surface_bootstrap_pending(&ctx, &cr, observed, &config_message, reason, &message).await;
         }
     };
@@ -255,6 +257,14 @@ async fn reconcile_inner(cr: Arc<MarsService>, ctx: Arc<Ctx>) -> Result<Action> 
 /// re-assert the same status value.
 fn prior_conditions(cr: &MarsService) -> &[crate::crd::spec::Condition] {
     cr.status.as_ref().map(|s| s.conditions.as_slice()).unwrap_or(&[])
+}
+
+fn pending_reason_label(r: PendingReason) -> &'static str {
+    match r {
+        PendingReason::WaitingForBootstrap => "WaitingForBootstrap",
+        PendingReason::CatalogInvalid => "CatalogInvalid",
+        PendingReason::StatusMissing => "StatusMissing",
+    }
 }
 
 /// `(name, namespace, generation)` triple. Used by the surface helpers so
