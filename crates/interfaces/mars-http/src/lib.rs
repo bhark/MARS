@@ -36,6 +36,7 @@ mod errors;
 mod handlers;
 mod middleware;
 mod state;
+mod status;
 mod trust;
 
 #[cfg(test)]
@@ -91,6 +92,7 @@ pub fn router(
         .route("/healthz", get(|| async { (StatusCode::OK, "ok") }))
         .route("/readyz", get(handle_ready))
         .route("/metrics", get(handle_metrics))
+        .route("/status", get(status::handle_status))
         .with_state(state.clone())
         .layer(axum::middleware::from_fn_with_state(state, observe_request))
         // forwarded resolver runs FIRST (layers apply bottom-up). it inserts

@@ -28,6 +28,8 @@ bytes              = { workspace = true }
 blake3             = { workspace = true }
 ipnet              = { workspace = true }
 parking_lot        = { workspace = true }
+serde              = { workspace = true }
+serde_json         = { workspace = true }
 tower              = { workspace = true }
 tower-http         = { workspace = true }
 tokio              = { workspace = true }

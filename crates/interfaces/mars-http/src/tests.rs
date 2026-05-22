@@ -221,6 +221,25 @@ async fn healthz_ok() {
 }
 
 #[tokio::test]
+async fn status_reports_request_uri_inference_when_no_forwarded_headers() {
+    let app = empty_router();
+    let resp = app
+        .oneshot(
+            Request::builder()
+                .uri("/status")
+                .header("host", "client.example:8080")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = body_str(resp).await;
+    assert!(body.contains(r#""source":"host_header""#), "got: {body}");
+    assert!(body.contains(r#""host":"client.example:8080""#), "got: {body}");
+}
+
+#[tokio::test]
 async fn wmts_no_request_param_is_400() {
     // a bare /wmts hit with no `request=` is a missing-parameter error,
     // returned as an OWS ExceptionReport (not a WMS ServiceExceptionReport).
