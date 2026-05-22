@@ -1061,6 +1061,7 @@ dependencies = [
  "prometheus-parse",
  "rand",
  "serde",
+ "serde_json",
  "serde_yaml_ng",
  "tempfile",
  "tokio",
