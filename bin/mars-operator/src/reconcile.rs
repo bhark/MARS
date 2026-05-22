@@ -12,6 +12,7 @@ use serde_json::Value as JsonValue;
 use tracing::{error, info, warn};
 
 use crate::apply;
+use crate::bootstrap_gate::{self, Gate, PendingReason};
 use crate::children::labels::{self, artifact_store_pvc_name};
 use crate::children::pvc::{self, PvcSpec};
 use crate::children::runtime_credentials;
@@ -126,6 +127,19 @@ async fn reconcile_inner(cr: Arc<MarsService>, ctx: Arc<Ctx>) -> Result<Action> 
     let observed = Some(observed_from(&resolved.definition));
     let fs_store = detect_fs_store(&resolved.config);
 
+    // gate child-application on the cluster bootstrap signal. surfaces the
+    // matched Pending reason on this service's BootstrapReady condition and
+    // requeues without applying compiler/runtime Deployments. once the
+    // cluster's status flips and the watch (controller.rs) wakes this
+    // reconcile, we re-enter and proceed.
+    let bootstrap = match bootstrap_gate::gate(&resolved.cluster, &cr.spec.sources) {
+        Gate::Ready => Resolution::Resolved,
+        Gate::Pending { reason, message } => {
+            info!(svc = %svc_name, reason = ?reason, "bootstrap gate pending: {message}");
+            return surface_bootstrap_pending(&ctx, &cr, observed, &config_message, reason, &message).await;
+        }
+    };
+
     if let Some(reason) = artifact_store_guard(&cr, fs_store) {
         warn!(svc = %svc_name, "degraded: {reason}");
         let status_body = status::compute(StatusInputs {
@@ -135,6 +149,7 @@ async fn reconcile_inner(cr: Arc<MarsService>, ctx: Arc<Ctx>) -> Result<Action> 
             definition_observed: observed,
             config_valid: true,
             config_message: &config_message,
+            bootstrap,
             children_applied: false,
             children_message: "skipped: degraded",
             compiler_ready: false,
@@ -147,15 +162,13 @@ async fn reconcile_inner(cr: Arc<MarsService>, ctx: Arc<Ctx>) -> Result<Action> 
     }
 
     // mirror cluster-owned runtime password Secrets into this MarsService's
-    // namespace so the compiler / runtime can project them as env. on first
-    // reconcile (cluster bootstrap may not yet have produced the upstream
-    // Secret) ensure() returns an empty list and we proceed without the env
-    // - DSN templates that reference MARS_RUNTIME_PASSWORD will fail at pod
-    // start and surface clearly via crashloop, which the next reconcile heals
-    // once the upstream Secret lands.
+    // namespace so the compiler / runtime can project them as env. precondition
+    // is enforced by the bootstrap gate above: if a required source's upstream
+    // Secret is missing here, it's a gate regression and we hard-error.
     let credentials = runtime_credentials::ensure(
         &ctx.client,
         &resolved.cluster,
+        &cr.spec.sources,
         &ctx.operator_namespace,
         &ns,
         owner_ref.clone(),
@@ -223,6 +236,7 @@ async fn reconcile_inner(cr: Arc<MarsService>, ctx: Arc<Ctx>) -> Result<Action> 
         definition_observed: observed,
         config_valid: true,
         config_message: &config_message,
+        bootstrap,
         children_applied: true,
         children_message: "all children applied",
         compiler_ready,
@@ -312,6 +326,9 @@ async fn surface_resolution_failure(
         definition_observed: None,
         config_valid: false,
         config_message: message,
+        bootstrap: Resolution::Skipped {
+            blocked_by: "ConfigValid",
+        },
         children_applied: false,
         children_message: "skipped: config invalid",
         compiler_ready: false,
@@ -337,8 +354,52 @@ async fn surface_config_invalid(
         definition_observed: Some(observed_from(resolved_def)),
         config_valid: false,
         config_message: message,
+        bootstrap: Resolution::Skipped {
+            blocked_by: "ConfigValid",
+        },
         children_applied: false,
         children_message: "skipped: config invalid",
+        compiler_ready: false,
+        runtime_ready: false,
+        degraded: None,
+        prev_conditions: prior_conditions(cr),
+    });
+    apply::patch_status(ctx, &svc_name, &ns, status_body).await?;
+    Ok(Action::requeue(Duration::from_secs(30)))
+}
+
+async fn surface_bootstrap_pending(
+    ctx: &Ctx,
+    cr: &MarsService,
+    observed: Option<ObservedDefinition<'_>>,
+    config_message: &str,
+    reason: PendingReason,
+    message: &str,
+) -> Result<Action> {
+    let (svc_name, ns, generation) = cr_coords(cr)?;
+    let bootstrap = match reason {
+        PendingReason::StatusMissing => Resolution::Skipped {
+            blocked_by: "ClusterBootstrap",
+        },
+        PendingReason::WaitingForBootstrap => Resolution::Failed {
+            reason: ResolutionReason::WaitingForBootstrap,
+            message,
+        },
+        PendingReason::CatalogInvalid => Resolution::Failed {
+            reason: ResolutionReason::InvalidCatalog,
+            message,
+        },
+    };
+    let status_body = status::compute(StatusInputs {
+        observed_generation: generation,
+        catalog: Resolution::Resolved,
+        definition: Resolution::Resolved,
+        definition_observed: observed,
+        config_valid: true,
+        config_message,
+        bootstrap,
+        children_applied: false,
+        children_message: "skipped: waiting for cluster bootstrap",
         compiler_ready: false,
         runtime_ready: false,
         degraded: None,

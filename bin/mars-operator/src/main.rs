@@ -10,6 +10,7 @@
 #![forbid(unsafe_code)]
 
 mod apply;
+mod bootstrap_gate;
 mod children;
 mod cli;
 mod cluster_reconcile;

@@ -8,9 +8,10 @@
 //! and runtime children then project `MARS_RUNTIME_PASSWORD` env from the
 //! mirror via `secretKeyRef`.
 //!
-//! The mirror is the only safe way to satisfy `MARS_RUNTIME_PASSWORD` envsubst
-//! in DSN templates without forcing every operator to hand-author a
-//! reflector / SealedSecret per cluster.
+//! Gated by `bootstrap_gate`: this function is only reached once the cluster
+//! has reported `BootstrapReady=True` for the service's required sources. A
+//! missing upstream Secret here is a gate regression and surfaces as a typed
+//! `OperatorError::BootstrapPrecondition`.
 
 use std::collections::BTreeMap;
 
@@ -18,7 +19,6 @@ use k8s_openapi::ByteString;
 use k8s_openapi::api::core::v1::Secret;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::{ObjectMeta, OwnerReference};
 use kube::api::{Api, Patch, PatchParams};
-use tracing::warn;
 
 use crate::children::labels;
 use crate::cluster_reconcile::plan::{CatalogBootstrapPlan, cluster_runtime_credentials_secret_name, plan_jobs};
@@ -36,14 +36,17 @@ pub(crate) struct RuntimeCredential {
 }
 
 /// Mirror cluster-owned runtime password Secrets into the MarsService's
-/// namespace and return one binding per bootstrap-enabled source. Catalog
-/// entries without a bootstrap block are skipped silently; entries whose
-/// upstream Secret is missing yield a warning and are excluded from the
-/// returned vec so the per-service reconcile does not crash on a half-set-up
-/// cluster.
+/// namespace and return one binding per source the service references via
+/// `spec.sources` AND for which the cluster catalog declares a bootstrap
+/// block. The `required` argument is the projection set: catalog entries
+/// outside it are ignored.
+///
+/// Gated by `bootstrap_gate`: a missing upstream Secret here violates the
+/// precondition and is returned as `OperatorError::BootstrapPrecondition`.
 pub(crate) async fn ensure(
     client: &kube::Client,
     cluster: &MarsServiceCluster,
+    required: &[String],
     operator_namespace: &str,
     service_namespace: &str,
     owner: OwnerReference,
@@ -60,21 +63,17 @@ pub(crate) async fn ensure(
 
     let mut out = Vec::new();
     for plan in plans {
+        if !required.iter().any(|id| id == &plan.source_id) {
+            continue;
+        }
         let upstream_ref = upstream_secret_ref(&plan, &cluster_name);
-        let password = match read_password(&upstream, &upstream_ref).await? {
-            Some(p) => p,
-            None => {
-                warn!(
-                    cluster = %cluster_name,
-                    source = %plan.source_id,
-                    upstream_secret = %upstream_ref.name,
-                    upstream_key = %upstream_ref.key,
-                    upstream_namespace = %operator_namespace,
-                    "runtime password Secret not yet present; skipping mirror (cluster reconcile pending)"
-                );
-                continue;
-            }
-        };
+        let password =
+            read_password(&upstream, &upstream_ref)
+                .await?
+                .ok_or_else(|| OperatorError::BootstrapPrecondition {
+                    source_id: plan.source_id.clone(),
+                    secret: upstream_ref.name.clone(),
+                })?;
         let mirrored = apply_mirror(
             &downstream,
             service_namespace,

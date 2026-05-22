@@ -17,6 +17,9 @@ fn baseline_inputs<'a>(catalog: Resolution<'a>, definition: Resolution<'a>) -> S
         definition_observed: None,
         config_valid: false,
         config_message: "blocked",
+        bootstrap: Resolution::Skipped {
+            blocked_by: "ConfigValid",
+        },
         children_applied: false,
         children_message: "skipped",
         compiler_ready: false,

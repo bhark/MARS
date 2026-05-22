@@ -47,6 +47,9 @@ pub(crate) enum OperatorError {
 
     #[error("compose: {0}")]
     Compose(#[from] ComposeError),
+
+    #[error("bootstrap precondition violated: source '{source_id}' upstream Secret '{secret}' missing")]
+    BootstrapPrecondition { source_id: String, secret: String },
 }
 
 struct FormatDiagnostics<'a>(&'a [CueDiagnostic]);
@@ -91,6 +94,7 @@ impl OperatorError {
             OperatorError::DefinitionDecode(_) => "definition_decode",
             OperatorError::DefinitionEval { .. } => "definition_eval",
             OperatorError::Compose(_) => "compose",
+            OperatorError::BootstrapPrecondition { .. } => "bootstrap_precondition",
         }
     }
 }

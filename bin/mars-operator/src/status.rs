@@ -48,6 +48,10 @@ pub(crate) struct StatusInputs<'a> {
     pub(crate) definition_observed: Option<ObservedDefinition<'a>>,
     pub(crate) config_valid: bool,
     pub(crate) config_message: &'a str,
+    /// Cluster-bootstrap projection over the service's required sources.
+    /// Mirrors the cluster's `BootstrapReady` aggregate but filtered to
+    /// the sources this service references via `spec.sources`.
+    pub(crate) bootstrap: Resolution<'a>,
     pub(crate) children_applied: bool,
     pub(crate) children_message: &'a str,
     pub(crate) compiler_ready: bool,
@@ -89,6 +93,8 @@ pub(crate) enum ResolutionReason {
     DefinitionResolveError,
     DefinitionFetchError,
     DefinitionDecodeError,
+    // BootstrapReady=False
+    WaitingForBootstrap,
     // shared
     Internal,
 }
@@ -103,6 +109,7 @@ impl ResolutionReason {
             Self::DefinitionResolveError => "DefinitionResolveError",
             Self::DefinitionFetchError => "DefinitionFetchError",
             Self::DefinitionDecodeError => "DefinitionDecodeError",
+            Self::WaitingForBootstrap => "WaitingForBootstrap",
             Self::Internal => "Internal",
         }
     }
@@ -124,6 +131,7 @@ pub(crate) fn compute(inputs: StatusInputs<'_>) -> MarsServiceStatus {
         if inputs.config_valid { "Validated" } else { "Invalid" },
         inputs.config_message,
     ));
+    conditions.push(resolution_condition("BootstrapReady", inputs.bootstrap));
     conditions.push(condition(
         "ChildrenApplied",
         inputs.children_applied,
