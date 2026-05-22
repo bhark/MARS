@@ -1,7 +1,9 @@
 #![allow(clippy::unwrap_used)]
 
-use super::*;
+use mars_ows_common::PublicUrl;
 use quick_xml::Reader;
+
+use super::*;
 
 fn minimal_cfg() -> Config {
     let yaml = r#"
@@ -61,7 +63,7 @@ fn parses_balanced(xml: &str) {
 #[test]
 fn happy_path() {
     let cfg = minimal_cfg();
-    let xml = capabilities_xml(&cfg, &empty_manifest(&cfg)).unwrap();
+    let xml = capabilities_xml(&cfg, &empty_manifest(&cfg), &PublicUrl::for_test()).unwrap();
     parses_balanced(&xml);
     assert!(xml.contains("<Capabilities"));
     assert!(xml.contains(r#"version="1.0.0""#));
@@ -79,7 +81,7 @@ fn happy_path() {
 #[test]
 fn uses_ows_envelope_not_wms() {
     let cfg = minimal_cfg();
-    let xml = capabilities_xml(&cfg, &empty_manifest(&cfg)).unwrap();
+    let xml = capabilities_xml(&cfg, &empty_manifest(&cfg), &PublicUrl::for_test()).unwrap();
     // strict WMTS clients reject WMS-shaped roots
     assert!(!xml.contains("WMS_Capabilities"));
     assert!(xml.contains("http://www.opengis.net/wmts/1.0"));
@@ -90,7 +92,7 @@ fn uses_ows_envelope_not_wms() {
 fn escapes_xml_special_chars() {
     let mut cfg = minimal_cfg();
     cfg.layers[0].title = "A & B <C>".into();
-    let xml = capabilities_xml(&cfg, &empty_manifest(&cfg)).unwrap();
+    let xml = capabilities_xml(&cfg, &empty_manifest(&cfg), &PublicUrl::for_test()).unwrap();
     assert!(!xml.contains("A & B <C>"));
     assert!(xml.contains("A &amp; B &lt;C&gt;"));
 }
@@ -99,7 +101,7 @@ fn escapes_xml_special_chars() {
 fn omits_service_provider_when_email_empty() {
     let mut cfg = minimal_cfg();
     cfg.service.contact_email = String::new();
-    let xml = capabilities_xml(&cfg, &empty_manifest(&cfg)).unwrap();
+    let xml = capabilities_xml(&cfg, &empty_manifest(&cfg), &PublicUrl::for_test()).unwrap();
     assert!(!xml.contains("ServiceProvider"));
 }
 
@@ -112,7 +114,7 @@ fn tms_allowlist_filters_set() {
         cfg.tile_matrix_sets.get("dk_25832").cloned().unwrap(),
     );
     // `interfaces.wmts.tile_matrix_sets: [dk_25832]` already restricts to one
-    let xml = capabilities_xml(&cfg, &empty_manifest(&cfg)).unwrap();
+    let xml = capabilities_xml(&cfg, &empty_manifest(&cfg), &PublicUrl::for_test()).unwrap();
     assert!(xml.contains("dk_25832"));
     assert!(!xml.contains("<ows:Identifier>extra</ows:Identifier>"));
 }
@@ -123,7 +125,7 @@ fn service_identification_emits_keywords_fees_access_constraints() {
     cfg.service.ows.keywords = vec!["tiles".into(), "raster".into()];
     cfg.service.ows.fees = Some("none".into());
     cfg.service.ows.access_constraints = Some("CC-BY 4.0".into());
-    let xml = capabilities_xml(&cfg, &empty_manifest(&cfg)).unwrap();
+    let xml = capabilities_xml(&cfg, &empty_manifest(&cfg), &PublicUrl::for_test()).unwrap();
     assert!(xml.contains("<ows:Keywords>"));
     assert!(xml.contains("<ows:Keyword>tiles</ows:Keyword>"));
     assert!(xml.contains("<ows:Keyword>raster</ows:Keyword>"));
@@ -140,7 +142,7 @@ fn service_provider_uses_organization_when_set() {
         ..Default::default()
     };
     cfg.service.contact_email = String::new();
-    let xml = capabilities_xml(&cfg, &empty_manifest(&cfg)).unwrap();
+    let xml = capabilities_xml(&cfg, &empty_manifest(&cfg), &PublicUrl::for_test()).unwrap();
     assert!(xml.contains("<ows:ProviderName>Acme Maps</ows:ProviderName>"));
     assert!(xml.contains("<ows:ElectronicMailAddress>ops@acme</ows:ElectronicMailAddress>"));
 }
@@ -148,16 +150,16 @@ fn service_provider_uses_organization_when_set() {
 #[test]
 fn service_provider_falls_back_to_title_when_organization_empty() {
     let cfg = minimal_cfg();
-    let xml = capabilities_xml(&cfg, &empty_manifest(&cfg)).unwrap();
+    let xml = capabilities_xml(&cfg, &empty_manifest(&cfg), &PublicUrl::for_test()).unwrap();
     assert!(xml.contains("<ows:ProviderName>T</ows:ProviderName>"));
 }
 
 #[test]
-fn provider_site_emitted_when_online_resource_set() {
-    let mut cfg = minimal_cfg();
-    cfg.service.ows.online_resource = Some("https://wmts.example/?".into());
-    let xml = capabilities_xml(&cfg, &empty_manifest(&cfg)).unwrap();
-    assert!(xml.contains(r#"<ows:ProviderSite xlink:href="https://wmts.example/?""#));
+fn provider_site_uses_public_url() {
+    let cfg = minimal_cfg();
+    let public = PublicUrl::new("https", "wmts.example", "/mars").unwrap();
+    let xml = capabilities_xml(&cfg, &empty_manifest(&cfg), &public).unwrap();
+    assert!(xml.contains(r#"<ows:ProviderSite xlink:href="https://wmts.example/mars/wmts""#));
 }
 
 #[test]
@@ -180,7 +182,7 @@ fn full_contact_emits_ows_shape() {
             ..Default::default()
         },
     };
-    let xml = capabilities_xml(&cfg, &empty_manifest(&cfg)).unwrap();
+    let xml = capabilities_xml(&cfg, &empty_manifest(&cfg), &PublicUrl::for_test()).unwrap();
     assert!(xml.contains("<ows:IndividualName>Pat</ows:IndividualName>"));
     assert!(xml.contains("<ows:PositionName>Lead</ows:PositionName>"));
     assert!(xml.contains("<ows:Voice>+1-555-0100</ows:Voice>"));
@@ -194,35 +196,27 @@ fn full_contact_emits_ows_shape() {
 }
 
 #[test]
-fn operations_metadata_emits_dcp_when_online_resource_set() {
-    let mut cfg = minimal_cfg();
-    cfg.service.ows.online_resource = Some("https://wmts.example/?".into());
-    let xml = capabilities_xml(&cfg, &empty_manifest(&cfg)).unwrap();
+fn operations_metadata_emits_dcp_with_public_url() {
+    let cfg = minimal_cfg();
+    let public = PublicUrl::new("https", "wmts.example", "/mars").unwrap();
+    let xml = capabilities_xml(&cfg, &empty_manifest(&cfg), &public).unwrap();
     assert!(xml.contains("<ows:DCP>"));
     assert!(xml.contains("<ows:HTTP>"));
-    assert!(xml.contains(r#"<ows:Get xlink:href="https://wmts.example/?""#));
-}
-
-#[test]
-fn operations_metadata_omits_dcp_when_no_online_resource() {
-    let cfg = minimal_cfg();
-    let xml = capabilities_xml(&cfg, &empty_manifest(&cfg)).unwrap();
-    assert!(!xml.contains("<ows:DCP>"));
-    assert!(xml.contains(r#"<ows:Operation name="GetCapabilities">"#));
+    assert!(xml.contains(r#"<ows:Get xlink:href="https://wmts.example/mars/wmts""#));
 }
 
 #[test]
 fn xml_encoding_honored_wmts() {
     let mut cfg = minimal_cfg();
     cfg.service.ows.encoding = Some("ISO-8859-1".into());
-    let xml = capabilities_xml(&cfg, &empty_manifest(&cfg)).unwrap();
+    let xml = capabilities_xml(&cfg, &empty_manifest(&cfg), &PublicUrl::for_test()).unwrap();
     assert!(xml.starts_with(r#"<?xml version="1.0" encoding="ISO-8859-1""#));
 }
 
 #[test]
 fn emits_rest_resource_url_template() {
     let cfg = minimal_cfg();
-    let xml = capabilities_xml(&cfg, &empty_manifest(&cfg)).unwrap();
+    let xml = capabilities_xml(&cfg, &empty_manifest(&cfg), &PublicUrl::for_test()).unwrap();
     assert!(xml.contains("<ResourceURL"));
     assert!(xml.contains(r#"resourceType="tile""#));
     assert!(xml.contains(r#"format="image/png""#));
@@ -233,7 +227,7 @@ fn emits_rest_resource_url_template() {
 fn empty_layers_is_valid() {
     let mut cfg = minimal_cfg();
     cfg.layers.clear();
-    let xml = capabilities_xml(&cfg, &empty_manifest(&cfg)).unwrap();
+    let xml = capabilities_xml(&cfg, &empty_manifest(&cfg), &PublicUrl::for_test()).unwrap();
     parses_balanced(&xml);
     assert!(xml.contains("<Contents>"));
     assert!(xml.contains("</Contents>"));
@@ -246,7 +240,7 @@ fn layer_with_wmts_get_tile_denied_is_hidden() {
         .ows
         .request_gating
         .insert(mars_config::ServiceOp::WmtsGetTile, false);
-    let xml = capabilities_xml(&cfg, &empty_manifest(&cfg)).unwrap();
+    let xml = capabilities_xml(&cfg, &empty_manifest(&cfg), &PublicUrl::for_test()).unwrap();
     assert!(
         !xml.contains("<ows:Identifier>a</ows:Identifier>"),
         "denied layer must not surface in Contents",

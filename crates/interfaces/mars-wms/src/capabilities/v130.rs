@@ -3,7 +3,7 @@
 use std::io::Cursor;
 
 use mars_config::Config;
-use mars_ows_common::{text_element, xml_err};
+use mars_ows_common::{PublicUrl, text_element, xml_err};
 use mars_types::{Bbox, ImageFormat, Manifest};
 use quick_xml::Writer;
 use quick_xml::events::{BytesDecl, BytesEnd, BytesStart, Event};
@@ -16,7 +16,7 @@ use super::{
 use crate::WmsError;
 
 /// Render the WMS 1.3.0 capabilities XML.
-pub(super) fn capabilities_xml(cfg: &Config, manifest: &Manifest) -> Result<String, WmsError> {
+pub(super) fn capabilities_xml(cfg: &Config, manifest: &Manifest, public: &PublicUrl) -> Result<String, WmsError> {
     let layer_bboxes = derive_layer_bboxes(cfg, manifest);
     let root_bbox = layer_bboxes.values().copied().reduce(union_bbox);
 
@@ -43,9 +43,8 @@ pub(super) fn capabilities_xml(cfg: &Config, manifest: &Manifest) -> Result<Stri
     text_element(&mut w, "Title", &cfg.service.title)?;
     text_element(&mut w, "Abstract", &cfg.service.abstract_)?;
     write_keyword_list(&mut w, &cfg.service.ows.keywords)?;
-    if let Some(href) = cfg.service.ows.online_resource.as_deref() {
-        write_online_resource(&mut w, href)?;
-    }
+    let online_href = public.join("/wms");
+    write_online_resource(&mut w, &online_href)?;
     write_contact_information(&mut w, &cfg.service.contact, &cfg.service.contact_email)?;
     if let Some(fees) = cfg.service.ows.fees.as_deref() {
         text_element(&mut w, "Fees", fees)?;
@@ -63,7 +62,6 @@ pub(super) fn capabilities_xml(cfg: &Config, manifest: &Manifest) -> Result<Stri
     w.write_event(Event::Start(BytesStart::new("Request")))
         .map_err(xml_err)?;
     let advertised_formats = configured_formats(cfg);
-    let online_href = cfg.service.ows.online_resource.as_deref();
     let getmap_formats = resolved_request_formats(&cfg.service.wms.formats.get_map, &advertised_formats);
     let getlegend_formats = resolved_request_formats(&cfg.service.wms.formats.get_legend_graphic, &advertised_formats);
     let getfi_formats: Vec<String> = if cfg.service.wms.formats.get_feature_info.is_empty() {
@@ -74,8 +72,8 @@ pub(super) fn capabilities_xml(cfg: &Config, manifest: &Manifest) -> Result<Stri
     // GetCapabilities advertises text/xml plus the configured GetMap list;
     // historically MARS emitted only the latter. Keep the GetMap-derived
     // shape so existing tests stay green when no override is configured.
-    write_request_op(&mut w, "GetCapabilities", &getmap_formats, online_href)?;
-    write_request_op(&mut w, "GetMap", &getmap_formats, online_href)?;
+    write_request_op(&mut w, "GetCapabilities", &getmap_formats, &online_href)?;
+    write_request_op(&mut w, "GetMap", &getmap_formats, &online_href)?;
     // gfi advertised when at least one layer permits the op; emitting it
     // unconditionally would invite identify clicks that always come back empty.
     if cfg
@@ -83,11 +81,11 @@ pub(super) fn capabilities_xml(cfg: &Config, manifest: &Manifest) -> Result<Stri
         .iter()
         .any(|l| l.permits_op(mars_config::ServiceOp::WmsGetFeatureInfo))
     {
-        write_request_op(&mut w, "GetFeatureInfo", &getfi_formats, online_href)?;
+        write_request_op(&mut w, "GetFeatureInfo", &getfi_formats, &online_href)?;
     }
     // legend graphic is always available; the runtime can compose a default
     // swatch even for class-less layers.
-    write_request_op(&mut w, "GetLegendGraphic", &getlegend_formats, online_href)?;
+    write_request_op(&mut w, "GetLegendGraphic", &getlegend_formats, &online_href)?;
     w.write_event(Event::End(BytesEnd::new("Request"))).map_err(xml_err)?;
 
     // root layer
@@ -142,21 +140,19 @@ pub(super) fn capabilities_xml(cfg: &Config, manifest: &Manifest) -> Result<Stri
     })
 }
 
-/// Emit a single `<{op}>` request block with its Format list and optional
+/// Emit a single `<{op}>` request block with its Format list and the
 /// `<DCPType><HTTP><Get>` advertisement.
 fn write_request_op<W: std::io::Write>(
     w: &mut Writer<W>,
     op: &str,
     formats: &[String],
-    online_href: Option<&str>,
+    online_href: &str,
 ) -> Result<(), WmsError> {
     w.write_event(Event::Start(BytesStart::new(op))).map_err(xml_err)?;
     for fmt in formats {
         text_element(w, "Format", fmt)?;
     }
-    if let Some(href) = online_href {
-        write_dcp_type(w, href)?;
-    }
+    write_dcp_type(w, online_href)?;
     w.write_event(Event::End(BytesEnd::new(op))).map_err(xml_err)?;
     Ok(())
 }

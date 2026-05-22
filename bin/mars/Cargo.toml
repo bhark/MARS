@@ -43,6 +43,7 @@ mars-observability  = { workspace = true }
 mars-runtime        = { workspace = true }
 mars-compiler       = { workspace = true }
 mars-http           = { workspace = true }
+mars-ows-common     = { workspace = true }
 mars-wms            = { workspace = true }
 mars-wmts           = { workspace = true }
 mars-store-fs       = { workspace = true }

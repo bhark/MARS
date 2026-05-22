@@ -1,5 +1,6 @@
 #![allow(clippy::unwrap_used)]
 
+use mars_ows_common::PublicUrl;
 use quick_xml::Reader;
 
 use super::*;
@@ -31,7 +32,7 @@ layers:
 fn parses_clean() {
     let cfg = minimal_cfg();
     let m = Manifest::empty(1, cfg.service.name.clone());
-    let xml = capabilities_xml(&cfg, &m).unwrap();
+    let xml = capabilities_xml(&cfg, &m, &PublicUrl::for_test()).unwrap();
     assert!(xml.contains("WMS_Capabilities"));
     assert!(xml.contains("EPSG:25832"));
     assert!(xml.contains("<Name>a</Name>"));
@@ -56,7 +57,7 @@ fn escapes_xml_special_chars() {
     let mut cfg = minimal_cfg();
     cfg.layers[0].title = "A & B <C>".into();
     let m = Manifest::empty(1, cfg.service.name.clone());
-    let xml = capabilities_xml(&cfg, &m).unwrap();
+    let xml = capabilities_xml(&cfg, &m, &PublicUrl::for_test()).unwrap();
     assert!(!xml.contains("A & B <C>"), "raw unescaped special chars found");
     assert!(xml.contains("A &amp; B &lt;C&gt;"), "expected escaped entities");
 }
@@ -66,7 +67,7 @@ fn empty_layers_produces_valid_xml() {
     let mut cfg = minimal_cfg();
     cfg.layers.clear();
     let m = Manifest::empty(1, cfg.service.name.clone());
-    let xml = capabilities_xml(&cfg, &m).unwrap();
+    let xml = capabilities_xml(&cfg, &m, &PublicUrl::for_test()).unwrap();
     assert!(xml.contains("<Layer>"));
     assert!(xml.contains("</Layer>"));
 
@@ -90,7 +91,7 @@ fn queryable_layer_emits_queryable_attribute() {
     let mut cfg = minimal_cfg();
     cfg.layers[0].wms.enable_get_feature_info = true;
     let m = Manifest::empty(1, cfg.service.name.clone());
-    let xml = capabilities_xml(&cfg, &m).unwrap();
+    let xml = capabilities_xml(&cfg, &m, &PublicUrl::for_test()).unwrap();
     assert!(xml.contains(r#"<Layer queryable="1">"#));
     assert!(xml.contains("<GetFeatureInfo>"));
     assert!(xml.contains("text/plain"));
@@ -101,7 +102,7 @@ fn queryable_layer_emits_queryable_attribute() {
 fn legend_advertised_in_request_block_and_per_layer() {
     let cfg = minimal_cfg();
     let m = Manifest::empty(1, cfg.service.name.clone());
-    let xml = capabilities_xml(&cfg, &m).unwrap();
+    let xml = capabilities_xml(&cfg, &m, &PublicUrl::for_test()).unwrap();
     assert!(xml.contains("<GetLegendGraphic>"));
     assert!(xml.contains("<LegendURL"));
     assert!(xml.contains("request=GetLegendGraphic"));
@@ -112,7 +113,7 @@ fn legend_advertised_in_request_block_and_per_layer() {
 fn no_queryable_layers_skips_get_feature_info() {
     let cfg = minimal_cfg();
     let m = Manifest::empty(1, cfg.service.name.clone());
-    let xml = capabilities_xml(&cfg, &m).unwrap();
+    let xml = capabilities_xml(&cfg, &m, &PublicUrl::for_test()).unwrap();
     assert!(!xml.contains("<GetFeatureInfo>"));
     assert!(!xml.contains(r#"queryable="1""#));
 }
@@ -121,7 +122,7 @@ fn no_queryable_layers_skips_get_feature_info() {
 fn advertises_only_canonical_crs() {
     let cfg = minimal_cfg();
     let m = Manifest::empty(1, cfg.service.name.clone());
-    let xml = capabilities_xml(&cfg, &m).unwrap();
+    let xml = capabilities_xml(&cfg, &m, &PublicUrl::for_test()).unwrap();
     assert!(xml.contains("<CRS>EPSG:25832</CRS>"));
     assert!(!xml.contains("<CRS>EPSG:4326</CRS>"));
     assert!(!xml.contains(r#"CRS="EPSG:4326""#));
@@ -132,7 +133,7 @@ fn omits_contact_when_email_empty() {
     let mut cfg = minimal_cfg();
     cfg.service.contact_email = String::new();
     let m = Manifest::empty(1, cfg.service.name.clone());
-    let xml = capabilities_xml(&cfg, &m).unwrap();
+    let xml = capabilities_xml(&cfg, &m, &PublicUrl::for_test()).unwrap();
     assert!(
         !xml.contains("ContactInformation"),
         "expected no contact block when email empty"
@@ -202,7 +203,7 @@ layers:
 fn nested_groups_emit_intermediate_layer_elements() {
     let cfg = cfg_with_groups();
     let m = Manifest::empty(1, cfg.service.name.clone());
-    let xml = capabilities_xml(&cfg, &m).unwrap();
+    let xml = capabilities_xml(&cfg, &m, &PublicUrl::for_test()).unwrap();
     assert_eq!(count_event(&xml, true, |n| n == b"Layer"), 8);
     assert_eq!(count_event(&xml, false, |n| n == b"Layer"), 8);
 }
@@ -214,7 +215,7 @@ fn nested_groups_emit_intermediate_layer_elements() {
 fn nested_group_titles_appear_in_tree_order() {
     let cfg = cfg_with_groups();
     let m = Manifest::empty(1, cfg.service.name.clone());
-    let xml = capabilities_xml(&cfg, &m).unwrap();
+    let xml = capabilities_xml(&cfg, &m, &PublicUrl::for_test()).unwrap();
     let titles = extract_titles(&xml);
     // service title appears in <Service><Title> AND in the root <Layer>.
     // synthesised group children come first, sorted alphabetically by
@@ -235,7 +236,7 @@ fn nested_group_titles_appear_in_tree_order() {
 fn synthesised_parents_omit_name_real_leaves_keep_it() {
     let cfg = cfg_with_groups();
     let m = Manifest::empty(1, cfg.service.name.clone());
-    let xml = capabilities_xml(&cfg, &m).unwrap();
+    let xml = capabilities_xml(&cfg, &m, &PublicUrl::for_test()).unwrap();
     for name in ["basemap", "bygning", "park", "ungrouped"] {
         assert!(
             xml.contains(&format!("<Name>{name}</Name>")),
@@ -254,7 +255,7 @@ fn emits_keyword_list_when_configured() {
     let mut cfg = minimal_cfg();
     cfg.service.ows.keywords = vec!["roads".into(), "buildings".into()];
     let m = Manifest::empty(1, cfg.service.name.clone());
-    let xml = capabilities_xml(&cfg, &m).unwrap();
+    let xml = capabilities_xml(&cfg, &m, &PublicUrl::for_test()).unwrap();
     assert!(xml.contains("<KeywordList>"));
     assert!(xml.contains("<Keyword>roads</Keyword>"));
     assert!(xml.contains("<Keyword>buildings</Keyword>"));
@@ -264,17 +265,17 @@ fn emits_keyword_list_when_configured() {
 fn omits_keyword_list_when_empty() {
     let cfg = minimal_cfg();
     let m = Manifest::empty(1, cfg.service.name.clone());
-    let xml = capabilities_xml(&cfg, &m).unwrap();
+    let xml = capabilities_xml(&cfg, &m, &PublicUrl::for_test()).unwrap();
     assert!(!xml.contains("<KeywordList>"));
 }
 
 #[test]
 fn emits_online_resource_on_service() {
-    let mut cfg = minimal_cfg();
-    cfg.service.ows.online_resource = Some("https://wms.example.org/?".into());
+    let cfg = minimal_cfg();
     let m = Manifest::empty(1, cfg.service.name.clone());
-    let xml = capabilities_xml(&cfg, &m).unwrap();
-    assert!(xml.contains(r#"xlink:href="https://wms.example.org/?""#));
+    let public = PublicUrl::new("https", "wms.example.org", "").unwrap();
+    let xml = capabilities_xml(&cfg, &m, &public).unwrap();
+    assert!(xml.contains(r#"xlink:href="https://wms.example.org/wms""#));
 }
 
 #[test]
@@ -283,7 +284,7 @@ fn emits_fees_and_access_constraints() {
     cfg.service.ows.fees = Some("none".into());
     cfg.service.ows.access_constraints = Some("CC-BY 4.0".into());
     let m = Manifest::empty(1, cfg.service.name.clone());
-    let xml = capabilities_xml(&cfg, &m).unwrap();
+    let xml = capabilities_xml(&cfg, &m, &PublicUrl::for_test()).unwrap();
     assert!(xml.contains("<Fees>none</Fees>"));
     assert!(xml.contains("<AccessConstraints>CC-BY 4.0</AccessConstraints>"));
 }
@@ -309,7 +310,7 @@ fn full_contact_block_emitted_when_set() {
         },
     };
     let m = Manifest::empty(1, cfg.service.name.clone());
-    let xml = capabilities_xml(&cfg, &m).unwrap();
+    let xml = capabilities_xml(&cfg, &m, &PublicUrl::for_test()).unwrap();
     assert!(xml.contains("<ContactInformation>"));
     assert!(xml.contains("<ContactPerson>Pat Operator</ContactPerson>"));
     assert!(xml.contains("<ContactOrganization>Acme</ContactOrganization>"));
@@ -331,7 +332,7 @@ fn structured_contact_email_takes_precedence_over_legacy() {
     cfg.service.contact_email = "legacy@x".into();
     cfg.service.contact.email = "new@x".into();
     let m = Manifest::empty(1, cfg.service.name.clone());
-    let xml = capabilities_xml(&cfg, &m).unwrap();
+    let xml = capabilities_xml(&cfg, &m, &PublicUrl::for_test()).unwrap();
     assert!(xml.contains("<ContactElectronicMailAddress>new@x</ContactElectronicMailAddress>"));
     assert!(!xml.contains("legacy@x"));
 }
@@ -348,7 +349,7 @@ fn authority_url_and_identifier_on_root_layer() {
         value: "urn:abc".into(),
     }];
     let m = Manifest::empty(1, cfg.service.name.clone());
-    let xml = capabilities_xml(&cfg, &m).unwrap();
+    let xml = capabilities_xml(&cfg, &m, &PublicUrl::for_test()).unwrap();
     assert!(xml.contains(r#"<AuthorityURL name="iso19115">"#));
     assert!(xml.contains(r#"xlink:href="https://example.org/auth""#));
     assert!(xml.contains(r#"<Identifier authority="iso19115">urn:abc</Identifier>"#));
@@ -359,20 +360,20 @@ fn xml_encoding_honored() {
     let mut cfg = minimal_cfg();
     cfg.service.ows.encoding = Some("ISO-8859-1".into());
     let m = Manifest::empty(1, cfg.service.name.clone());
-    let xml = capabilities_xml(&cfg, &m).unwrap();
+    let xml = capabilities_xml(&cfg, &m, &PublicUrl::for_test()).unwrap();
     assert!(xml.starts_with(r#"<?xml version="1.0" encoding="ISO-8859-1""#));
 }
 
 #[test]
-fn dcp_type_emitted_when_online_resource_set() {
-    let mut cfg = minimal_cfg();
-    cfg.service.ows.online_resource = Some("https://wms.example.org/?".into());
+fn dcp_type_uses_public_url() {
+    let cfg = minimal_cfg();
     let m = Manifest::empty(1, cfg.service.name.clone());
-    let xml = capabilities_xml(&cfg, &m).unwrap();
+    let public = PublicUrl::new("https", "wms.example.org", "/mars/foo").unwrap();
+    let xml = capabilities_xml(&cfg, &m, &public).unwrap();
     // DCPType under GetCapabilities, GetMap (and GetLegendGraphic) at minimum
     assert!(xml.contains("<DCPType>"));
     assert!(xml.contains("<HTTP>"));
-    assert!(xml.contains("<Get>"));
+    assert!(xml.contains(r#"xlink:href="https://wms.example.org/mars/foo/wms""#));
 }
 
 #[test]
@@ -383,7 +384,7 @@ fn service_formats_override_request_block_lists() {
     // mark layer queryable so GetFeatureInfo block emits
     cfg.layers[0].wms.enable_get_feature_info = true;
     let m = Manifest::empty(1, cfg.service.name.clone());
-    let xml = capabilities_xml(&cfg, &m).unwrap();
+    let xml = capabilities_xml(&cfg, &m, &PublicUrl::for_test()).unwrap();
     assert!(xml.contains("<Format>image/svg+xml</Format>"));
     assert!(xml.contains("<Format>application/pdf</Format>"));
     assert!(xml.contains("<Format>application/gml+xml</Format>"));
@@ -394,7 +395,7 @@ fn advertised_crs_adds_to_root_layer_dedup_against_native() {
     let mut cfg = minimal_cfg();
     cfg.service.wms.advertised_crs = vec!["EPSG:25832".into(), "EPSG:3857".into(), "EPSG:4326".into()];
     let m = Manifest::empty(1, cfg.service.name.clone());
-    let xml = capabilities_xml(&cfg, &m).unwrap();
+    let xml = capabilities_xml(&cfg, &m, &PublicUrl::for_test()).unwrap();
     // native always advertised; duplicates dropped
     assert_eq!(xml.matches("<CRS>EPSG:25832</CRS>").count(), 1);
     assert!(xml.contains("<CRS>EPSG:3857</CRS>"));
@@ -411,7 +412,7 @@ fn per_layer_keywords_and_metadata_url_emitted() {
         href: "https://example.org/md/roads.xml".into(),
     }];
     let m = Manifest::empty(1, cfg.service.name.clone());
-    let xml = capabilities_xml(&cfg, &m).unwrap();
+    let xml = capabilities_xml(&cfg, &m, &PublicUrl::for_test()).unwrap();
     assert!(xml.contains("<Keyword>roads</Keyword>"));
     assert!(xml.contains(r#"<MetadataURL type="ISO19115:2003">"#));
     assert!(xml.contains("<Format>text/xml</Format>"));
@@ -423,7 +424,7 @@ fn per_layer_advertised_crs_overrides_root() {
     let mut cfg = minimal_cfg();
     cfg.layers[0].wms.advertised_crs = Some(vec!["EPSG:3857".into(), "EPSG:4326".into()]);
     let m = Manifest::empty(1, cfg.service.name.clone());
-    let xml = capabilities_xml(&cfg, &m).unwrap();
+    let xml = capabilities_xml(&cfg, &m, &PublicUrl::for_test()).unwrap();
     assert!(xml.contains("<CRS>EPSG:3857</CRS>"));
     assert!(xml.contains("<CRS>EPSG:4326</CRS>"));
 }
@@ -433,7 +434,7 @@ fn opaque_attribute_emitted_when_set() {
     let mut cfg = minimal_cfg();
     cfg.layers[0].wms.opaque = true;
     let m = Manifest::empty(1, cfg.service.name.clone());
-    let xml = capabilities_xml(&cfg, &m).unwrap();
+    let xml = capabilities_xml(&cfg, &m, &PublicUrl::for_test()).unwrap();
     assert!(xml.contains(r#"opaque="1""#));
 }
 
@@ -451,7 +452,7 @@ fn attribution_block_emitted() {
         }),
     });
     let m = Manifest::empty(1, cfg.service.name.clone());
-    let xml = capabilities_xml(&cfg, &m).unwrap();
+    let xml = capabilities_xml(&cfg, &m, &PublicUrl::for_test()).unwrap();
     assert!(xml.contains("<Attribution>"));
     assert!(xml.contains("<Title>Acme Maps</Title>"));
     assert!(xml.contains("<LogoURL"));
@@ -472,7 +473,7 @@ fn per_layer_authority_and_identifier_emitted() {
         value: "urn:layer:roads".into(),
     }];
     let m = Manifest::empty(1, cfg.service.name.clone());
-    let xml = capabilities_xml(&cfg, &m).unwrap();
+    let xml = capabilities_xml(&cfg, &m, &PublicUrl::for_test()).unwrap();
     assert!(xml.contains(r#"<AuthorityURL name="isri">"#));
     assert!(xml.contains(r#"<Identifier authority="isri">urn:layer:roads</Identifier>"#));
 }
@@ -485,7 +486,7 @@ fn layer_with_capabilities_denied_is_hidden() {
         .request_gating
         .insert(mars_config::ServiceOp::WmsGetCapabilities, false);
     let m = Manifest::empty(1, cfg.service.name.clone());
-    let xml = capabilities_xml(&cfg, &m).unwrap();
+    let xml = capabilities_xml(&cfg, &m, &PublicUrl::for_test()).unwrap();
     assert!(!xml.contains("<Name>a</Name>"), "denied layer must not appear");
 }
 
@@ -497,7 +498,7 @@ fn layer_with_getmap_denied_emits_metadata_without_name() {
         .request_gating
         .insert(mars_config::ServiceOp::WmsGetMap, false);
     let m = Manifest::empty(1, cfg.service.name.clone());
-    let xml = capabilities_xml(&cfg, &m).unwrap();
+    let xml = capabilities_xml(&cfg, &m, &PublicUrl::for_test()).unwrap();
     // metadata still surfaces - the layer remains in capabilities as an
     // abstract parent.
     assert!(xml.contains("<Title>A layer</Title>"));
@@ -514,7 +515,7 @@ fn gfi_gating_honors_explicit_request_gating_over_enable_flag() {
         .request_gating
         .insert(mars_config::ServiceOp::WmsGetFeatureInfo, true);
     let m = Manifest::empty(1, cfg.service.name.clone());
-    let xml = capabilities_xml(&cfg, &m).unwrap();
+    let xml = capabilities_xml(&cfg, &m, &PublicUrl::for_test()).unwrap();
     assert!(xml.contains(r#"<Layer queryable="1">"#));
     assert!(xml.contains("<GetFeatureInfo>"));
 }
@@ -541,7 +542,7 @@ layers:
 "#;
     let cfg: Config = serde_yaml_ng::from_str(yaml).unwrap();
     let m = Manifest::empty(1, cfg.service.name.clone());
-    let xml = capabilities_xml(&cfg, &m).unwrap();
+    let xml = capabilities_xml(&cfg, &m, &PublicUrl::for_test()).unwrap();
     assert!(xml.contains("<Format>image/png</Format>"));
     assert!(xml.contains("<Format>image/jpeg</Format>"));
     assert!(xml.contains("<Format>image/webp</Format>"));
@@ -576,7 +577,7 @@ layers:
 fn emits_one_style_per_class_with_rule_param() {
     let cfg = cfg_with_classes();
     let m = Manifest::empty(1, cfg.service.name.clone());
-    let xml = capabilities_xml(&cfg, &m).unwrap();
+    let xml = capabilities_xml(&cfg, &m, &PublicUrl::for_test()).unwrap();
     assert_eq!(count_event(&xml, true, |n| n == b"Style"), 2);
     assert!(xml.contains("<Name>main</Name>"));
     assert!(xml.contains("<Name>minor</Name>"));
@@ -592,7 +593,7 @@ fn emits_one_style_per_class_with_rule_param() {
 fn classless_layer_keeps_default_style() {
     let cfg = minimal_cfg();
     let m = Manifest::empty(1, cfg.service.name.clone());
-    let xml = capabilities_xml(&cfg, &m).unwrap();
+    let xml = capabilities_xml(&cfg, &m, &PublicUrl::for_test()).unwrap();
     assert_eq!(count_event(&xml, true, |n| n == b"Style"), 1);
     assert!(xml.contains("<Name>default</Name>"));
     assert!(xml.contains("<Title>Default style</Title>"));
@@ -604,7 +605,7 @@ fn class_title_falls_back_to_name() {
     let mut cfg = cfg_with_classes();
     cfg.layers[0].classes[0].title.clear();
     let m = Manifest::empty(1, cfg.service.name.clone());
-    let xml = capabilities_xml(&cfg, &m).unwrap();
+    let xml = capabilities_xml(&cfg, &m, &PublicUrl::for_test()).unwrap();
     // class "main" with empty title surfaces the name as title
     assert!(xml.contains("<Name>main</Name>"));
     assert!(xml.contains("<Title>main</Title>"));
@@ -615,7 +616,7 @@ fn empty_class_name_synthesises_stable_identifier() {
     let mut cfg = cfg_with_classes();
     cfg.layers[0].classes[0].name.clear();
     let m = Manifest::empty(1, cfg.service.name.clone());
-    let xml = capabilities_xml(&cfg, &m).unwrap();
+    let xml = capabilities_xml(&cfg, &m, &PublicUrl::for_test()).unwrap();
     assert!(xml.contains("<Name>class-0</Name>"));
     assert!(xml.contains("rule=class-0"));
 }

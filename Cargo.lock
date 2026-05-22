@@ -2770,6 +2770,7 @@ dependencies = [
  "mars-grid",
  "mars-http",
  "mars-observability",
+ "mars-ows-common",
  "mars-render",
  "mars-runtime",
  "mars-source",

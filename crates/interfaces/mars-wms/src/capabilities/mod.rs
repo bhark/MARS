@@ -16,18 +16,25 @@ mod v130;
 use std::collections::HashMap;
 
 use mars_config::{Config, ContactInfo};
-use mars_ows_common::{text_element, xml_err};
+use mars_ows_common::{PublicUrl, text_element, xml_err};
 use mars_types::{Bbox, ImageFormat, LayerId, Manifest};
 use quick_xml::Writer;
 use quick_xml::events::{BytesEnd, BytesStart, Event};
 
 use crate::{WmsError, WmsVersion};
 
-/// Render the GetCapabilities XML for the negotiated version.
-pub fn capabilities_xml(cfg: &Config, manifest: &Manifest, version: WmsVersion) -> Result<String, WmsError> {
+/// Render the GetCapabilities XML for the negotiated version. `public` is the
+/// resolved public base URL for the request; emitters append `/wms` to it
+/// when advertising service-level / DCPType hrefs.
+pub fn capabilities_xml(
+    cfg: &Config,
+    manifest: &Manifest,
+    version: WmsVersion,
+    public: &PublicUrl,
+) -> Result<String, WmsError> {
     match version {
-        WmsVersion::V111 => v111::capabilities_xml(cfg, manifest),
-        WmsVersion::V130 => v130::capabilities_xml(cfg, manifest),
+        WmsVersion::V111 => v111::capabilities_xml(cfg, manifest, public),
+        WmsVersion::V130 => v130::capabilities_xml(cfg, manifest, public),
     }
 }
 

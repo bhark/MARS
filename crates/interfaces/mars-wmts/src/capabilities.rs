@@ -12,15 +12,18 @@ use std::collections::HashMap;
 use std::io::Cursor;
 
 use mars_config::{Config, ContactInfo, TileMatrixSet};
-use mars_ows_common::{text_element, xml_err};
+use mars_ows_common::{PublicUrl, text_element, xml_err};
 use mars_types::{Bbox, ImageFormat, LayerId, Manifest};
 use quick_xml::Writer;
 use quick_xml::events::{BytesDecl, BytesEnd, BytesStart, Event};
 
 use crate::WmtsError;
 
-/// Render the WMTS capabilities XML.
-pub fn capabilities_xml(cfg: &Config, manifest: &Manifest) -> Result<String, WmtsError> {
+/// Render the WMTS capabilities XML. `public` is the resolved public base
+/// URL for the request; service-level / ProviderSite / DCP hrefs are
+/// `public.join("/wmts")`. Per-layer REST `ResourceURL` templates stay
+/// relative - clients ground them against the request URL.
+pub fn capabilities_xml(cfg: &Config, manifest: &Manifest, public: &PublicUrl) -> Result<String, WmtsError> {
     let layer_bboxes = derive_layer_bboxes(cfg, manifest);
     let exposed_tms = exposed_tile_matrix_sets(cfg);
 
@@ -41,9 +44,10 @@ pub fn capabilities_xml(cfg: &Config, manifest: &Manifest) -> Result<String, Wmt
     root.push_attribute(("version", "1.0.0"));
     w.write_event(Event::Start(root)).map_err(xml_err)?;
 
+    let online_href = public.join("/wmts");
     write_service_identification(&mut w, cfg)?;
-    write_service_provider(&mut w, cfg)?;
-    write_operations_metadata(&mut w, cfg)?;
+    write_service_provider(&mut w, cfg, &online_href)?;
+    write_operations_metadata(&mut w, &online_href)?;
 
     // contents
     w.write_event(Event::Start(BytesStart::new("Contents")))
@@ -107,7 +111,11 @@ fn write_service_identification<W: std::io::Write>(w: &mut Writer<W>, cfg: &Conf
     Ok(())
 }
 
-fn write_service_provider<W: std::io::Write>(w: &mut Writer<W>, cfg: &Config) -> Result<(), WmtsError> {
+fn write_service_provider<W: std::io::Write>(
+    w: &mut Writer<W>,
+    cfg: &Config,
+    online_href: &str,
+) -> Result<(), WmtsError> {
     let contact = &cfg.service.contact;
     let email = if !contact.email.is_empty() {
         contact.email.as_str()
@@ -125,12 +133,10 @@ fn write_service_provider<W: std::io::Write>(w: &mut Writer<W>, cfg: &Config) ->
     w.write_event(Event::Start(BytesStart::new("ows:ServiceProvider")))
         .map_err(xml_err)?;
     text_element(w, "ows:ProviderName", provider_name)?;
-    if let Some(href) = cfg.service.ows.online_resource.as_deref() {
-        let mut ps = BytesStart::new("ows:ProviderSite");
-        ps.push_attribute(("xlink:href", href));
-        w.write_event(Event::Empty(ps)).map_err(xml_err)?;
-    }
-    write_service_contact(w, contact, email, cfg.service.ows.online_resource.as_deref())?;
+    let mut ps = BytesStart::new("ows:ProviderSite");
+    ps.push_attribute(("xlink:href", online_href));
+    w.write_event(Event::Empty(ps)).map_err(xml_err)?;
+    write_service_contact(w, contact, email, online_href)?;
     w.write_event(Event::End(BytesEnd::new("ows:ServiceProvider")))
         .map_err(xml_err)?;
     Ok(())
@@ -143,7 +149,7 @@ fn write_service_contact<W: std::io::Write>(
     w: &mut Writer<W>,
     contact: &ContactInfo,
     fallback_email: &str,
-    online_resource: Option<&str>,
+    online_resource: &str,
 ) -> Result<(), WmtsError> {
     w.write_event(Event::Start(BytesStart::new("ows:ServiceContact")))
         .map_err(xml_err)?;
@@ -157,7 +163,7 @@ fn write_service_contact<W: std::io::Write>(
         || !contact.fax.is_empty()
         || !contact.address.is_empty()
         || !fallback_email.is_empty()
-        || online_resource.is_some();
+        || !online_resource.is_empty();
     if need_contact_info {
         w.write_event(Event::Start(BytesStart::new("ows:ContactInfo")))
             .map_err(xml_err)?;
@@ -197,9 +203,9 @@ fn write_service_contact<W: std::io::Write>(
             w.write_event(Event::End(BytesEnd::new("ows:Address")))
                 .map_err(xml_err)?;
         }
-        if let Some(href) = online_resource {
+        if !online_resource.is_empty() {
             let mut or = BytesStart::new("ows:OnlineResource");
-            or.push_attribute(("xlink:href", href));
+            or.push_attribute(("xlink:href", online_resource));
             w.write_event(Event::Empty(or)).map_err(xml_err)?;
         }
         w.write_event(Event::End(BytesEnd::new("ows:ContactInfo")))
@@ -210,29 +216,22 @@ fn write_service_contact<W: std::io::Write>(
     Ok(())
 }
 
-fn write_operations_metadata<W: std::io::Write>(w: &mut Writer<W>, cfg: &Config) -> Result<(), WmtsError> {
-    // when an online resource is configured, advertise the canonical
-    // DCP/HTTP/Get binding pointing at it. otherwise emit empty Operation
-    // elements - clients fall back to the request URL they reached the
-    // service on, which is the common WMTS deployment practice.
-    let online_href = cfg.service.ows.online_resource.as_deref();
+fn write_operations_metadata<W: std::io::Write>(w: &mut Writer<W>, online_href: &str) -> Result<(), WmtsError> {
     w.write_event(Event::Start(BytesStart::new("ows:OperationsMetadata")))
         .map_err(xml_err)?;
     for op in ["GetCapabilities", "GetTile"] {
         let mut o = BytesStart::new("ows:Operation");
         o.push_attribute(("name", op));
         w.write_event(Event::Start(o)).map_err(xml_err)?;
-        if let Some(href) = online_href {
-            w.write_event(Event::Start(BytesStart::new("ows:DCP")))
-                .map_err(xml_err)?;
-            w.write_event(Event::Start(BytesStart::new("ows:HTTP")))
-                .map_err(xml_err)?;
-            let mut get = BytesStart::new("ows:Get");
-            get.push_attribute(("xlink:href", href));
-            w.write_event(Event::Empty(get)).map_err(xml_err)?;
-            w.write_event(Event::End(BytesEnd::new("ows:HTTP"))).map_err(xml_err)?;
-            w.write_event(Event::End(BytesEnd::new("ows:DCP"))).map_err(xml_err)?;
-        }
+        w.write_event(Event::Start(BytesStart::new("ows:DCP")))
+            .map_err(xml_err)?;
+        w.write_event(Event::Start(BytesStart::new("ows:HTTP")))
+            .map_err(xml_err)?;
+        let mut get = BytesStart::new("ows:Get");
+        get.push_attribute(("xlink:href", online_href));
+        w.write_event(Event::Empty(get)).map_err(xml_err)?;
+        w.write_event(Event::End(BytesEnd::new("ows:HTTP"))).map_err(xml_err)?;
+        w.write_event(Event::End(BytesEnd::new("ows:DCP"))).map_err(xml_err)?;
         w.write_event(Event::End(BytesEnd::new("ows:Operation")))
             .map_err(xml_err)?;
     }

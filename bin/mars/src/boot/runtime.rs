@@ -10,6 +10,7 @@ use anyhow::{Context, Result, anyhow};
 use futures_util::StreamExt;
 use mars_bin_shared::{build_store_and_publisher, build_stylesheet, load_fonts};
 use mars_config::{Config, PngCompression as ConfigPngCompression};
+use mars_ows_common::PublicUrl;
 use mars_render::{PngCompression as RenderPngCompression, TinySkiaEncoder, TinySkiaRenderer};
 use mars_runtime::{Deps as RuntimeDeps, Runtime, RuntimeState, run_manifest_reload_loop};
 use mars_store::{LocalCache, ManifestStore};
@@ -104,12 +105,26 @@ pub(crate) async fn run(cfg: Arc<Config>, shutdown: CancellationToken) -> Result
     });
 
     let initial_manifest_for_caps = manifest_opt.clone().unwrap_or_else(|| empty_manifest(&cfg));
-    let initial_wms_caps_130 = mars_wms::capabilities_xml(&cfg, &initial_manifest_for_caps, mars_wms::WmsVersion::V130)
-        .map_err(|e| anyhow!("wms 1.3.0 capabilities: {e}"))?;
-    let initial_wms_caps_111 = mars_wms::capabilities_xml(&cfg, &initial_manifest_for_caps, mars_wms::WmsVersion::V111)
-        .map_err(|e| anyhow!("wms 1.1.1 capabilities: {e}"))?;
-    let initial_wmts_caps =
-        mars_wmts::capabilities_xml(&cfg, &initial_manifest_for_caps).map_err(|e| anyhow!("wmts capabilities: {e}"))?;
+    // bootstrap public-url placeholder. capabilities are re-rendered per
+    // request once the forwarded-headers middleware lands; this initial
+    // value only exists so the cache is non-empty before the first request.
+    let bootstrap_public = bootstrap_public_url(&listen);
+    let initial_wms_caps_130 = mars_wms::capabilities_xml(
+        &cfg,
+        &initial_manifest_for_caps,
+        mars_wms::WmsVersion::V130,
+        &bootstrap_public,
+    )
+    .map_err(|e| anyhow!("wms 1.3.0 capabilities: {e}"))?;
+    let initial_wms_caps_111 = mars_wms::capabilities_xml(
+        &cfg,
+        &initial_manifest_for_caps,
+        mars_wms::WmsVersion::V111,
+        &bootstrap_public,
+    )
+    .map_err(|e| anyhow!("wms 1.1.1 capabilities: {e}"))?;
+    let initial_wmts_caps = mars_wmts::capabilities_xml(&cfg, &initial_manifest_for_caps, &bootstrap_public)
+        .map_err(|e| anyhow!("wmts capabilities: {e}"))?;
     let caps_bundle = mars_http::CapabilitiesBundle {
         wms: mars_http::WmsCapabilitiesHandles {
             v111: mars_http::capabilities_handle(initial_wms_caps_111),
@@ -122,6 +137,7 @@ pub(crate) async fn run(cfg: Arc<Config>, shutdown: CancellationToken) -> Result
         manifests.clone(),
         cfg.clone(),
         caps_bundle.clone(),
+        bootstrap_public.clone(),
         metrics.clone(),
         shutdown.clone(),
     ));
@@ -185,6 +201,7 @@ async fn rebuild_capabilities_loop(
     manifests: Arc<dyn ManifestStore>,
     cfg: Arc<Config>,
     handles: mars_http::CapabilitiesBundle,
+    public: PublicUrl,
     metrics: mars_observability::Metrics,
     shutdown: CancellationToken,
 ) {
@@ -213,27 +230,37 @@ async fn rebuild_capabilities_loop(
                 continue;
             }
         };
-        match mars_wms::capabilities_xml(&cfg, &manifest, mars_wms::WmsVersion::V130) {
+        match mars_wms::capabilities_xml(&cfg, &manifest, mars_wms::WmsVersion::V130, &public) {
             Ok(body) => handles.wms.v130.store(Arc::new(mars_http::CapabilitiesDoc::new(body))),
             Err(e) => {
                 metrics.inc_capabilities_rebuild_failures();
                 tracing::error!(error = %e, "capabilities: wms 1.3.0 rebuild failed");
             }
         }
-        match mars_wms::capabilities_xml(&cfg, &manifest, mars_wms::WmsVersion::V111) {
+        match mars_wms::capabilities_xml(&cfg, &manifest, mars_wms::WmsVersion::V111, &public) {
             Ok(body) => handles.wms.v111.store(Arc::new(mars_http::CapabilitiesDoc::new(body))),
             Err(e) => {
                 metrics.inc_capabilities_rebuild_failures();
                 tracing::error!(error = %e, "capabilities: wms 1.1.1 rebuild failed");
             }
         }
-        match mars_wmts::capabilities_xml(&cfg, &manifest) {
+        match mars_wmts::capabilities_xml(&cfg, &manifest, &public) {
             Ok(body) => handles.wmts.store(Arc::new(mars_http::CapabilitiesDoc::new(body))),
             Err(e) => {
                 metrics.inc_capabilities_rebuild_failures();
                 tracing::error!(error = %e, "capabilities: wmts rebuild failed");
             }
         }
+    }
+}
+
+/// Bootstrap public URL: scheme `http` against the listen address. The
+/// per-request middleware overrides this once requests start flowing.
+fn bootstrap_public_url(listen: &SocketAddr) -> PublicUrl {
+    PublicUrl {
+        scheme: "http".to_owned(),
+        host: listen.to_string(),
+        prefix: String::new(),
     }
 }
 
