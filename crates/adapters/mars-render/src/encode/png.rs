@@ -5,19 +5,19 @@ use std::cell::RefCell;
 use mars_render_port::{EncodeError, Pixmap};
 
 use super::demultiply_into;
-use crate::PngCompression;
+use crate::Compression;
 
 thread_local! {
     static SCRATCH: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
 }
 
-pub(crate) fn encode_png(pm: &Pixmap, compression: PngCompression) -> Result<Vec<u8>, EncodeError> {
+pub(crate) fn encode_png(pm: &Pixmap, compression: Compression) -> Result<Vec<u8>, EncodeError> {
     let mut out = Vec::with_capacity(pm.premultiplied_rgba.len() / 2);
     {
         let mut enc = ::png::Encoder::new(&mut out, pm.width, pm.height);
         enc.set_color(::png::ColorType::Rgba);
         enc.set_depth(::png::BitDepth::Eight);
-        enc.set_compression(compression.to_png());
+        compression.apply(&mut enc);
         let mut writer = enc
             .write_header()
             .map_err(|e| EncodeError::Backend(format!("png header: {e}")))?;

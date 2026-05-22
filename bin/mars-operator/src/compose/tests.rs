@@ -187,6 +187,33 @@ fn empty_service_reprojection_falls_back_to_cluster() {
 }
 
 #[test]
+fn compression_default_is_fast_when_unset_everywhere() {
+    let svc = svc_with(vec!["kf_postgis".into()], None);
+    let cluster = minimal_cluster();
+    let cfg = compose_config(&svc, &cluster, minimal_def()).expect("ok");
+    assert_eq!(cfg.render.compression, mars_config::Compression::Fast);
+}
+
+#[test]
+fn service_compression_overrides_cluster_default() {
+    let mut svc = svc_with(vec!["kf_postgis".into()], None);
+    svc.spec.compression = Some(crate::crd::spec::Compression::Compact);
+    let mut cluster = minimal_cluster();
+    cluster.spec.defaults.render = Some(json!({ "compression": "balanced" }));
+    let cfg = compose_config(&svc, &cluster, minimal_def()).expect("ok");
+    assert_eq!(cfg.render.compression, mars_config::Compression::Compact);
+}
+
+#[test]
+fn cluster_compression_default_applies_when_service_unset() {
+    let svc = svc_with(vec!["kf_postgis".into()], None);
+    let mut cluster = minimal_cluster();
+    cluster.spec.defaults.render = Some(json!({ "compression": "balanced" }));
+    let cfg = compose_config(&svc, &cluster, minimal_def()).expect("ok");
+    assert_eq!(cfg.render.compression, mars_config::Compression::Balanced);
+}
+
+#[test]
 fn catalog_entry_missing_id_is_typed_error() {
     let cluster = cluster_with(MarsServiceClusterSpec {
         sources_catalog: vec![json!({ "native_crs": "EPSG:25832", "type": "postgis", "dsn": "x" })],

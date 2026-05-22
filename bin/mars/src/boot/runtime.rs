@@ -9,9 +9,9 @@ use std::time::Duration;
 use anyhow::{Context, Result, anyhow};
 use futures_util::StreamExt;
 use mars_bin_shared::{build_store_and_publisher, build_stylesheet, load_fonts};
-use mars_config::{Config, PngCompression as ConfigPngCompression};
+use mars_config::{Compression as ConfigCompression, Config};
 use mars_ows_common::PublicUrl;
-use mars_render::{PngCompression as RenderPngCompression, TinySkiaEncoder, TinySkiaRenderer};
+use mars_render::{Compression as RenderCompression, TinySkiaEncoder, TinySkiaRenderer};
 use mars_runtime::{Deps as RuntimeDeps, Runtime, RuntimeState, run_manifest_reload_loop};
 use mars_store::{LocalCache, ManifestStore};
 use mars_store_fs::FsCache;
@@ -48,7 +48,7 @@ pub(crate) async fn run(cfg: Arc<Config>, shutdown: CancellationToken) -> Result
             )),
             encoder: Arc::new(TinySkiaEncoder::new(
                 cfg.render.jpeg_quality,
-                map_png_compression(cfg.render.png_compression),
+                map_compression(cfg.render.compression),
             )),
             metrics: metrics.clone(),
             fonts,
@@ -276,13 +276,11 @@ fn empty_manifest(cfg: &Config) -> Manifest {
     Manifest::empty(0, cfg.service.name.clone())
 }
 
-fn map_png_compression(c: ConfigPngCompression) -> RenderPngCompression {
+fn map_compression(c: ConfigCompression) -> RenderCompression {
     match c {
-        ConfigPngCompression::None => RenderPngCompression::None,
-        ConfigPngCompression::Fastest => RenderPngCompression::Fastest,
-        ConfigPngCompression::Fast => RenderPngCompression::Fast,
-        ConfigPngCompression::Balanced => RenderPngCompression::Balanced,
-        ConfigPngCompression::High => RenderPngCompression::High,
+        ConfigCompression::Fast => RenderCompression::Fast,
+        ConfigCompression::Balanced => RenderCompression::Balanced,
+        ConfigCompression::Compact => RenderCompression::Compact,
     }
 }
 

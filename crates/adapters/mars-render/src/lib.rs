@@ -123,32 +123,39 @@ fn font_err_to_render(e: FontError) -> RenderError {
     RenderError::Backend(format!("font: {e}"))
 }
 
-/// PNG deflate level used by [`TinySkiaEncoder`]. Variants intentionally
-/// mirror `png::Compression` so a config layer (e.g. `mars-config`) can carry
-/// the same enum shape without depending on the `png` crate.
+/// PNG encoder tuning. `Fast` keeps the upstream `png` crate's fdeflate
+/// fast path paired with `Filter::Adaptive` - sub-ms encode for typical
+/// tile sizes, larger payload. `Balanced` and `Compact` switch to
+/// `Filter::NoFilter` (which the `Adaptive` heuristic cannot select but
+/// is the best filter for vector-rendered map content with long
+/// constant-colour runs) and crank deflate, trading encode CPU for
+/// smaller bodies.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum PngCompression {
-    /// No compression. Largest files, fastest encode.
-    None,
-    /// Lightest compression (≈ deflate level 1 via fdeflate's fast path).
-    Fastest,
-    /// Solid speed/ratio tradeoff suited to ephemeral tile responses.
+pub enum Compression {
+    /// FdeflateUltraFast + Adaptive filter. Lowest encode latency.
     #[default]
     Fast,
-    /// Default of the `png` crate (≈ deflate level 6).
+    /// Deflate level 6 + `Filter::NoFilter`. Noticeably smaller payloads;
+    /// encode CPU rises with image size and edge density.
     Balanced,
-    /// Smallest output, slowest encode.
-    High,
+    /// Deflate level 9 + `Filter::NoFilter`. Smallest payloads, highest
+    /// encode CPU.
+    Compact,
 }
 
-impl PngCompression {
-    pub(crate) fn to_png(self) -> png::Compression {
+impl Compression {
+    pub(crate) fn apply<W: std::io::Write>(self, enc: &mut png::Encoder<'_, W>) {
+        use png::{Compression as PngCompression, DeflateCompression, Filter};
         match self {
-            Self::None => png::Compression::NoCompression,
-            Self::Fastest => png::Compression::Fastest,
-            Self::Fast => png::Compression::Fast,
-            Self::Balanced => png::Compression::Balanced,
-            Self::High => png::Compression::High,
+            Self::Fast => enc.set_compression(PngCompression::Fast),
+            Self::Balanced => {
+                enc.set_deflate_compression(DeflateCompression::Level(6));
+                enc.set_filter(Filter::NoFilter);
+            }
+            Self::Compact => {
+                enc.set_deflate_compression(DeflateCompression::Level(9));
+                enc.set_filter(Filter::NoFilter);
+            }
         }
     }
 }
@@ -156,22 +163,22 @@ impl PngCompression {
 /// PNG, JPEG and WebP encoder. Lives next to the rasteriser so the in-process
 /// pipeline does not pay an extra copy crossing crate boundaries.
 ///
-/// JPEG quality and PNG deflate level are captured at construction so they
-/// don't have to leak into the [`Encoder::encode`] trait signature. WebP is
-/// lossless and carries no tuning knob.
+/// JPEG quality and PNG compression preset are captured at construction so
+/// they don't have to leak into the [`Encoder::encode`] trait signature.
+/// WebP is lossless and carries no tuning knob.
 #[derive(Debug, Clone, Copy)]
 pub struct TinySkiaEncoder {
     jpeg_quality: u8,
-    png_compression: PngCompression,
+    compression: Compression,
 }
 
 impl TinySkiaEncoder {
-    /// Construct with configured jpeg quality (1-100) and PNG deflate level.
+    /// Construct with configured jpeg quality (1-100) and PNG compression preset.
     #[must_use]
-    pub fn new(jpeg_quality: u8, png_compression: PngCompression) -> Self {
+    pub fn new(jpeg_quality: u8, compression: Compression) -> Self {
         Self {
             jpeg_quality,
-            png_compression,
+            compression,
         }
     }
 }
@@ -180,7 +187,7 @@ impl Default for TinySkiaEncoder {
     fn default() -> Self {
         Self {
             jpeg_quality: 85,
-            png_compression: PngCompression::default(),
+            compression: Compression::default(),
         }
     }
 }
@@ -188,7 +195,7 @@ impl Default for TinySkiaEncoder {
 impl Encoder for TinySkiaEncoder {
     fn encode(&self, pixmap: &Pixmap, format: ImageFormat) -> Result<Vec<u8>, EncodeError> {
         match format {
-            ImageFormat::Png => encode::encode_png(pixmap, self.png_compression),
+            ImageFormat::Png => encode::encode_png(pixmap, self.compression),
             ImageFormat::Jpeg => encode::encode_jpeg(pixmap, self.jpeg_quality),
             ImageFormat::Webp => encode::encode_webp(pixmap),
         }

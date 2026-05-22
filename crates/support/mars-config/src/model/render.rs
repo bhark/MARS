@@ -5,24 +5,24 @@ use serde::{Deserialize, Serialize};
 use crate::ConfigError;
 use crate::units;
 
-/// PNG deflate level. Mirrors `png::Compression` so the adapter can map it
-/// without depending on this crate. `Fast` is the right default for ephemeral
-/// tile output: ~5-10x quicker than `Balanced` for ~10-15% larger payloads.
+/// PNG encoder preset. `fast` keeps fdeflate's ultra-fast path paired with
+/// the upstream adaptive filter heuristic - sub-millisecond encode for
+/// typical tile sizes. `balanced` and `compact` switch to `Filter::NoFilter`
+/// (which the adaptive heuristic cannot select but is optimal for
+/// vector-rendered map content) and crank deflate, trading encode CPU
+/// for noticeably smaller payloads. Choose `balanced` or `compact` when
+/// CDN egress dominates the cost profile.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, Default, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-pub enum PngCompression {
-    /// No compression. Largest files, fastest encode.
-    None,
-    /// Lightest compression (≈ deflate level 1 via fdeflate's fast path).
-    Fastest,
-    /// Solid speed/ratio tradeoff suited to ephemeral tile responses.
+pub enum Compression {
+    /// FdeflateUltraFast + adaptive filter. Lowest encode latency.
     #[default]
     Fast,
-    /// Default of the `png` crate (≈ deflate level 6).
+    /// Deflate level 6 + `NoFilter`. Smaller payloads, higher encode CPU.
     Balanced,
-    /// Smallest output, slowest encode.
-    High,
+    /// Deflate level 9 + `NoFilter`. Smallest payloads, highest encode CPU.
+    Compact,
 }
 
 /// Renderer / encoder configuration.
@@ -40,10 +40,11 @@ pub struct Render {
     /// minus a 256 MiB reservation. Outside a cgroup the fallback is 512 MiB.
     #[serde(default)]
     pub pixel_budget: Option<String>,
-    /// PNG deflate level. Defaults to `fast`; `balanced` matches the upstream
-    /// `png` crate default if exact byte parity with older renders is needed.
+    /// PNG encoder preset. `fast` (default) prioritises encode latency;
+    /// `balanced` and `compact` trade higher encode CPU for noticeably
+    /// smaller payloads.
     #[serde(default)]
-    pub png_compression: PngCompression,
+    pub compression: Compression,
     /// Maximum number of page artifacts fetched concurrently per layer
     /// during a single render. The render and GFI paths preserve page-key
     /// order across the fetch fan-out, so this caps in-flight store /
@@ -109,7 +110,7 @@ impl Default for Render {
         Self {
             jpeg_quality: default_jpeg_quality(),
             pixel_budget: None,
-            png_compression: PngCompression::default(),
+            compression: Compression::default(),
             page_fetch_concurrency: default_page_fetch_concurrency(),
             render_pool_size: 0,
             xyz_client: XyzClient::default(),

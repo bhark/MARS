@@ -1,6 +1,6 @@
 use crate::SourceId;
 use crate::model::{
-    ArtifactStore, BindingKind, Compiler, PngCompression, Render, SimplifierKind, SourceBinding, StoreCompatibility,
+    ArtifactStore, BindingKind, Compiler, Compression, Render, SimplifierKind, SourceBinding, StoreCompatibility,
 };
 use crate::model::{DEFAULT_PAGE_SIZE_TARGET_BYTES, DEFAULT_RECONCILE_EVERY_CYCLES, DEFAULT_SIDECAR_SIZE_WARN_BYTES};
 
@@ -28,28 +28,35 @@ fn minimal_binding() -> SourceBinding {
 }
 
 #[test]
-fn render_png_compression_yaml_roundtrip() {
+fn render_compression_yaml_roundtrip() {
     // unset → default (Fast)
     let yaml = "jpeg_quality: 85\npixel_budget: 256MiB\n";
     let r: Render = serde_yaml_ng::from_str(yaml).unwrap();
-    assert_eq!(r.png_compression, PngCompression::Fast);
+    assert_eq!(r.compression, Compression::Fast);
 
     // each variant deserialises from its lowercase wire form
     for (s, expected) in [
-        ("none", PngCompression::None),
-        ("fastest", PngCompression::Fastest),
-        ("fast", PngCompression::Fast),
-        ("balanced", PngCompression::Balanced),
-        ("high", PngCompression::High),
+        ("fast", Compression::Fast),
+        ("balanced", Compression::Balanced),
+        ("compact", Compression::Compact),
     ] {
-        let yaml = format!("jpeg_quality: 85\npixel_budget: 256MiB\npng_compression: {s}\n");
+        let yaml = format!("jpeg_quality: 85\npixel_budget: 256MiB\ncompression: {s}\n");
         let r: Render = serde_yaml_ng::from_str(&yaml).unwrap();
-        assert_eq!(r.png_compression, expected, "variant {s}");
+        assert_eq!(r.compression, expected, "variant {s}");
     }
 
     // unknown variant must be rejected
-    let yaml = "jpeg_quality: 85\npixel_budget: 256MiB\npng_compression: crunchy\n";
+    let yaml = "jpeg_quality: 85\npixel_budget: 256MiB\ncompression: crunchy\n";
     assert!(serde_yaml_ng::from_str::<Render>(yaml).is_err());
+
+    // old field name no longer recognised
+    let yaml = "jpeg_quality: 85\npixel_budget: 256MiB\npng_compression: balanced\n";
+    let r: Render = serde_yaml_ng::from_str(yaml).unwrap();
+    assert_eq!(
+        r.compression,
+        Compression::Fast,
+        "renamed field must not be silently accepted"
+    );
 }
 
 #[test]

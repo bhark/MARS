@@ -6,7 +6,7 @@ package mars_schema
 	// total in-flight raw-pixmap memory budget, unit-suffixed (`512MiB`).
 	// omit for cgroup auto-sizing.
 	pixel_budget?:   string
-	png_compression?: "none" | "fastest" | "fast" | "balanced" | "high" | *"fast"
+	compression?: "fast" | "balanced" | "compact" | *"fast"
 	page_fetch_concurrency?: int & >=1 | *16
 	// rayon pool size for paint + encode. 0 = auto-size to physical cores.
 	render_pool_size?: int & >=0 | *0

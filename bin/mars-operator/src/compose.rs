@@ -81,7 +81,7 @@ pub(crate) fn compose_config(
         from_optional_field(cluster.spec.reprojection.as_ref(), "reprojection", "Reprojection")?;
     let observability: Observability =
         from_optional_field(cluster.spec.observability.as_ref(), "observability", "Observability")?;
-    let render: Render = from_optional_field(cluster.spec.defaults.render.as_ref(), "defaults.render", "Render")?;
+    let mut render: Render = from_optional_field(cluster.spec.defaults.render.as_ref(), "defaults.render", "Render")?;
     let compiler: Compiler =
         from_optional_field(cluster.spec.defaults.compiler.as_ref(), "defaults.compiler", "Compiler")?;
 
@@ -90,6 +90,11 @@ pub(crate) fn compose_config(
     // default happens inside mars_config::compose.
     if let Some(spec_repro) = svc.spec.reprojection.as_ref() {
         def.reprojection = from_value_field(spec_repro, "spec.reprojection", "Reprojection")?;
+    }
+
+    // service-level compression preset wins over cluster default.
+    if let Some(comp) = svc.spec.compression {
+        render.compression = comp.into();
     }
 
     let deployment = Deployment {

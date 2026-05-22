@@ -7,7 +7,7 @@ use std::hint::black_box;
 use std::sync::Arc;
 
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
-use mars_render::{TinySkiaEncoder, TinySkiaRenderer};
+use mars_render::{Compression, TinySkiaEncoder, TinySkiaRenderer};
 use mars_render_port::{Canvas, DrawOp, Encoder, ImageFormat, Path as PortPath, Pixmap, Renderer, Subpath};
 use mars_style::{Colour, FillPaint, ResolvedStyle, Style};
 
@@ -163,7 +163,7 @@ fn make_pixmap(w: u32, h: u32) -> Pixmap {
 }
 
 fn bench_encode(c: &mut Criterion) {
-    let encoder = TinySkiaEncoder::new(80, mars_render::PngCompression::Fast);
+    let encoder = TinySkiaEncoder::new(80, Compression::Fast);
 
     let mut group = c.benchmark_group("render_encode");
     for (label, w, h) in [("256x256", 256u32, 256u32), ("1024x1024", 1024, 1024)] {
@@ -189,22 +189,20 @@ fn bench_encode(c: &mut Criterion) {
     group.finish();
 }
 
-/// sweep PNG deflate levels at 256x256 and 1024x1024 so the report shows
-/// time-vs-output-size for each level. Stage 5 reads this to pick a
-/// production default; the current default is `Fast` (deflate level 1)
-/// which the bench will validate against `Fastest` and the slower options.
-fn bench_encode_png_compression_sweep(c: &mut Criterion) {
-    use mars_render::PngCompression;
-
-    let levels: &[(&str, PngCompression)] = &[
-        ("none", PngCompression::None),
-        ("fastest", PngCompression::Fastest),
-        ("fast", PngCompression::Fast),
-        ("balanced", PngCompression::Balanced),
-        ("high", PngCompression::High),
+/// sweep PNG compression presets at 256x256 and 1024x1024 to surface the
+/// latency curve. note: the `make_pixmap` input is an opaque gradient -
+/// not representative of map-tile transparency profiles - so the size
+/// relationship between presets is content-dependent here. the size-win
+/// claim for `Balanced` / `Compact` is asserted in the unit test on a
+/// sparse pixmap, not in this bench.
+fn bench_encode_compression_sweep(c: &mut Criterion) {
+    let levels: &[(&str, Compression)] = &[
+        ("fast", Compression::Fast),
+        ("balanced", Compression::Balanced),
+        ("compact", Compression::Compact),
     ];
 
-    let mut group = c.benchmark_group("render_encode_png_sweep");
+    let mut group = c.benchmark_group("render_encode_compression_sweep");
     for (label, w, h) in [("256x256", 256u32, 256u32), ("1024x1024", 1024, 1024)] {
         let pm = make_pixmap(w, h);
         group.throughput(Throughput::Bytes((w * h * 4) as u64));
@@ -230,6 +228,6 @@ criterion_group!(
     bench_draw_polygons,
     bench_draw_lines,
     bench_encode,
-    bench_encode_png_compression_sweep
+    bench_encode_compression_sweep
 );
 criterion_main!(benches);

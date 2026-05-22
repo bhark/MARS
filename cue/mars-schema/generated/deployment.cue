@@ -330,6 +330,20 @@ package mars_schema_generated
 		...
 	}
 
+	// PNG encoder preset. `fast` keeps fdeflate's ultra-fast path
+	// paired with
+	// the upstream adaptive filter heuristic - sub-millisecond encode
+	// for
+	// typical tile sizes. `balanced` and `compact` switch to
+	// `Filter::NoFilter`
+	// (which the adaptive heuristic cannot select but is optimal for
+	// vector-rendered map content) and crank deflate, trading encode
+	// CPU
+	// for noticeably smaller payloads. Choose `balanced` or `compact`
+	// when
+	// CDN egress dominates the cost profile.
+	#Compression: matchN(1, ["fast", "balanced", "compact"])
+
 	// CRS authority code, e.g. `EPSG:25832`. dedup axis.
 	#CrsCode: string
 
@@ -359,14 +373,6 @@ package mars_schema_generated
 		tracing?: matchN(>=1, [#TracingConfig, null])
 		...
 	}
-
-	// PNG deflate level. Mirrors `png::Compression` so the adapter
-	// can map it
-	// without depending on this crate. `Fast` is the right default
-	// for ephemeral
-	// tile output: ~5-10x quicker than `Balanced` for ~10-15% larger
-	// payloads.
-	#PngCompression: matchN(1, ["none", "fastest", "fast", "balanced", "high"])
 
 	// PostGIS-backed source configuration.
 	#PostgisBackend: {
@@ -408,6 +414,12 @@ package mars_schema_generated
 
 	// Renderer / encoder configuration.
 	#Render: {
+		// PNG encoder preset. `fast` (default) prioritises encode
+		// latency;
+		// `balanced` and `compact` trade higher encode CPU for noticeably
+		// smaller payloads.
+		compression?: #Compression
+
 		// JPEG quality, 1-100. Defaults to 85.
 		jpeg_quality?: int & <=255 & >=0
 
@@ -431,12 +443,6 @@ package mars_schema_generated
 		// minus a 256 MiB reservation. Outside a cgroup the fallback is
 		// 512 MiB.
 		pixel_budget?: null | string
-
-		// PNG deflate level. Defaults to `fast`; `balanced` matches the
-		// upstream
-		// `png` crate default if exact byte parity with older renders is
-		// needed.
-		png_compression?: #PngCompression
 
 		// CPU thread pool size for paint + encode. Paint and encode run
 		// on a

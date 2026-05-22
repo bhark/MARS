@@ -66,6 +66,40 @@ pub(crate) struct MarsServiceSpec {
     /// fine.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) artifact_store_credentials_ref: Option<LocalObjectReferenceSpec>,
+
+    /// PNG encoder tuning. `fast` (default) optimises encode latency;
+    /// `balanced` and `compact` trade higher encode CPU for noticeably
+    /// smaller payloads, useful when CDN egress dominates the cost profile.
+    ///
+    /// Cluster-wide default lives at `MarsServiceCluster.spec.defaults.render
+    /// .compression` (nested under the opaque render block on that CR); this
+    /// per-service field overrides it. When both are unset the runtime
+    /// default is `fast`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) compression: Option<Compression>,
+}
+
+/// PNG encoder preset surfaced on `MarsServiceSpec`. Mirrors
+/// `mars_config::Compression` shape - the operator keeps a local copy so
+/// the CRD's `JsonSchema` derivation does not require enabling the
+/// `schemars` feature on `mars-config` (which would pull the dep into
+/// every consumer of the config crate, violating its opt-in stance).
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Compression {
+    Fast,
+    Balanced,
+    Compact,
+}
+
+impl From<Compression> for mars_config::Compression {
+    fn from(c: Compression) -> Self {
+        match c {
+            Compression::Fast => mars_config::Compression::Fast,
+            Compression::Balanced => mars_config::Compression::Balanced,
+            Compression::Compact => mars_config::Compression::Compact,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema)]
