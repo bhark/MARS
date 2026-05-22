@@ -144,6 +144,12 @@ pub(crate) struct Condition {
     pub(crate) reason: String,
     pub(crate) message: String,
     pub(crate) last_transition_time: String,
+    /// Generation of the CR at which this condition was last evaluated.
+    /// K8s convention: consumers compare against `metadata.generation` to
+    /// know whether the condition reflects the desired-state revision they
+    /// are looking at.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) observed_generation: Option<i64>,
 }
 
 /// Admission-time validation of `MarsServiceSpec`. Returned errors are typed

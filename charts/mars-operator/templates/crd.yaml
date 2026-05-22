@@ -696,6 +696,15 @@ spec:
                       type: string
                     message:
                       type: string
+                    observedGeneration:
+                      description: |-
+                        Generation of the CR at which this condition was last evaluated.
+                        K8s convention: consumers compare against `metadata.generation` to
+                        know whether the condition reflects the desired-state revision they
+                        are looking at.
+                      format: int64
+                      nullable: true
+                      type: integer
                     reason:
                       type: string
                     status:

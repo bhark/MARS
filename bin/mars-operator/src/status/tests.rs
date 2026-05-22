@@ -122,6 +122,15 @@ fn happy_path_populates_definition_observed() {
 }
 
 #[test]
+fn compute_stamps_observed_generation_onto_every_condition() {
+    let s = compute(baseline_inputs(Resolution::Resolved, Resolution::Resolved));
+    assert!(!s.conditions.is_empty());
+    for c in &s.conditions {
+        assert_eq!(c.observed_generation, Some(7), "type {} missing generation", c.type_);
+    }
+}
+
+#[test]
 fn observed_cleared_when_caller_omits_it() {
     let inputs = baseline_inputs(
         Resolution::Failed {

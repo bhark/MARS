@@ -4,7 +4,7 @@
 
 use k8s_openapi::api::apps::v1::Deployment;
 
-use crate::conditions::{condition, merge_conditions, raw_condition};
+use crate::conditions::{condition, merge_conditions, raw_condition, stamp_observed_generation};
 use crate::crd::spec::{Condition, DefinitionObserved, DefinitionStatus, MarsServiceStatus};
 
 /// kubectl-rollout-status semantics: a Deployment is "available" only when
@@ -186,10 +186,13 @@ pub(crate) fn compute(inputs: StatusInputs<'_>) -> MarsServiceStatus {
         "Reconciling"
     };
 
+    let mut conditions = merge_conditions(inputs.prev_conditions, conditions);
+    stamp_observed_generation(&mut conditions, inputs.observed_generation);
+
     MarsServiceStatus {
         phase: Some(phase.into()),
         observed_generation: Some(inputs.observed_generation),
-        conditions: merge_conditions(inputs.prev_conditions, conditions),
+        conditions,
         definition: inputs.definition_observed.map(|o| DefinitionStatus {
             observed: DefinitionObserved {
                 adapter: o.adapter.into(),

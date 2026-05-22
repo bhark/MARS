@@ -77,6 +77,17 @@ pub(crate) fn raw_condition(type_: &str, status: &str, reason: &str, message: &s
         reason: reason.into(),
         message: message.into(),
         last_transition_time: now_rfc3339(),
+        observed_generation: None,
+    }
+}
+
+/// Stamp the current CR generation onto every condition. observed_generation
+/// is independent of last_transition_time: the timestamp tracks the last
+/// status flip; the generation tracks which spec revision the condition was
+/// evaluated against. Always set to the current generation post-merge.
+pub(crate) fn stamp_observed_generation(conditions: &mut [Condition], generation: i64) {
+    for c in conditions {
+        c.observed_generation = Some(generation);
     }
 }
 
