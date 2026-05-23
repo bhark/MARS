@@ -95,6 +95,35 @@ async fn render_stage_carries_case_label_under_bench_scope() {
     assert!(stage_lines.iter().any(|l| l.contains("case=\"default\"")), "{text}");
 }
 
+#[test]
+fn features_metric_names_are_stable() {
+    // dashboards depend on these exact strings; treat them as public api.
+    assert_eq!(metrics::FEATURES_REQUESTS_TOTAL, "mars_features_requests_total");
+    assert_eq!(metrics::FEATURES_QUERY_SECONDS, "mars_features_query_seconds");
+    assert_eq!(metrics::FEATURES_DB_POOL_IN_USE, "mars_features_db_pool_in_use");
+    assert_eq!(metrics::FEATURES_ROWS_RETURNED, "mars_features_rows_returned");
+}
+
+#[test]
+fn features_op_label_values_are_stable() {
+    // wfs 2.0
+    assert_eq!(features_op::WFS_GET_CAPABILITIES, "wfs_get_capabilities");
+    assert_eq!(features_op::WFS_DESCRIBE_FEATURE_TYPE, "wfs_describe_feature_type");
+    assert_eq!(features_op::WFS_GET_FEATURE, "wfs_get_feature");
+    assert_eq!(features_op::WFS_GET_PROPERTY_VALUE, "wfs_get_property_value");
+    assert_eq!(features_op::WFS_LIST_STORED_QUERIES, "wfs_list_stored_queries");
+    assert_eq!(features_op::WFS_DESCRIBE_STORED_QUERIES, "wfs_describe_stored_queries");
+    // ogc api - features
+    assert_eq!(features_op::OGC_FEATURES_LANDING, "ogc_features_landing");
+    assert_eq!(features_op::OGC_FEATURES_CONFORMANCE, "ogc_features_conformance");
+    assert_eq!(features_op::OGC_FEATURES_COLLECTIONS, "ogc_features_collections");
+    assert_eq!(features_op::OGC_FEATURES_COLLECTION, "ogc_features_collection");
+    assert_eq!(features_op::OGC_FEATURES_QUERYABLES, "ogc_features_queryables");
+    assert_eq!(features_op::OGC_FEATURES_SCHEMA, "ogc_features_schema");
+    assert_eq!(features_op::OGC_FEATURES_ITEMS, "ogc_features_items");
+    assert_eq!(features_op::OGC_FEATURES_ITEM, "ogc_features_item");
+}
+
 #[cfg(feature = "bench")]
 #[test]
 fn render_stage_thread_local_bridge_is_picked_up() {

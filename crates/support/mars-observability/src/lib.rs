@@ -18,8 +18,8 @@ mod metric_names;
 use inner::MetricsInner;
 
 pub use metric_names::{
-    adapter, binding_rebuild_failure_reason, binding_rebuild_kind, cache_outcome, metrics, paint_subsystem,
-    rebalance_outcome, reject_reason, render_stage, status_class, store_op, truncate_reason,
+    adapter, binding_rebuild_failure_reason, binding_rebuild_kind, cache_outcome, features_op, metrics,
+    paint_subsystem, rebalance_outcome, reject_reason, render_stage, status_class, store_op, truncate_reason,
 };
 
 #[derive(Debug, thiserror::Error)]

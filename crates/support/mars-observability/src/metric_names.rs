@@ -121,6 +121,27 @@ pub mod metrics {
     /// encode format choice; ship-time visibility helps catch regressions
     /// in any of those axes.
     pub const RENDER_RESPONSE_BYTES: &str = "mars_render_response_bytes";
+
+    /// Counter labelled by `op` (see [`super::features_op`]), `collection`,
+    /// and `status` (see [`super::status_class`]) tracking WFS + OGC API
+    /// Features requests. One label vocabulary across both protocols so a
+    /// single dashboard panel covers the whole feature-delivery surface.
+    pub const FEATURES_REQUESTS_TOTAL: &str = "mars_features_requests_total";
+
+    /// Histogram labelled by `collection` tracking the wall-clock duration of
+    /// one feature query against the upstream PostgreSQL pool (the
+    /// `FeatureSource::query_items` call). Excludes encode and HTTP framing.
+    pub const FEATURES_QUERY_SECONDS: &str = "mars_features_query_seconds";
+
+    /// Gauge of currently-checked-out PostgreSQL connections held by the
+    /// feature-source pool. Pairs with [`FEATURES_QUERY_SECONDS`] to
+    /// distinguish pool saturation from slow queries.
+    pub const FEATURES_DB_POOL_IN_USE: &str = "mars_features_db_pool_in_use";
+
+    /// Counter labelled by `collection` tracking total rows returned to
+    /// clients across feature queries. Tracks payload weight independently
+    /// of request count so dense collections show up next to chatty ones.
+    pub const FEATURES_ROWS_RETURNED: &str = "mars_features_rows_returned";
 }
 
 /// Bounded label values for `mars_adapter_error_total{adapter}`. Adapter
@@ -248,6 +269,29 @@ pub mod binding_rebuild_failure_reason {
     /// preflight on a rebind, absent from the publication, etc.); the
     /// cycle skipped its rebuild and preserved prior pages.
     pub const BINDING_UNHEALTHY: &str = "binding_unhealthy";
+}
+
+/// Bounded label values for `mars_features_requests_total{op}`. Each value
+/// names one logical operation across WFS 2.0 and OGC API - Features so a
+/// single counter covers both protocols and dashboards do not have to know
+/// which surface served the request.
+pub mod features_op {
+    // wfs 2.0
+    pub const WFS_GET_CAPABILITIES: &str = "wfs_get_capabilities";
+    pub const WFS_DESCRIBE_FEATURE_TYPE: &str = "wfs_describe_feature_type";
+    pub const WFS_GET_FEATURE: &str = "wfs_get_feature";
+    pub const WFS_GET_PROPERTY_VALUE: &str = "wfs_get_property_value";
+    pub const WFS_LIST_STORED_QUERIES: &str = "wfs_list_stored_queries";
+    pub const WFS_DESCRIBE_STORED_QUERIES: &str = "wfs_describe_stored_queries";
+    // ogc api - features
+    pub const OGC_FEATURES_LANDING: &str = "ogc_features_landing";
+    pub const OGC_FEATURES_CONFORMANCE: &str = "ogc_features_conformance";
+    pub const OGC_FEATURES_COLLECTIONS: &str = "ogc_features_collections";
+    pub const OGC_FEATURES_COLLECTION: &str = "ogc_features_collection";
+    pub const OGC_FEATURES_QUERYABLES: &str = "ogc_features_queryables";
+    pub const OGC_FEATURES_SCHEMA: &str = "ogc_features_schema";
+    pub const OGC_FEATURES_ITEMS: &str = "ogc_features_items";
+    pub const OGC_FEATURES_ITEM: &str = "ogc_features_item";
 }
 
 /// Bucket an HTTP status into one of `2xx/3xx/4xx/5xx/other`. We deliberately
