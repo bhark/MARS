@@ -133,6 +133,7 @@ fn binding_plan() -> BindingPlan {
         simplifier: mars_config::SimplifierKind::Naive,
         missing_page_policy: mars_config::MissingPagePolicy::Truncate,
         dsn: None,
+        dimensions: Vec::new(),
     }
 }
 

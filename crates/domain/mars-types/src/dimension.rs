@@ -17,8 +17,11 @@ use serde::{Deserialize, Serialize};
 /// dimensions; `Custom` carries any other DIM_* name the layer declares.
 /// kept as an enum (not a free-form string) so the parse + lookup paths are
 /// type-safe and the WMS surface can reject unknown names early.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case", tag = "kind", content = "name")]
+///
+/// serialised as the bare wire-name string (`"time"`, `"elevation"`, or the
+/// custom token) so the type is usable as a map key in `BTreeMap` /
+/// `HashMap` serde shapes.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum DimensionName {
     /// WMS `TIME=`.
@@ -41,11 +44,36 @@ impl DimensionName {
             Self::Custom(n) => n.as_str(),
         }
     }
+
+    /// inverse of [`Self::wire_name`]. `"time"` and `"elevation"` resolve to
+    /// the canonical variants; everything else lands as `Custom`. lowercases
+    /// the input so the round-trip stays stable.
+    #[must_use]
+    pub fn from_wire(s: &str) -> Self {
+        match s.to_ascii_lowercase().as_str() {
+            "time" => Self::Time,
+            "elevation" => Self::Elevation,
+            _ => Self::Custom(s.to_ascii_lowercase()),
+        }
+    }
 }
 
 impl fmt::Display for DimensionName {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.wire_name())
+    }
+}
+
+impl Serialize for DimensionName {
+    fn serialize<S: serde::Serializer>(&self, ser: S) -> Result<S::Ok, S::Error> {
+        ser.serialize_str(self.wire_name())
+    }
+}
+
+impl<'de> Deserialize<'de> for DimensionName {
+    fn deserialize<D: serde::Deserializer<'de>>(de: D) -> Result<Self, D::Error> {
+        let s = String::deserialize(de)?;
+        Ok(Self::from_wire(&s))
     }
 }
 
@@ -337,6 +365,42 @@ pub enum NumericStepError {
     /// step is zero or negative.
     #[error("numeric step must be positive")]
     NonPositive,
+}
+
+/// pick policy when the WMS request value lies between bucket boundaries.
+/// mirrors `mars_config::ResolveMode` (which lowers to this at compile time)
+/// so the runtime + capabilities surface stays free of the config crate.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub enum ResolveMode {
+    /// only an exact bucket boundary matches; anything else errors out.
+    Exact,
+    /// snap to the highest bucket <= the requested value. WMS default for
+    /// time ("latest snapshot before t").
+    #[default]
+    Floor,
+    /// snap to the nearest bucket (ties round down).
+    Nearest,
+}
+
+/// manifest-side per-dimension declaration. carries the shape the runtime
+/// and capabilities emitter need to talk about one dimension axis on one
+/// layer: the canonical name, an optional `units=` override, the default
+/// fallback value, and the resolve policy. mirrors the per-layer config
+/// declaration but stays in `mars-types` so manifest readers don't reach
+/// for `mars-config`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct DimensionDeclaration {
+    pub name: DimensionName,
+    /// `units=` attribute for capabilities. defaults to `ISO8601` for time,
+    /// `m` for elevation, empty for custom - resolved at config-load time.
+    pub unit: String,
+    /// fallback value when the request omits this dimension.
+    pub default: DimensionValue,
+    /// pick policy when the request value lies between buckets.
+    pub resolve: ResolveMode,
 }
 
 /// per-binding dimension projection. each entry tells the source adapter

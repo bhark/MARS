@@ -10,12 +10,16 @@
 //! Re-exported at the crate root as `mars_compiler::run_snapshot_from_plan`
 //! because external tests and benches pin that path.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::time::{Instant, SystemTime};
 
 use futures_util::StreamExt;
 use mars_source::{SourceBinding as PortBinding, SourceCollectionId};
-use mars_types::{BindingMetadata, LayerSidecarEntry, MANIFEST_FORMAT_VERSION, Manifest, PageEntry};
+use mars_types::{
+    BindingMetadata, DimensionName, DimensionValue, LayerDimensionMetadata, LayerId, LayerSidecarEntry,
+    MANIFEST_FORMAT_VERSION, Manifest, PageEntry,
+};
 
 use crate::disk_governor::DiskGovernor;
 use crate::memory_governor::MemoryGovernor;
@@ -92,7 +96,8 @@ async fn compile_one(
         binding_plan.native_crs.clone(),
     )?
     .with_filter(binding_plan.filter.clone())
-    .with_dsn(binding_plan.dsn.clone());
+    .with_dsn(binding_plan.dsn.clone())
+    .with_dimensions(binding_plan.dimensions.clone());
     let started = Instant::now();
     tracing::info!(
         target: "mars_compiler::compile",
@@ -178,6 +183,7 @@ fn assemble_manifest(
             .as_str()
             .cmp(b.key.binding_id.as_str())
             .then_with(|| a.key.level.cmp(&b.key.level))
+            .then_with(|| a.key.dim_tuple.cmp(&b.key.dim_tuple))
             .then_with(|| a.hilbert_range.0.cmp(&b.hilbert_range.0))
     });
     let sidecar_cmp = |a: &LayerSidecarEntry, b: &LayerSidecarEntry| {
@@ -186,10 +192,13 @@ fn assemble_manifest(
             .cmp(b.layer_id.as_str())
             .then_with(|| a.page_key.binding_id.as_str().cmp(b.page_key.binding_id.as_str()))
             .then_with(|| a.page_key.level.cmp(&b.page_key.level))
+            .then_with(|| a.page_key.dim_tuple.cmp(&b.page_key.dim_tuple))
             .then_with(|| a.page_key.page_id.cmp(&b.page_key.page_id))
     };
     class_sidecars.sort_by(sidecar_cmp);
     label_sidecars.sort_by(sidecar_cmp);
+
+    let dimension_metadata = build_dimension_metadata(bootstrap, &pages_meta);
 
     Manifest {
         format_version: MANIFEST_FORMAT_VERSION,
@@ -205,5 +214,53 @@ fn assemble_manifest(
         raster_layers: bootstrap.raster_layers.clone(),
         source_version: None,
         epoch: version,
+        dimension_metadata,
     }
+}
+
+#[cfg(test)]
+mod tests;
+
+/// Build `Manifest.dimension_metadata`: union the declared dimensions
+/// (from each layer plan) with the set of bucket values actually observed
+/// across the snapshot's pages. Layers with empty `dimensions` are skipped
+/// so dimension-free configs keep an empty map (and the field is elided
+/// from the wire form by serde).
+pub(crate) fn build_dimension_metadata(
+    bootstrap: &BootstrapPlan,
+    pages: &[PageEntry],
+) -> BTreeMap<LayerId, LayerDimensionMetadata> {
+    let mut out: BTreeMap<LayerId, LayerDimensionMetadata> = BTreeMap::new();
+    // map binding_id -> set of layer plans that source from it. multiple layers
+    // can share a binding (dedup enforces dimensions agree), so each layer
+    // accumulates buckets independently.
+    for layer in &bootstrap.layers {
+        if layer.dimensions.is_empty() {
+            continue;
+        }
+        let mut buckets: BTreeMap<DimensionName, BTreeSet<DimensionValue>> = BTreeMap::new();
+        for d in &layer.dimensions {
+            buckets.entry(d.name.clone()).or_default();
+        }
+        for page in pages.iter().filter(|p| p.key.binding_id == layer.binding_id) {
+            for (name, value) in page.key.dim_tuple.entries() {
+                buckets.entry(name.clone()).or_default().insert(value.clone());
+            }
+        }
+        // multiple bindings can feed one layer; merge into any existing entry.
+        out.entry(layer.layer_id.clone())
+            .and_modify(|e| {
+                for (name, set) in &buckets {
+                    e.available_buckets
+                        .entry(name.clone())
+                        .or_default()
+                        .extend(set.iter().cloned());
+                }
+            })
+            .or_insert_with(|| LayerDimensionMetadata {
+                dimensions: layer.dimensions.clone(),
+                available_buckets: buckets,
+            });
+    }
+    out
 }

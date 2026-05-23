@@ -20,13 +20,20 @@ use std::io::{BufReader, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
 
 use hashlink::LinkedHashMap;
-use mars_types::PageId;
+use mars_types::{DimensionTuple, PageId};
 use tempfile::TempDir;
 
 use crate::CompilerError;
 use crate::disk_governor::{DiskGovernor, DiskReservation};
 use crate::render::KeyedRow;
 use crate::scratch_codec::{ScratchReader, decode_keyed_row_body, encode_keyed_row_body};
+
+/// per-slot spill key: `(level_index, dim_tuple, page_id)`. mirrors the
+/// page accumulator's slot key so the spill-side bookkeeping aligns 1:1
+/// with the in-memory bookkeeping. dimension-free rows yield
+/// `DimensionTuple::empty()` and the dim segment is elided from the spill
+/// file path, preserving the pre-dimensions on-disk layout byte-identically.
+pub(crate) type SpillKey = (usize, DimensionTuple, PageId);
 
 const MAGIC: &[u8; 4] = b"MSPL";
 const FORMAT_VERSION: u16 = 1;
@@ -69,12 +76,12 @@ pub(crate) struct SpillMetrics {
 /// the lifetime of this struct (RAII cleanup on drop).
 pub(crate) struct SpillManager {
     dir: TempDir,
-    open_files: LinkedHashMap<(usize, PageId), BufWriter<File>>,
-    spilled: std::collections::HashSet<(usize, PageId)>,
-    // disk-governor reservations indexed by page; drained on `drain` and
+    open_files: LinkedHashMap<SpillKey, BufWriter<File>>,
+    spilled: std::collections::HashSet<SpillKey>,
+    // disk-governor reservations indexed by slot; drained on `drain` and
     // cleared on drop so every byte the spill file holds is admitted and
     // released through the shared governor.
-    reservations: HashMap<(usize, PageId), Vec<DiskReservation>>,
+    reservations: HashMap<SpillKey, Vec<DiskReservation>>,
     file_limit: usize,
     bytes_written: u64,
     bytes_read: u64,
@@ -111,8 +118,8 @@ impl SpillManager {
         })
     }
 
-    pub(crate) fn is_spilled(&self, lvl: usize, page_id: PageId) -> bool {
-        self.spilled.contains(&(lvl, page_id))
+    pub(crate) fn is_spilled(&self, lvl: usize, dim_tuple: &DimensionTuple, page_id: PageId) -> bool {
+        self.spilled.contains(&(lvl, dim_tuple.clone(), page_id))
     }
 
     pub(crate) fn metrics(&self) -> SpillMetrics {
@@ -137,6 +144,7 @@ impl SpillManager {
     pub(crate) async fn append(
         &mut self,
         lvl: usize,
+        dim_tuple: &DimensionTuple,
         page_id: PageId,
         kind: SpillKind,
         row: &KeyedRow,
@@ -149,26 +157,21 @@ impl SpillManager {
         // before the row reservation, so a tight budget that can hold one
         // row but not row+header cannot deadlock by holding row bytes
         // while waiting on header bytes.
-        self.ensure_open(lvl, page_id, disk_governor).await?;
+        self.ensure_open(lvl, dim_tuple, page_id, disk_governor).await?;
+        let key: SpillKey = (lvl, dim_tuple.clone(), page_id);
         let row_reservation = disk_governor
             .acquire(n)
             .await
             .map_err(|source| CompilerError::DiskGovernor { source })?;
-        let writer = self
-            .open_files
-            .get_mut(&(lvl, page_id))
-            .ok_or(CompilerError::InvariantViolation {
-                what: "spill: writer vanished after ensure_open",
-            })?;
+        let writer = self.open_files.get_mut(&key).ok_or(CompilerError::InvariantViolation {
+            what: "spill: writer vanished after ensure_open",
+        })?;
         writer.write_all(&buf).map_err(|source| CompilerError::Spill {
             what: "append row",
             source,
         })?;
         self.bytes_written = self.bytes_written.saturating_add(n);
-        self.reservations
-            .entry((lvl, page_id))
-            .or_default()
-            .push(row_reservation);
+        self.reservations.entry(key).or_default().push(row_reservation);
         Ok(n)
     }
 
@@ -178,16 +181,16 @@ impl SpillManager {
     /// running total accurate.
     pub(crate) async fn flush_all_partials(
         &mut self,
-        partial: &mut HashMap<(usize, PageId), Vec<KeyedRow>>,
-        pruned: &mut HashMap<(usize, PageId), Vec<KeyedRow>>,
-        page_bytes: &mut HashMap<(usize, PageId), u64>,
+        partial: &mut HashMap<SpillKey, Vec<KeyedRow>>,
+        pruned: &mut HashMap<SpillKey, Vec<KeyedRow>>,
+        page_bytes: &mut HashMap<SpillKey, u64>,
         disk_governor: &DiskGovernor,
     ) -> Result<u64, CompilerError> {
         self.triggered = true;
         let mut evicted: u64 = 0;
         // collect keys first so we can mutate partial / pruned while iterating.
-        let mut keys: Vec<(usize, PageId)> = partial.keys().copied().collect();
-        for k in pruned.keys().copied() {
+        let mut keys: Vec<SpillKey> = partial.keys().cloned().collect();
+        for k in pruned.keys().cloned() {
             if !partial.contains_key(&k) {
                 keys.push(k);
             }
@@ -195,12 +198,12 @@ impl SpillManager {
         for k in keys {
             if let Some(rows) = partial.remove(&k) {
                 for r in &rows {
-                    self.append(k.0, k.1, SpillKind::Kept, r, disk_governor).await?;
+                    self.append(k.0, &k.1, k.2, SpillKind::Kept, r, disk_governor).await?;
                 }
             }
             if let Some(rows) = pruned.remove(&k) {
                 for r in &rows {
-                    self.append(k.0, k.1, SpillKind::Pruned, r, disk_governor).await?;
+                    self.append(k.0, &k.1, k.2, SpillKind::Pruned, r, disk_governor).await?;
                 }
             }
             if let Some(b) = page_bytes.remove(&k) {
@@ -217,15 +220,17 @@ impl SpillManager {
     pub(crate) fn drain(
         &mut self,
         lvl: usize,
+        dim_tuple: &DimensionTuple,
         page_id: PageId,
     ) -> Result<(Vec<KeyedRow>, Vec<KeyedRow>), CompilerError> {
-        if let Some(mut w) = self.open_files.remove(&(lvl, page_id)) {
+        let key: SpillKey = (lvl, dim_tuple.clone(), page_id);
+        if let Some(mut w) = self.open_files.remove(&key) {
             w.flush().map_err(|source| CompilerError::Spill {
                 what: "flush before drain",
                 source,
             })?;
         }
-        let path = self.path_for(lvl, page_id);
+        let path = self.path_for(lvl, dim_tuple, page_id);
         let f = File::open(&path).map_err(|source| CompilerError::Spill {
             what: "open spill for drain",
             source,
@@ -247,10 +252,10 @@ impl SpillManager {
             what: "remove spill after drain",
             source,
         })?;
-        self.spilled.remove(&(lvl, page_id));
-        // release the page's disk-governor reservations: the file is gone,
+        self.spilled.remove(&key);
+        // release the slot's disk-governor reservations: the file is gone,
         // so the bytes it admitted are no longer in flight.
-        self.reservations.remove(&(lvl, page_id));
+        self.reservations.remove(&key);
         self.bytes_read = self.bytes_read.saturating_add(total_read);
         Ok((kept, pruned))
     }
@@ -258,10 +263,11 @@ impl SpillManager {
     async fn ensure_open(
         &mut self,
         lvl: usize,
+        dim_tuple: &DimensionTuple,
         page_id: PageId,
         disk_governor: &DiskGovernor,
     ) -> Result<(), CompilerError> {
-        let key = (lvl, page_id);
+        let key: SpillKey = (lvl, dim_tuple.clone(), page_id);
         if self.open_files.contains_key(&key) {
             // refresh LRU position.
             let _ = self.open_files.to_back(&key).ok_or(CompilerError::InvariantViolation {
@@ -270,7 +276,7 @@ impl SpillManager {
             return Ok(());
         }
         self.evict_oldest_until_under_limit()?;
-        let path = self.path_for(lvl, page_id);
+        let path = self.path_for(lvl, dim_tuple, page_id);
         let is_new = !self.spilled.contains(&key);
         let f = OpenOptions::new()
             .create(true)
@@ -291,8 +297,11 @@ impl SpillManager {
                 .map_err(|source| CompilerError::DiskGovernor { source })?;
             write_header(&mut w)?;
             self.bytes_written = self.bytes_written.saturating_add(u64::from(header_len()));
-            self.spilled.insert(key);
-            self.reservations.entry(key).or_default().push(header_reservation);
+            self.spilled.insert(key.clone());
+            self.reservations
+                .entry(key.clone())
+                .or_default()
+                .push(header_reservation);
         }
         self.open_files.insert(key, w);
         if self.open_files.len() > self.files_active_peak {
@@ -314,8 +323,16 @@ impl SpillManager {
         Ok(())
     }
 
-    fn path_for(&self, lvl: usize, page_id: PageId) -> PathBuf {
-        self.dir.path().join(format!("p-l{}-p{}.spill", lvl, page_id.get()))
+    fn path_for(&self, lvl: usize, dim_tuple: &DimensionTuple, page_id: PageId) -> PathBuf {
+        // dimension-free rows keep the pre-dimensions file name shape so
+        // byte-identical regression cases stay byte-identical on the
+        // spill side too. non-empty tuples interpolate the d{...} segment
+        // produced by `DimensionTuple::dim_segment` so distinct buckets
+        // get distinct spill files.
+        let dim = dim_tuple.dim_segment().map(|s| format!("-{s}")).unwrap_or_default();
+        self.dir
+            .path()
+            .join(format!("p-l{}-p{}{}.spill", lvl, page_id.get(), dim))
     }
 }
 

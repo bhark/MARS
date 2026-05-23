@@ -67,7 +67,8 @@ pub async fn reconcile_binding(
         binding_plan.native_crs.clone(),
     )?
     .with_filter(binding_plan.filter.clone())
-    .with_dsn(binding_plan.dsn.clone());
+    .with_dsn(binding_plan.dsn.clone())
+    .with_dimensions(binding_plan.dimensions.clone());
 
     // 1. count source rows per user_id (bag, not set - a non-unique source id
     //    contributes one count per row).

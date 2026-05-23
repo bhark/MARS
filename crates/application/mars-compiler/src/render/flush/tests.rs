@@ -38,6 +38,7 @@ fn layer_with_classes(name: &str, when_exprs: &[Option<&str>]) -> crate::plan::L
         classes,
         label: None,
         label_survival: mars_style::LabelSurvival::Independent,
+        dimensions: Vec::new(),
     }
 }
 
@@ -67,6 +68,7 @@ fn filter_unmatched_rows_keeps_all_when_a_layer_has_no_classes() {
         classes: Vec::new(),
         label: None,
         label_survival: mars_style::LabelSurvival::Independent,
+        dimensions: Vec::new(),
     };
     let layers: Vec<&crate::plan::LayerPlan> = vec![&label_only];
     let rows = vec![keyed_row(1, "anything", 10), keyed_row(2, "else", 20)];

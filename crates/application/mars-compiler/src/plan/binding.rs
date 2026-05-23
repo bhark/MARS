@@ -2,9 +2,9 @@
 //! shaping (postgis from:/sql: vs vectorfile uri:), and the default-level
 //! collapse used when a binding declares no `levels:` block.
 
-use mars_config::{BindingKind, DecimationLevelConfig, Source, SourceBinding};
+use mars_config::{BindingKind, DecimationLevelConfig, Layer as CfgLayer, Source, SourceBinding};
 use mars_expr::parse;
-use mars_types::{BindingId, DecimationLevel};
+use mars_types::{BindingId, DecimationLevel, DimensionSpec};
 
 use super::error::PlanError;
 use super::types::{BindingPlan, LevelPlan};
@@ -82,8 +82,14 @@ pub(super) fn resolve_binding_source(binding: &SourceBinding) -> Result<(String,
 /// Lift one `(source, binding)` pair into a fully-resolved [`BindingPlan`].
 /// Parses the binding's `filter:` expression and `sidecar_size_warn_bytes`
 /// literal once at plan-build time so the snapshot/rebuild paths never
-/// reparse per page.
-pub(super) fn build_binding_plan(source: &Source, binding: &SourceBinding) -> Result<BindingPlan, PlanError> {
+/// reparse per page. `layer.dimensions` are lowered to `DimensionSpec`s
+/// attached to the binding plan so the source adapter projects bucketed
+/// columns into every streamed row.
+pub(super) fn build_binding_plan(
+    source: &Source,
+    binding: &SourceBinding,
+    layer: &CfgLayer,
+) -> Result<BindingPlan, PlanError> {
     let (source_table, binding_id) = resolve_binding_source(binding)?;
     let sidecar_size_warn_bytes =
         binding
@@ -108,6 +114,17 @@ pub(super) fn build_binding_plan(source: &Source, binding: &SourceBinding) -> Re
         } => (geometry_column.clone(), dsn.clone()),
         BindingKind::Vectorfile { .. } => (String::new(), None),
     };
+    let dimensions: Vec<DimensionSpec> = layer
+        .dimensions
+        .iter()
+        .map(|d| {
+            d.to_spec().map_err(|source| PlanError::InvalidLayerDimension {
+                layer: layer.name.clone(),
+                id: binding_id.clone(),
+                source,
+            })
+        })
+        .collect::<Result<_, _>>()?;
     Ok(BindingPlan {
         binding_id,
         source_id: binding.source.clone(),
@@ -124,5 +141,6 @@ pub(super) fn build_binding_plan(source: &Source, binding: &SourceBinding) -> Re
         simplifier: binding.resolved_simplifier(),
         missing_page_policy: binding.resolved_missing_page_policy(),
         dsn,
+        dimensions,
     })
 }

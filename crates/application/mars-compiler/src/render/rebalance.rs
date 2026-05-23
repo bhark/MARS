@@ -132,7 +132,8 @@ async fn execute_rebalance_one_binding(
         binding_plan.native_crs.clone(),
     )?
     .with_filter(binding_plan.filter.clone())
-    .with_dsn(binding_plan.dsn.clone());
+    .with_dsn(binding_plan.dsn.clone())
+    .with_dimensions(binding_plan.dimensions.clone());
     let ids: Vec<i64> = feature_ids
         .iter()
         .map(|f| i64::try_from(*f).unwrap_or(i64::MAX))
@@ -254,7 +255,17 @@ async fn execute_rebalance_one_binding(
                         binding_plan.binding_id.as_str(),
                         PageId::new(new_page_id),
                     )?;
-                    let entry = flush_page(deps, binding_plan, page.level, PageId::new(new_page_id), &slice).await?;
+                    // rebalance stays dimension-free in this commit; full
+                    // dimension-aware rebalance is a follow-up beyond A2.
+                    let entry = flush_page(
+                        deps,
+                        binding_plan,
+                        page.level,
+                        &mars_types::DimensionTuple::empty(),
+                        PageId::new(new_page_id),
+                        &slice,
+                    )
+                    .await?;
                     let mut class_acc = Vec::new();
                     let mut label_acc = Vec::new();
                     emit_layer_sidecars(
@@ -341,6 +352,7 @@ async fn execute_rebalance_one_binding(
                     deps,
                     binding_plan,
                     left.level,
+                    &mars_types::DimensionTuple::empty(),
                     PageId::new(new_page_id),
                     &merged_leveled,
                 )

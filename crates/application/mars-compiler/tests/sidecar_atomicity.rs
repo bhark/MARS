@@ -232,6 +232,7 @@ fn binding_plan(id: &str, page_size: u64) -> BindingPlan {
         simplifier: mars_config::SimplifierKind::Naive,
         missing_page_policy: mars_config::MissingPagePolicy::Truncate,
         dsn: None,
+        dimensions: Vec::new(),
     }
 }
 
@@ -325,6 +326,7 @@ fn merge(prior: &Manifest, outcome: &mars_compiler::render::RebuildOutcome, next
         raster_layers: prior.raster_layers.clone(),
         source_version: prior.source_version.clone(),
         epoch: next_version,
+        dimension_metadata: prior.dimension_metadata.clone(),
     }
 }
 

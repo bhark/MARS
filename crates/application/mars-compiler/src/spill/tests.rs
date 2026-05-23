@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use mars_artifact::{FeatureGeom, GeomKind};
 use mars_source::AttrValue;
-use mars_types::{HilbertKey, PageId};
+use mars_types::{DimensionTuple, HilbertKey, PageId};
 use tempfile::TempDir;
 
 use super::*;
@@ -51,25 +51,25 @@ async fn roundtrip_kept_and_pruned() {
     let r2 = sample_row(2);
     let r3 = sample_row(3);
     spill
-        .append(0, PageId::new(7), SpillKind::Kept, &r1, &dg)
+        .append(0, &DimensionTuple::empty(), PageId::new(7), SpillKind::Kept, &r1, &dg)
         .await
         .unwrap();
     spill
-        .append(0, PageId::new(7), SpillKind::Pruned, &r2, &dg)
+        .append(0, &DimensionTuple::empty(), PageId::new(7), SpillKind::Pruned, &r2, &dg)
         .await
         .unwrap();
     spill
-        .append(0, PageId::new(7), SpillKind::Kept, &r3, &dg)
+        .append(0, &DimensionTuple::empty(), PageId::new(7), SpillKind::Kept, &r3, &dg)
         .await
         .unwrap();
-    assert!(spill.is_spilled(0, PageId::new(7)));
-    let (kept, pruned) = spill.drain(0, PageId::new(7)).unwrap();
+    assert!(spill.is_spilled(0, &DimensionTuple::empty(), PageId::new(7)));
+    let (kept, pruned) = spill.drain(0, &DimensionTuple::empty(), PageId::new(7)).unwrap();
     assert_eq!(kept.len(), 2);
     assert_eq!(pruned.len(), 1);
     assert!(rows_eq(&kept[0], &r1));
     assert!(rows_eq(&kept[1], &r3));
     assert!(rows_eq(&pruned[0], &r2));
-    assert!(!spill.is_spilled(0, PageId::new(7)));
+    assert!(!spill.is_spilled(0, &DimensionTuple::empty(), PageId::new(7)));
     // every reservation released back to the governor after drain.
     assert_eq!(dg.in_flight_bytes(), 0);
 }
@@ -81,24 +81,52 @@ async fn lru_eviction_reopens_in_append_mode() {
     let dg = unbounded_governor();
     // populate three pages; LRU = 2 forces an eviction.
     spill
-        .append(0, PageId::new(1), SpillKind::Kept, &sample_row(10), &dg)
+        .append(
+            0,
+            &DimensionTuple::empty(),
+            PageId::new(1),
+            SpillKind::Kept,
+            &sample_row(10),
+            &dg,
+        )
         .await
         .unwrap();
     spill
-        .append(0, PageId::new(2), SpillKind::Kept, &sample_row(20), &dg)
+        .append(
+            0,
+            &DimensionTuple::empty(),
+            PageId::new(2),
+            SpillKind::Kept,
+            &sample_row(20),
+            &dg,
+        )
         .await
         .unwrap();
     spill
-        .append(0, PageId::new(3), SpillKind::Kept, &sample_row(30), &dg)
+        .append(
+            0,
+            &DimensionTuple::empty(),
+            PageId::new(3),
+            SpillKind::Kept,
+            &sample_row(30),
+            &dg,
+        )
         .await
         .unwrap();
     // touch page 1 again; it was evicted, must reopen and append without
     // overwriting the header.
     spill
-        .append(0, PageId::new(1), SpillKind::Kept, &sample_row(11), &dg)
+        .append(
+            0,
+            &DimensionTuple::empty(),
+            PageId::new(1),
+            SpillKind::Kept,
+            &sample_row(11),
+            &dg,
+        )
         .await
         .unwrap();
-    let (kept, _) = spill.drain(0, PageId::new(1)).unwrap();
+    let (kept, _) = spill.drain(0, &DimensionTuple::empty(), PageId::new(1)).unwrap();
     assert_eq!(kept.len(), 2);
     assert!(rows_eq(&kept[0], &sample_row(10)));
     assert!(rows_eq(&kept[1], &sample_row(11)));
@@ -111,7 +139,14 @@ async fn drop_removes_dir() {
     let dir_path = {
         let mut spill = SpillManager::new(parent.path(), 4).unwrap();
         spill
-            .append(0, PageId::new(0), SpillKind::Kept, &sample_row(1), &dg)
+            .append(
+                0,
+                &DimensionTuple::empty(),
+                PageId::new(0),
+                SpillKind::Kept,
+                &sample_row(1),
+                &dg,
+            )
             .await
             .unwrap();
         spill.dir.path().to_path_buf()
@@ -126,14 +161,17 @@ async fn flush_all_partials_evicts_and_clears_maps() {
     let parent = TempDir::new().unwrap();
     let mut spill = SpillManager::new(parent.path(), 16).unwrap();
     let dg = unbounded_governor();
-    let mut partial: HashMap<(usize, PageId), Vec<KeyedRow>> = HashMap::new();
-    let mut pruned: HashMap<(usize, PageId), Vec<KeyedRow>> = HashMap::new();
-    let mut page_bytes: HashMap<(usize, PageId), u64> = HashMap::new();
-    partial.insert((0, PageId::new(0)), vec![sample_row(1), sample_row(2)]);
-    partial.insert((0, PageId::new(1)), vec![sample_row(3)]);
-    pruned.insert((0, PageId::new(0)), vec![sample_row(99)]);
-    page_bytes.insert((0, PageId::new(0)), 1000);
-    page_bytes.insert((0, PageId::new(1)), 500);
+    let mut partial: HashMap<crate::spill::SpillKey, Vec<KeyedRow>> = HashMap::new();
+    let mut pruned: HashMap<crate::spill::SpillKey, Vec<KeyedRow>> = HashMap::new();
+    let mut page_bytes: HashMap<crate::spill::SpillKey, u64> = HashMap::new();
+    partial.insert(
+        (0, DimensionTuple::empty(), PageId::new(0)),
+        vec![sample_row(1), sample_row(2)],
+    );
+    partial.insert((0, DimensionTuple::empty(), PageId::new(1)), vec![sample_row(3)]);
+    pruned.insert((0, DimensionTuple::empty(), PageId::new(0)), vec![sample_row(99)]);
+    page_bytes.insert((0, DimensionTuple::empty(), PageId::new(0)), 1000);
+    page_bytes.insert((0, DimensionTuple::empty(), PageId::new(1)), 500);
     let evicted = spill
         .flush_all_partials(&mut partial, &mut pruned, &mut page_bytes, &dg)
         .await
@@ -143,10 +181,10 @@ async fn flush_all_partials_evicts_and_clears_maps() {
     assert!(pruned.is_empty());
     assert!(page_bytes.is_empty());
     assert!(spill.metrics().triggered);
-    let (kept0, pruned0) = spill.drain(0, PageId::new(0)).unwrap();
+    let (kept0, pruned0) = spill.drain(0, &DimensionTuple::empty(), PageId::new(0)).unwrap();
     assert_eq!(kept0.len(), 2);
     assert_eq!(pruned0.len(), 1);
-    let (kept1, pruned1) = spill.drain(0, PageId::new(1)).unwrap();
+    let (kept1, pruned1) = spill.drain(0, &DimensionTuple::empty(), PageId::new(1)).unwrap();
     assert_eq!(kept1.len(), 1);
     assert!(pruned1.is_empty());
     assert_eq!(dg.in_flight_bytes(), 0);
@@ -163,7 +201,14 @@ async fn admission_under_tight_budget_records_peak_and_wait() {
     // one row + its header fits comfortably.
     let dg = DiskGovernor::new(512);
     spill
-        .append(0, PageId::new(1), SpillKind::Kept, &sample_row(1), &dg)
+        .append(
+            0,
+            &DimensionTuple::empty(),
+            PageId::new(1),
+            SpillKind::Kept,
+            &sample_row(1),
+            &dg,
+        )
         .await
         .unwrap();
     assert!(dg.in_flight_bytes() > 0);
@@ -180,10 +225,17 @@ async fn admission_under_tight_budget_records_peak_and_wait() {
     let waiter = tokio::spawn(async move {
         let mut spill2 = SpillManager::new(&parent_path, 4).unwrap();
         spill2
-            .append(0, PageId::new(2), SpillKind::Kept, &sample_row(2), &dg_clone)
+            .append(
+                0,
+                &DimensionTuple::empty(),
+                PageId::new(2),
+                SpillKind::Kept,
+                &sample_row(2),
+                &dg_clone,
+            )
             .await
             .unwrap();
-        spill2.drain(0, PageId::new(2)).unwrap();
+        spill2.drain(0, &DimensionTuple::empty(), PageId::new(2)).unwrap();
     });
 
     // small grace so the waiter parks on the semaphore.

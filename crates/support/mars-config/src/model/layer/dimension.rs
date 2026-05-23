@@ -3,7 +3,10 @@
 //! partitioned along. the wire shape is verbose-but-typed so authors can't
 //! accidentally smuggle malformed durations or NaN defaults past the parser.
 
-use mars_types::{DimensionName, DimensionTuple, DimensionTupleError, DimensionValue};
+use mars_types::{
+    BucketProjection, DimensionDeclaration, DimensionName, DimensionSpec, DimensionTuple, DimensionTupleError,
+    DimensionValue, NumericStep, ResolveMode as RuntimeResolveMode,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::ConfigError;
@@ -44,6 +47,79 @@ pub struct LayerDimension {
     /// boundaries. defaults to `floor` (matches WMS time conventions).
     #[serde(default)]
     pub resolve: ResolveMode,
+}
+
+impl LayerDimension {
+    /// default `units=` advertised in capabilities when the layer config
+    /// leaves `unit` unset. `ISO8601` for time, `m` for elevation, empty
+    /// for custom (custom dimensions are opaque - operators set their own).
+    fn default_unit(&self) -> &'static str {
+        match self.name {
+            LayerDimensionName::Time => "ISO8601",
+            LayerDimensionName::Elevation => "m",
+            LayerDimensionName::Custom(_) => "",
+        }
+    }
+
+    /// resolved unit string, applying [`Self::default_unit`] when the
+    /// config leaves `unit` unset.
+    #[must_use]
+    pub fn resolved_unit(&self) -> String {
+        self.unit.clone().unwrap_or_else(|| self.default_unit().to_string())
+    }
+
+    /// lower to the manifest-side `DimensionDeclaration` consumed by the
+    /// runtime and WMS capabilities.
+    pub fn to_declaration(&self) -> Result<DimensionDeclaration, ConfigError> {
+        Ok(DimensionDeclaration {
+            name: self.name.to_runtime(),
+            unit: self.resolved_unit(),
+            default: self.default.to_runtime()?,
+            resolve: self.resolve.to_runtime(),
+        })
+    }
+
+    /// lower to the port-side `DimensionSpec` consumed by the source
+    /// adapter when projecting bucketed columns.
+    pub fn to_spec(&self) -> Result<DimensionSpec, ConfigError> {
+        Ok(DimensionSpec {
+            name: self.name.to_runtime(),
+            field: self.field.clone(),
+            bucket: self.bucket.to_projection()?,
+        })
+    }
+}
+
+impl BucketSpec {
+    /// lower to the port-side `BucketProjection`. surfaces invalid bucket
+    /// shapes (non-finite step, malformed duration) as typed config errors.
+    pub fn to_projection(&self) -> Result<BucketProjection, ConfigError> {
+        match self {
+            Self::None => Ok(BucketProjection::None),
+            Self::Iso8601 { duration } => {
+                let secs = parse_iso8601_duration_secs(duration)
+                    .map_err(|e| ConfigError::Invalid(format!("invalid iso8601 bucket duration '{duration}': {e}")))?;
+                Ok(BucketProjection::TimeBucketSecs(secs))
+            }
+            Self::Step { step } => {
+                let step = NumericStep::new(*step).map_err(|e| ConfigError::Invalid(e.to_string()))?;
+                Ok(BucketProjection::NumericStep(step))
+            }
+        }
+    }
+}
+
+impl ResolveMode {
+    /// lower to the runtime `ResolveMode` consumed by the dimension-aware
+    /// page picker.
+    #[must_use]
+    pub fn to_runtime(self) -> RuntimeResolveMode {
+        match self {
+            Self::Exact => RuntimeResolveMode::Exact,
+            Self::Floor => RuntimeResolveMode::Floor,
+            Self::Nearest => RuntimeResolveMode::Nearest,
+        }
+    }
 }
 
 /// wire form of [`DimensionName`]. authors write `name: time` (or

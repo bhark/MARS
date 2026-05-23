@@ -1,5 +1,6 @@
 //! manifest data-transfer object - the top-level wire envelope.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
@@ -7,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::MANIFEST_FORMAT_VERSION;
 use crate::binding::BindingMetadata;
 use crate::content::ArtifactEntry;
+use crate::dimension::{DimensionName, DimensionValue};
 use crate::ids::{CrsCode, LayerId, SourceCollectionId};
 use crate::spatial::{LayerSidecarEntry, PageEntry};
 
@@ -57,6 +59,15 @@ pub struct Manifest {
     /// monotonic counter cross-checked by readers as a sanity gate against
     /// out-of-order manifest pointer publishes.
     pub epoch: u64,
+    /// per-layer dimension metadata. holds the layer's declared `<Dimension>`
+    /// axes and the set of bucket values the compiler actually observed during
+    /// this snapshot. consumed by the runtime to resolve request-time bucket
+    /// picks and by WMS capabilities to emit per-layer `<Dimension>` value
+    /// lists. omitted from the serialised wire form when empty, so manifests
+    /// for dimension-free configs stay byte-identical to the pre-dimensions
+    /// layout.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub dimension_metadata: BTreeMap<LayerId, LayerDimensionMetadata>,
 }
 
 impl Manifest {
@@ -79,8 +90,26 @@ impl Manifest {
             raster_layers: Vec::new(),
             source_version: None,
             epoch: 0,
+            dimension_metadata: BTreeMap::new(),
         }
     }
+}
+
+/// per-layer dimension metadata baked into the manifest. carries the
+/// layer's declared dimensions plus the set of bucket values the compiler
+/// actually observed during the snapshot. consumers:
+/// - runtime: `available_buckets` drives the `Floor`/`Nearest` lookup at
+///   request time.
+/// - WMS capabilities: emits one `<Dimension>` element per entry, listing
+///   the observed values.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LayerDimensionMetadata {
+    /// declarations in canonical (sorted) order. matches the layer config.
+    pub dimensions: Vec<crate::dimension::DimensionDeclaration>,
+    /// per-axis observed bucket values. empty axis = no rows produced any
+    /// bucket value for it during the snapshot (capabilities falls back to
+    /// `default` only).
+    pub available_buckets: BTreeMap<DimensionName, BTreeSet<DimensionValue>>,
 }
 
 /// raster layer manifest entry. metadata-only: the runtime fans this out to

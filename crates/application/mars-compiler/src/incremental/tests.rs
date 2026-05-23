@@ -30,6 +30,7 @@ fn binding(id: &str) -> BindingPlan {
         simplifier: mars_config::SimplifierKind::Naive,
         missing_page_policy: mars_config::MissingPagePolicy::Truncate,
         dsn: None,
+        dimensions: Vec::new(),
     }
 }
 

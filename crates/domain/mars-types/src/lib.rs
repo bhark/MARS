@@ -14,13 +14,13 @@ pub use bbox::Bbox;
 pub use binding::{BindingMetadata, LevelMetadata};
 pub use content::{ArtifactEntry, ContentHash, ImageFormat};
 pub use dimension::{
-    BucketProjection, DimensionName, DimensionSpec, DimensionTuple, DimensionTupleError, DimensionValue,
-    DimensionValueError, NumericStep, NumericStepError,
+    BucketProjection, DimensionDeclaration, DimensionName, DimensionSpec, DimensionTuple, DimensionTupleError,
+    DimensionValue, DimensionValueError, NumericStep, NumericStepError, ResolveMode,
 };
 pub use ids::{
     ArtifactKey, ArtifactKeyError, BindingId, BindingIdError, CrsCode, LayerId, RequestId, SourceCollectionId,
 };
-pub use manifest::{Manifest, RasterLayerEntry};
+pub use manifest::{LayerDimensionMetadata, Manifest, RasterLayerEntry};
 pub use spatial::{DecimationLevel, HilbertKey, LayerSidecarEntry, LayerSidecarKind, PageEntry, PageId, PageKey};
 
 /// current `Manifest::format_version`. readers reject anything other than

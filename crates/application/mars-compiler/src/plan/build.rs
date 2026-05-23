@@ -45,7 +45,7 @@ pub fn build_bootstrap_plan(cfg: &Config) -> Result<BootstrapPlan, PlanError> {
                     from: binding.source_descriptor(),
                     source_id: binding.source.clone(),
                 })?;
-            let plan = build_binding_plan(source, binding)?;
+            let plan = build_binding_plan(source, binding, layer)?;
             let id = plan.binding_id.clone();
 
             if let Some(existing) = bindings.iter().find(|b| b.binding_id == id) {

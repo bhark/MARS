@@ -24,6 +24,7 @@ pub(super) async fn flush_one_page(
     deps: &Deps,
     binding_plan: &BindingPlan,
     lvl_idx: usize,
+    dim_tuple: &DimensionTuple,
     page_id: PageId,
     page_rows: Vec<KeyedRow>,
     pruned_rows: Vec<KeyedRow>,
@@ -54,7 +55,7 @@ pub(super) async fn flush_one_page(
     }
     let page_started = std::time::Instant::now();
     let row_count = page_rows.len();
-    let entry = flush_page(deps, binding_plan, level_plan.level, page_id, &page_rows).await?;
+    let entry = flush_page(deps, binding_plan, level_plan.level, dim_tuple, page_id, &page_rows).await?;
     emit_layer_sidecars(
         deps,
         level_plan,
@@ -87,6 +88,7 @@ pub(crate) async fn flush_page(
     deps: &Deps,
     binding: &BindingPlan,
     level: DecimationLevel,
+    dim_tuple: &DimensionTuple,
     page_id: PageId,
     rows: &[KeyedRow],
 ) -> Result<PageEntry, CompilerError> {
@@ -150,7 +152,7 @@ pub(crate) async fn flush_page(
     let page_key = PageKey {
         binding_id: binding.binding_id.clone(),
         level,
-        dim_tuple: DimensionTuple::empty(),
+        dim_tuple: dim_tuple.clone(),
         page_id,
     };
     let object_key = page_key.object_key(&hash)?;

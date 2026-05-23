@@ -9,7 +9,7 @@ use std::sync::Arc;
 use futures_util::StreamExt;
 use mars_artifact::{FeatureGeom, compute_content_hash, wkb_to_feature_geom};
 use mars_source::RowBytes;
-use mars_types::{ArtifactEntry, BindingMetadata, LayerSidecarEntry, LevelMetadata, PageEntry, PageId};
+use mars_types::{ArtifactEntry, BindingMetadata, DimensionTuple, LayerSidecarEntry, LevelMetadata, PageEntry, PageId};
 
 use crate::decimate::{passes_min_size, simplify};
 use crate::disk_governor::DiskGovernor;
@@ -53,6 +53,7 @@ impl<'a> BindingOutputBuilder<'a> {
         &mut self,
         deps: &Deps,
         lvl_idx: usize,
+        dim_tuple: &DimensionTuple,
         page_id: PageId,
         kept: Vec<KeyedRow>,
         pruned: Vec<KeyedRow>,
@@ -64,6 +65,7 @@ impl<'a> BindingOutputBuilder<'a> {
             deps,
             self.binding_plan,
             lvl_idx,
+            dim_tuple,
             page_id,
             kept,
             pruned,
@@ -197,6 +199,7 @@ pub async fn rebuild_binding_from_plan<'a>(
         let cx = (f64::from(feature.bbox[0]) + f64::from(feature.bbox[2])) / 2.0;
         let cy = (f64::from(feature.bbox[1]) + f64::from(feature.bbox[3])) / 2.0;
         let key = crate::hilbert::key_from_centroid(cx, cy, page_plan.combined_bbox);
+        let dim_tuple = row.dim_tuple;
         let attrs = Arc::new(row.attributes);
         let attr_bytes: u64 = attrs.iter().map(|(k, _)| (k.len() + 16) as u64).sum();
         let kr_bytes = geom_bytes_estimate.saturating_add(attr_bytes).saturating_add(64);
@@ -232,46 +235,65 @@ pub async fn rebuild_binding_from_plan<'a>(
                 )
             };
 
-            if spill.is_spilled(lvl_idx, page_id) {
-                // page already on disk: append directly, no in-flight bookkeeping.
+            if spill.is_spilled(lvl_idx, &dim_tuple, page_id) {
+                // slot already on disk: append directly, no in-flight bookkeeping.
                 if let Some(r) = &kept_row {
                     spill
-                        .append(lvl_idx, page_id, crate::spill::SpillKind::Kept, r, disk_governor)
+                        .append(
+                            lvl_idx,
+                            &dim_tuple,
+                            page_id,
+                            crate::spill::SpillKind::Kept,
+                            r,
+                            disk_governor,
+                        )
                         .await?;
                 }
                 if let Some(r) = &pruned_row {
                     spill
-                        .append(lvl_idx, page_id, crate::spill::SpillKind::Pruned, r, disk_governor)
+                        .append(
+                            lvl_idx,
+                            &dim_tuple,
+                            page_id,
+                            crate::spill::SpillKind::Pruned,
+                            r,
+                            disk_governor,
+                        )
                         .await?;
                 }
             } else {
-                acc.push(lvl_idx, page_id, kept_row, pruned_row, kr_bytes, governor);
+                acc.push(lvl_idx, &dim_tuple, page_id, kept_row, pruned_row, kr_bytes, governor);
             }
 
-            // page complete: drain its buffers (memory and/or spill), write
-            // the artifact + sidecars, reclaim its working-set footprint.
+            // route complete: drain every per-dim_tuple slot for this
+            // (lvl, page_id), write one page artifact per distinct
+            // dim_tuple, and reclaim each slot's working-set footprint.
             if acc.record_arrival(lvl_idx, page_id) {
-                let (kept, dropped) = if spill.is_spilled(lvl_idx, page_id) {
-                    let (mut k, mut d) = spill.drain(lvl_idx, page_id)?;
-                    let (extra_k, extra_d) = acc.take(lvl_idx, page_id);
-                    k.extend(extra_k);
-                    d.extend(extra_d);
-                    (k, d)
-                } else {
-                    acc.take(lvl_idx, page_id)
-                };
-                builder
-                    .flush_page(
-                        deps,
-                        lvl_idx,
-                        page_id,
-                        kept,
-                        dropped,
-                        working_set_bytes,
-                        spill_dir,
-                        governor,
-                    )
-                    .await?;
+                let seen_dims = acc.take_seen_dims(lvl_idx, page_id);
+                for dt in seen_dims {
+                    let (kept, dropped) = if spill.is_spilled(lvl_idx, &dt, page_id) {
+                        let (mut k, mut d) = spill.drain(lvl_idx, &dt, page_id)?;
+                        let (extra_k, extra_d) = acc.take(lvl_idx, &dt, page_id);
+                        k.extend(extra_k);
+                        d.extend(extra_d);
+                        (k, d)
+                    } else {
+                        acc.take(lvl_idx, &dt, page_id)
+                    };
+                    builder
+                        .flush_page(
+                            deps,
+                            lvl_idx,
+                            &dt,
+                            page_id,
+                            kept,
+                            dropped,
+                            working_set_bytes,
+                            spill_dir,
+                            governor,
+                        )
+                        .await?;
+                }
             }
         }
 

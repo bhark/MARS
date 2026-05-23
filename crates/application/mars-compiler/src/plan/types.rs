@@ -5,7 +5,7 @@
 use mars_config::{MissingPagePolicy, SimplifierKind, SourceId};
 use mars_expr::{Expr, Template};
 use mars_style::{LabelStyle, LabelSurvival, Placement};
-use mars_types::{BindingId, CrsCode, DecimationLevel, LayerId, RasterLayerEntry};
+use mars_types::{BindingId, CrsCode, DecimationLevel, DimensionSpec, LayerId, RasterLayerEntry};
 
 /// One (level, decimation rules) entry on a [`BindingPlan`].
 #[derive(Debug, Clone, PartialEq)]
@@ -64,6 +64,11 @@ pub struct BindingPlan {
     /// override DSN's pool. Mirrors
     /// [`mars_config::SourceBinding::dsn`].
     pub dsn: Option<String>,
+    /// Per-binding dimension projections lifted from the owning layer's
+    /// `dimensions:` config. Adapters fold these into the SELECT so each
+    /// emitted row carries a bucketed `dim_tuple`. Empty for dimension-free
+    /// bindings - dimension-free output is byte-identical to today.
+    pub dimensions: Vec<DimensionSpec>,
 }
 
 /// One pre-parsed class entry on a [`LayerPlan`]. `when` parses once at
@@ -106,6 +111,9 @@ pub struct LayerPlan {
     pub classes: Vec<ClassPlan>,
     pub label: Option<LayerLabelPlan>,
     pub label_survival: LabelSurvival,
+    /// resolved per-layer dimension declarations, lifted into the manifest
+    /// at publish time. empty for dimension-free layers.
+    pub dimensions: Vec<mars_types::DimensionDeclaration>,
 }
 
 /// Full snapshot work plan: the deduplicated set of bindings the compiler

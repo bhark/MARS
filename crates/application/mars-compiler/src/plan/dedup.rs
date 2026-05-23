@@ -48,6 +48,7 @@ pub(super) fn ensure_consistent(existing: &BindingPlan, candidate: &BindingPlan)
         conflict("missing_page_policy")
     })?;
     ensure_eq(&existing.dsn, &candidate.dsn, || conflict("dsn"))?;
+    ensure_eq(&existing.dimensions, &candidate.dimensions, || conflict("dimensions"))?;
     Ok(())
 }
 
@@ -63,5 +64,6 @@ pub(super) fn ensure_layer_consistent(existing: &LayerPlan, candidate: &LayerPla
     ensure_eq(&existing.label_survival, &candidate.label_survival, || {
         conflict("label_survival")
     })?;
+    ensure_eq(&existing.dimensions, &candidate.dimensions, || conflict("dimensions"))?;
     Ok(())
 }

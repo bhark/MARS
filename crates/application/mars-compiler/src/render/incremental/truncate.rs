@@ -71,7 +71,8 @@ pub(super) async fn rebuild_binding_truncate(
         binding_plan.native_crs.clone(),
     )?
     .with_filter(binding_plan.filter.clone())
-    .with_dsn(binding_plan.dsn.clone());
+    .with_dsn(binding_plan.dsn.clone())
+    .with_dimensions(binding_plan.dimensions.clone());
     let source = deps.source_for(binding_plan)?;
     let mut session = source.open_compile_session(&port_binding).await?;
     let work = async {

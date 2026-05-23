@@ -161,6 +161,7 @@ fn binding_plan(id: &str) -> BindingPlan {
         simplifier: mars_config::SimplifierKind::Naive,
         missing_page_policy: mars_config::MissingPagePolicy::Truncate,
         dsn: None,
+        dimensions: Vec::new(),
     }
 }
 
@@ -245,6 +246,7 @@ async fn boundary_key_row_appears_in_exactly_one_dirty_page() {
         raster_layers: Vec::new(),
         source_version: None,
         epoch: 0,
+        dimension_metadata: std::collections::BTreeMap::new(),
     };
 
     let plan = BootstrapPlan {

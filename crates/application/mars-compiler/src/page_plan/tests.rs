@@ -53,6 +53,7 @@ fn binding_plan(page_target: u64, levels: Vec<LevelPlan>) -> BindingPlan {
         simplifier: SimplifierKind::Naive,
         missing_page_policy: MissingPagePolicy::Truncate,
         dsn: None,
+        dimensions: Vec::new(),
     }
 }
 

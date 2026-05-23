@@ -104,7 +104,17 @@ pub(super) async fn rebuild_page_set(
                 }
                 continue;
             }
-            let page_entry = flush_page(deps, binding_plan, level_plan.level, *page_id, &page_rows).await?;
+            // incremental rebuild stays dimension-free in this commit; full
+            // dimension-aware incremental is a follow-up beyond A2.
+            let page_entry = flush_page(
+                deps,
+                binding_plan,
+                level_plan.level,
+                &mars_types::DimensionTuple::empty(),
+                *page_id,
+                &page_rows,
+            )
+            .await?;
             let mut class_acc: Vec<LayerSidecarEntry> = Vec::new();
             let mut label_acc: Vec<LayerSidecarEntry> = Vec::new();
             emit_layer_sidecars(

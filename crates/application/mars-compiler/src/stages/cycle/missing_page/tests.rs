@@ -31,6 +31,7 @@ fn binding_plan(id: &str, policy: MissingPagePolicy) -> BindingPlan {
         simplifier: SimplifierKind::Naive,
         missing_page_policy: policy,
         dsn: None,
+        dimensions: Vec::new(),
     }
 }
 

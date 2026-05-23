@@ -5,7 +5,7 @@
 use mars_config::{Config, LabelStyleAttach, Layer as CfgLayer};
 use mars_expr::{parse, parse_template};
 use mars_style::{LabelStyle, default_placement};
-use mars_types::{BindingId, LayerId};
+use mars_types::{BindingId, DimensionDeclaration, LayerId};
 
 use super::error::PlanError;
 use super::types::{ClassPlan, LayerLabelPlan, LayerPlan};
@@ -59,6 +59,18 @@ pub(super) fn build_layer_plan(cfg: &Config, layer: &CfgLayer, binding_id: &Bind
         })
         .transpose()?;
 
+    let dimensions: Vec<DimensionDeclaration> = layer
+        .dimensions
+        .iter()
+        .map(|d| {
+            d.to_declaration().map_err(|source| PlanError::InvalidLayerDimension {
+                layer: layer.name.clone(),
+                id: binding_id.clone(),
+                source,
+            })
+        })
+        .collect::<Result<_, _>>()?;
+
     Ok(LayerPlan {
         layer_id: layer.name.clone(),
         binding_id: binding_id.clone(),
@@ -66,6 +78,7 @@ pub(super) fn build_layer_plan(cfg: &Config, layer: &CfgLayer, binding_id: &Bind
         classes,
         label,
         label_survival: layer.label_survival,
+        dimensions,
     })
 }
 

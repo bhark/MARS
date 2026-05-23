@@ -49,6 +49,7 @@ pub(crate) fn merge_manifest(
             .as_str()
             .cmp(b.key.binding_id.as_str())
             .then_with(|| a.key.level.cmp(&b.key.level))
+            .then_with(|| a.key.dim_tuple.cmp(&b.key.dim_tuple))
             .then_with(|| a.hilbert_range.0.cmp(&b.hilbert_range.0))
     });
 
@@ -110,5 +111,9 @@ pub(crate) fn merge_manifest(
         raster_layers: prior.raster_layers.clone(),
         source_version,
         epoch: next_version,
+        // incremental rebuild carries forward the prior bucket set; observed-
+        // bucket refresh on incremental cycles is a follow-up (snapshot path
+        // re-derives from page set; this path doesn't see all pages).
+        dimension_metadata: prior.dimension_metadata.clone(),
     }
 }

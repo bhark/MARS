@@ -86,7 +86,8 @@ pub(super) async fn fetch_keyed_rows(
         binding_plan.native_crs.clone(),
     )?
     .with_filter(binding_plan.filter.clone())
-    .with_dsn(binding_plan.dsn.clone());
+    .with_dsn(binding_plan.dsn.clone())
+    .with_dimensions(binding_plan.dimensions.clone());
     let ids: Vec<i64> = feature_ids
         .iter()
         .map(|f| i64::try_from(*f).unwrap_or(i64::MAX))

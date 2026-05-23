@@ -126,4 +126,18 @@ pub enum PlanError {
         /// the binding's source_descriptor() for diagnostics
         descriptor: String,
     },
+    /// A layer's `dimensions:` failed to lower to a port-side `DimensionSpec`
+    /// (malformed bucket, non-finite step, unparseable duration). Config
+    /// validation usually catches this; surfaced here for configs that
+    /// bypass validate.
+    #[error("layer {layer} on binding {id} has invalid dimension declaration: {source}")]
+    InvalidLayerDimension {
+        /// layer that owns the dimension
+        layer: LayerId,
+        /// binding id the layer attaches to
+        id: BindingId,
+        /// underlying config error
+        #[source]
+        source: mars_config::ConfigError,
+    },
 }
