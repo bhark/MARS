@@ -5,9 +5,9 @@ use std::collections::BTreeMap;
 
 use k8s_openapi::api::apps::v1::{Deployment, DeploymentSpec};
 use k8s_openapi::api::core::v1::{
-    ConfigMapVolumeSource, Container, ContainerPort, EphemeralVolumeSource, HTTPGetAction, Lifecycle,
-    LifecycleHandler, PersistentVolumeClaimSpec, PersistentVolumeClaimTemplate, PersistentVolumeClaimVolumeSource,
-    PodSpec, PodTemplateSpec, Probe, SleepAction, Volume, VolumeMount, VolumeResourceRequirements,
+    ConfigMapVolumeSource, Container, ContainerPort, EphemeralVolumeSource, HTTPGetAction, Lifecycle, LifecycleHandler,
+    PersistentVolumeClaimSpec, PersistentVolumeClaimTemplate, PersistentVolumeClaimVolumeSource, PodSpec,
+    PodTemplateSpec, Probe, SleepAction, Volume, VolumeMount, VolumeResourceRequirements,
 };
 use k8s_openapi::apimachinery::pkg::api::resource::Quantity;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::{LabelSelector, ObjectMeta, OwnerReference};
@@ -160,7 +160,9 @@ pub(crate) fn build(
     let pre_stop_sleep = cr.spec.runtime.lifecycle.pre_stop_sleep_seconds;
     let lifecycle = (pre_stop_sleep > 0).then(|| Lifecycle {
         pre_stop: Some(LifecycleHandler {
-            sleep: Some(SleepAction { seconds: pre_stop_sleep }),
+            sleep: Some(SleepAction {
+                seconds: pre_stop_sleep,
+            }),
             ..Default::default()
         }),
         ..Default::default()
@@ -226,9 +228,7 @@ pub(crate) fn build(
                     node_selector: optional_btree_map(&cr.spec.runtime.node_selector),
                     tolerations: optional_tolerations(&cr.spec.runtime.tolerations),
                     affinity: optional_affinity(cr.spec.runtime.affinity.as_ref())?,
-                    termination_grace_period_seconds: Some(
-                        cr.spec.runtime.lifecycle.termination_grace_period_seconds,
-                    ),
+                    termination_grace_period_seconds: Some(cr.spec.runtime.lifecycle.termination_grace_period_seconds),
                     ..Default::default()
                 }),
             },
