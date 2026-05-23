@@ -30,6 +30,15 @@ pub struct OpenApiGetMapQuery {
     pub f: Option<String>,
 }
 
+/// Pagination knobs for the `/ogc/maps/collections` listing.
+#[derive(Debug, Deserialize)]
+pub struct CollectionsPageQuery {
+    #[serde(default)]
+    pub limit: Option<u32>,
+    #[serde(default)]
+    pub offset: Option<u32>,
+}
+
 /// 308 redirect from `/ogc/maps` to `/ogc/maps/`.
 pub async fn handle_ogc_maps_landing_redirect() -> Redirect {
     Redirect::permanent("/ogc/maps/")
@@ -128,6 +137,10 @@ pub async fn handle_ogc_maps_openapi(State(state): State<AppState>, headers: Hea
     get,
     path = "/ogc/maps/collections",
     tag = "maps",
+    params(
+        ("limit" = Option<u32>, Query, description = "Maximum number of collections per page (default 10, max 1000)"),
+        ("offset" = Option<u32>, Query, description = "Number of collections to skip before the page starts (default 0)"),
+    ),
     responses(
         (status = 200, description = "Collections list", body = mars_ogc_maps::dto::collections::Collections),
         (status = 503, description = "Service not ready", body = crate::errors_ogc_maps::ProblemDetails),
@@ -136,6 +149,7 @@ pub async fn handle_ogc_maps_openapi(State(state): State<AppState>, headers: Hea
 pub async fn handle_ogc_maps_collections(
     State(state): State<AppState>,
     Extension(public): Extension<ResolvedPublicUrl>,
+    Query(page): Query<CollectionsPageQuery>,
     headers: HeaderMap,
 ) -> Response {
     let req_id = request_id(&state, &headers);
@@ -152,7 +166,14 @@ pub async fn handle_ogc_maps_collections(
             Err(e) => return ogc_maps_runtime_error_response(&e),
         };
         let base = public.url.join("/ogc/maps");
-        let body = ogc::build_collections_json(cfg, &state.ogc_maps_cfg, &base);
+        let body = ogc::build_collections_json_paged(
+            cfg,
+            &state.ogc_maps_cfg,
+            &rs.manifest,
+            &base,
+            page.limit,
+            page.offset,
+        );
         metadata_json_response(&state, &headers, body)
     }
     .instrument(span)
@@ -192,7 +213,7 @@ pub async fn handle_ogc_maps_collection(
             Err(e) => return ogc_maps_runtime_error_response(&e),
         };
         let base = public.url.join("/ogc/maps");
-        match ogc::build_collection_json(cfg, &state.ogc_maps_cfg, &collection_id, &base) {
+        match ogc::build_collection_json(cfg, &state.ogc_maps_cfg, &rs.manifest, &collection_id, &base) {
             Some(body) => metadata_json_response(&state, &headers, body),
             None => ogc_maps_collection_not_found(&collection_id),
         }

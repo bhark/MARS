@@ -19,7 +19,10 @@ use std::collections::BTreeMap;
 use mars_config::{Config, ServiceOp};
 use mars_types::{ImageFormat, LayerId};
 
-pub use build::{build_collection_json, build_collections_json, build_conformance_json, build_landing_json};
+pub use build::{
+    build_collection_json, build_collections_json, build_collections_json_paged, build_conformance_json,
+    build_landing_json,
+};
 pub use error::OgcMapsError;
 pub use parse::{ParsedGetMap, parse_get_map};
 pub use prepare::{ResolvedGetMap, resolve_get_map};
