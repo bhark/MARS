@@ -1,5 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use super::paint::crop_buffer;
 use super::*;
 
 #[test]
