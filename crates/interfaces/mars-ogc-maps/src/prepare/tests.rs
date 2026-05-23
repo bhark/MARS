@@ -1,0 +1,272 @@
+#![allow(clippy::unwrap_used)]
+
+use std::collections::BTreeMap;
+
+use mars_config::{
+    ArtifactCache, ArtifactStore, Artifacts, Band, BindingKind, Compiler, Config, Interfaces, Layer, LayerOws,
+    LayerWms, Observability, PostgisBackend, Render, Scales, ServiceMeta, ServiceOp, Source, SourceBackend,
+    SourceBinding, SourceId,
+};
+use mars_types::{CrsCode, ImageFormat, LayerId};
+
+use super::resolve_get_map;
+use crate::parse::ParsedGetMap;
+use crate::{OgcMapsConfig, OgcMapsError, OgcMapsLayerPolicy};
+
+fn cfg_with_layers(layers: Vec<Layer>) -> Config {
+    Config {
+        service: ServiceMeta::default(),
+        sources: vec![Source {
+            id: SourceId::new("default"),
+            native_crs: CrsCode::new("EPSG:25832"),
+            backend: SourceBackend::Postgis(PostgisBackend {
+                dsn: "memory://".into(),
+                change_feed: None,
+                pool: Default::default(),
+                bootstrap: None,
+            }),
+        }],
+        artifacts: Artifacts {
+            store: ArtifactStore {
+                kind: "fs".into(),
+                endpoint: None,
+                bucket: None,
+                prefix: None,
+                path: Some("/tmp".into()),
+                allow_http: false,
+                ..Default::default()
+            },
+            cache: ArtifactCache {
+                path: "/tmp".into(),
+                max_size: "1GiB".into(),
+                trust_path_hash: false,
+            },
+        },
+        scales: Scales {
+            bands: vec![Band {
+                name: "hi".into(),
+                max_denom: 25_000,
+            }],
+        },
+        interfaces: Interfaces::default(),
+        tile_matrix_sets: BTreeMap::new(),
+        reprojection: Default::default(),
+        styles: Default::default(),
+        layers,
+        observability: Observability::default(),
+        render: Render::default(),
+        compiler: Compiler::default(),
+    }
+}
+
+fn demo_layer(name: &str) -> Layer {
+    Layer {
+        name: LayerId::new(name),
+        title: name.to_owned(),
+        abstract_: String::new(),
+        kind: "polygon".into(),
+        scale: None,
+        group: None,
+        bbox: None,
+        sources: vec![SourceBinding {
+            source: SourceId::new("default"),
+            kind: BindingKind::PostgisTable {
+                from: format!("public.{name}"),
+                geometry_column: "geom".into(),
+                dsn: None,
+            },
+            scale: None,
+            band: None,
+            max_denom: None,
+            filter: None,
+            id_column: None,
+            attributes: vec![],
+            levels: None,
+            page_size_target_bytes: None,
+            reconcile_every_cycles: None,
+            sidecar_size_warn_bytes: None,
+            simplifier: None,
+            on_missing_page: None,
+        }],
+        classes: vec![],
+        label: None,
+        label_survival: mars_style::LabelSurvival::default(),
+        raster: None,
+        wms: LayerWms::default(),
+        ows: LayerOws::default(),
+        template: None,
+        dimensions: Vec::new(),
+    }
+}
+
+fn ogc_cfg() -> OgcMapsConfig {
+    OgcMapsConfig {
+        enabled: true,
+        formats: vec![ImageFormat::Png, ImageFormat::Jpeg],
+        default_format: Some(ImageFormat::Png),
+        prefer_webp_when_accepted: false,
+        max_image_dimension: 8192,
+        max_pixels: 16_000_000,
+        max_bbox_coord: 1e9,
+        layer_policies: BTreeMap::new(),
+        layer_styles: BTreeMap::new(),
+        map_cache_max_age_seconds: 3600,
+        metadata_cache_max_age_seconds: 300,
+    }
+}
+
+fn parsed_min(collection: &str) -> ParsedGetMap {
+    ParsedGetMap {
+        collection: collection.to_owned(),
+        style: None,
+        bbox: Some("0,0,1000,1000".into()),
+        bbox_crs: None,
+        crs: Some("EPSG:25832".into()),
+        width: Some(256),
+        height: Some(256),
+        format: Some(ImageFormat::Png),
+        transparent: false,
+        bgcolor: None,
+    }
+}
+
+#[test]
+fn happy_path_builds_render_plan() {
+    let cfg = cfg_with_layers(vec![demo_layer("demo")]);
+    let r = resolve_get_map(parsed_min("demo"), &ogc_cfg(), &cfg).unwrap();
+    assert_eq!(r.plan.layers, vec![LayerId::new("demo")]);
+    assert_eq!(r.plan.width, 256);
+    assert_eq!(r.plan.height, 256);
+    assert_eq!(r.plan.format, ImageFormat::Png);
+    assert_eq!(r.plan.styles, vec![None]);
+}
+
+#[test]
+fn unknown_collection_is_not_found() {
+    let cfg = cfg_with_layers(vec![demo_layer("demo")]);
+    let err = resolve_get_map(parsed_min("other"), &ogc_cfg(), &cfg).unwrap_err();
+    assert!(matches!(err, OgcMapsError::CollectionNotFound(_)));
+}
+
+#[test]
+fn denied_layer_returns_operation_not_permitted() {
+    let cfg = cfg_with_layers(vec![demo_layer("demo")]);
+    let mut ogc = ogc_cfg();
+    ogc.layer_policies
+        .insert(LayerId::new("demo"), OgcMapsLayerPolicy { get_map: false });
+    let err = resolve_get_map(parsed_min("demo"), &ogc, &cfg).unwrap_err();
+    assert!(matches!(
+        err,
+        OgcMapsError::OperationNotPermitted {
+            op: ServiceOp::OgcMapsGetMap,
+            ..
+        }
+    ));
+}
+
+#[test]
+fn unknown_style_in_url_returns_style_not_found() {
+    let cfg = cfg_with_layers(vec![demo_layer("demo")]);
+    let mut p = parsed_min("demo");
+    p.style = Some("nope".into());
+    let err = resolve_get_map(p, &ogc_cfg(), &cfg).unwrap_err();
+    assert!(matches!(err, OgcMapsError::StyleNotFound { .. }));
+}
+
+#[test]
+fn allowed_style_passes_through() {
+    let cfg = cfg_with_layers(vec![demo_layer("demo")]);
+    let mut ogc = ogc_cfg();
+    ogc.layer_styles.insert(LayerId::new("demo"), vec!["road_blue".into()]);
+    let mut p = parsed_min("demo");
+    p.style = Some("road_blue".into());
+    let r = resolve_get_map(p, &ogc, &cfg).unwrap();
+    assert_eq!(r.plan.styles, vec![Some("road_blue".to_owned())]);
+}
+
+#[test]
+fn unsupported_format_returns_406_class() {
+    let cfg = cfg_with_layers(vec![demo_layer("demo")]);
+    let mut ogc = ogc_cfg();
+    ogc.formats = vec![ImageFormat::Png];
+    let mut p = parsed_min("demo");
+    p.format = Some(ImageFormat::Webp);
+    let err = resolve_get_map(p, &ogc, &cfg).unwrap_err();
+    assert!(matches!(err, OgcMapsError::UnsupportedMediaType(_)));
+}
+
+#[test]
+fn missing_width_height_errors() {
+    let cfg = cfg_with_layers(vec![demo_layer("demo")]);
+    let mut p = parsed_min("demo");
+    p.width = None;
+    let err = resolve_get_map(p, &ogc_cfg(), &cfg).unwrap_err();
+    assert!(matches!(err, OgcMapsError::MissingParam("width")));
+}
+
+#[test]
+fn too_large_dimension_errors() {
+    let cfg = cfg_with_layers(vec![demo_layer("demo")]);
+    let mut ogc = ogc_cfg();
+    ogc.max_image_dimension = 512;
+    let mut p = parsed_min("demo");
+    p.width = Some(1024);
+    let err = resolve_get_map(p, &ogc, &cfg).unwrap_err();
+    assert!(matches!(
+        err,
+        OgcMapsError::InvalidParam {
+            name: "width|height",
+            ..
+        }
+    ));
+}
+
+#[test]
+fn pixel_budget_enforced() {
+    let cfg = cfg_with_layers(vec![demo_layer("demo")]);
+    let mut ogc = ogc_cfg();
+    ogc.max_pixels = 100;
+    let err = resolve_get_map(parsed_min("demo"), &ogc, &cfg).unwrap_err();
+    assert!(matches!(
+        err,
+        OgcMapsError::InvalidParam {
+            name: "width|height",
+            ..
+        }
+    ));
+}
+
+#[test]
+fn bbox_crs_differing_from_crs_is_rejected() {
+    let cfg = cfg_with_layers(vec![demo_layer("demo")]);
+    let mut p = parsed_min("demo");
+    p.bbox_crs = Some("EPSG:3857".into());
+    let err = resolve_get_map(p, &ogc_cfg(), &cfg).unwrap_err();
+    assert!(matches!(err, OgcMapsError::InvalidParam { name: "bbox-crs", .. }));
+}
+
+#[test]
+fn transparent_true_yields_no_background() {
+    let cfg = cfg_with_layers(vec![demo_layer("demo")]);
+    let mut p = parsed_min("demo");
+    p.transparent = true;
+    let r = resolve_get_map(p, &ogc_cfg(), &cfg).unwrap();
+    assert!(r.plan.background.is_none());
+}
+
+#[test]
+fn opaque_with_no_bgcolor_defaults_to_white() {
+    let cfg = cfg_with_layers(vec![demo_layer("demo")]);
+    let r = resolve_get_map(parsed_min("demo"), &ogc_cfg(), &cfg).unwrap();
+    assert_eq!(r.plan.background, Some(mars_style::Colour::rgb(0xff, 0xff, 0xff)));
+}
+
+#[test]
+fn default_crs_is_crs84() {
+    let cfg = cfg_with_layers(vec![demo_layer("demo")]);
+    let mut p = parsed_min("demo");
+    p.crs = None;
+    p.bbox = Some("-180,-90,180,90".into());
+    let r = resolve_get_map(p, &ogc_cfg(), &cfg).unwrap();
+    assert_eq!(r.plan.crs.as_str(), super::get_map::CRS84_URI);
+}

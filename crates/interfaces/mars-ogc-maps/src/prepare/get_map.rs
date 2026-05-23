@@ -1,0 +1,180 @@
+//! GetMap resolver. Lowers a [`super::ParsedGetMap`] into a validated
+//! [`ResolvedGetMap`] carrying a [`mars_runtime::RenderPlan`]. WMS 1.3.0 and
+//! OGC API - Maps funnel into the same `Runtime::render` call after this
+//! resolver, so the per-field rules here MUST mirror
+//! `mars_wms::prepare::viewport::resolve_viewport` for the fields they share
+//! (background derivation, axis order, bbox bound checks).
+//!
+//! Deferred today, raised explicitly as `InvalidParam`:
+//! * `bbox-crs` reprojection when it differs from `crs` (treat the two as
+//!   equal until a reprojection adapter is wired in). this matches the
+//!   "wide MVP, narrow surface" scoping in the implementation plan.
+
+use std::collections::BTreeMap;
+
+use mars_config::{Config, ServiceOp};
+use mars_ows_common::viewport::parse_bbox_4tuple;
+use mars_proj::{AxisOrder, axis_order};
+use mars_runtime::RenderPlan;
+use mars_types::{Bbox, CrsCode, LayerId};
+
+use crate::parse::ParsedGetMap;
+use crate::{OgcMapsConfig, OgcMapsError};
+
+/// OGC API - Maps default CRS. Equivalent to EPSG:4326 but with the OGC API
+/// long/lat axis order that the spec mandates as the default.
+pub const CRS84_URI: &str = "http://www.opengis.net/def/crs/OGC/1.3/CRS84";
+
+/// Fully-validated GetMap request.
+#[derive(Debug, Clone)]
+pub struct ResolvedGetMap {
+    pub plan: RenderPlan,
+}
+
+/// Resolve a parsed request against the runtime config. Maps every failure
+/// (gating, unknown layer / style, bad geometry, denied format) to an
+/// [`OgcMapsError`] variant the edge translates to RFC 7807.
+pub fn resolve_get_map(
+    parsed: ParsedGetMap,
+    ogc_cfg: &OgcMapsConfig,
+    cfg: &Config,
+) -> Result<ResolvedGetMap, OgcMapsError> {
+    // layer
+    let layer_id = LayerId::new(parsed.collection.clone());
+    let layer_exists = cfg.layers.iter().any(|l| l.name == layer_id);
+    if !layer_exists {
+        return Err(OgcMapsError::CollectionNotFound(parsed.collection.clone()));
+    }
+    if !ogc_cfg.permits(&layer_id, ServiceOp::OgcMapsGetMap) {
+        return Err(OgcMapsError::OperationNotPermitted {
+            layer: layer_id,
+            op: ServiceOp::OgcMapsGetMap,
+        });
+    }
+
+    // style allowlist (path-form only; default-style url omits this segment)
+    let styles = match &parsed.style {
+        None => vec![None],
+        Some(name) => {
+            let advertised = ogc_cfg.layer_styles.get(&layer_id).map(Vec::as_slice).unwrap_or(&[]);
+            if !advertised.iter().any(|s| s == name) {
+                return Err(OgcMapsError::StyleNotFound {
+                    collection: parsed.collection.clone(),
+                    style: name.clone(),
+                });
+            }
+            vec![Some(name.clone())]
+        }
+    };
+
+    // format: explicit > configured default > first configured. once chosen,
+    // must be in the configured set (when non-empty).
+    let format = match parsed
+        .format
+        .or(ogc_cfg.default_format)
+        .or(ogc_cfg.formats.first().copied())
+    {
+        Some(f) => f,
+        None => return Err(OgcMapsError::MissingParam("f")),
+    };
+    if !ogc_cfg.formats.is_empty() && !ogc_cfg.formats.contains(&format) {
+        return Err(OgcMapsError::UnsupportedMediaType(format.mime().to_owned()));
+    }
+
+    // dimensions
+    let width = parsed.width.ok_or(OgcMapsError::MissingParam("width"))?;
+    let height = parsed.height.ok_or(OgcMapsError::MissingParam("height"))?;
+    if width == 0 || height == 0 {
+        return Err(OgcMapsError::InvalidParam {
+            name: "width|height",
+            reason: "must be > 0".into(),
+        });
+    }
+    if width > ogc_cfg.max_image_dimension || height > ogc_cfg.max_image_dimension {
+        return Err(OgcMapsError::InvalidParam {
+            name: "width|height",
+            reason: format!("max dimension is {}, got {width}x{height}", ogc_cfg.max_image_dimension),
+        });
+    }
+    let pixels = u64::from(width) * u64::from(height);
+    if pixels > ogc_cfg.max_pixels {
+        return Err(OgcMapsError::InvalidParam {
+            name: "width|height",
+            reason: format!(
+                "max pixels per request is {}, got {pixels} ({width}x{height})",
+                ogc_cfg.max_pixels
+            ),
+        });
+    }
+
+    // crs / bbox-crs. default to CRS84 per spec when omitted.
+    let crs_raw = parsed.crs.as_deref().unwrap_or(CRS84_URI);
+    let bbox_crs_raw = parsed.bbox_crs.as_deref().unwrap_or(crs_raw);
+    if !crs_raw.eq_ignore_ascii_case(bbox_crs_raw) {
+        return Err(OgcMapsError::InvalidParam {
+            name: "bbox-crs",
+            reason: "bbox-crs reprojection deferred; must equal crs for now".into(),
+        });
+    }
+    let crs = CrsCode::new(crs_raw);
+
+    // bbox
+    let bbox_raw = parsed.bbox.as_deref().ok_or(OgcMapsError::MissingParam("bbox"))?;
+    let bbox = resolve_bbox(bbox_raw, &crs, ogc_cfg.max_bbox_coord)?;
+
+    // background derivation matches the wms 1.3.0 rule: bgcolor wins when
+    // set; otherwise white if opaque, fully transparent (None) if transparent.
+    let background = match (parsed.bgcolor, parsed.transparent) {
+        (Some(c), _) => Some(c),
+        (None, false) => Some(mars_style::Colour::rgb(0xff, 0xff, 0xff)),
+        (None, true) => None,
+    };
+
+    Ok(ResolvedGetMap {
+        plan: RenderPlan {
+            layers: vec![layer_id],
+            bbox,
+            width,
+            height,
+            crs,
+            format,
+            scale_pixel_size_m: cfg.service.scale_pixel_size_m(),
+            background,
+            filter: None,
+            buffer_px: 0,
+            styles,
+            dimensions: BTreeMap::new(),
+        },
+    })
+}
+
+/// Apply axis order: geographic CRSes (NorthEast) ship as
+/// `miny,minx,maxy,maxx`; projected CRSes use east/north and the natural
+/// `minx,miny,maxx,maxy`. CRS84 is forced east/north regardless of the wire
+/// form (handled by [`axis_order`]).
+fn resolve_bbox(raw: &str, crs: &CrsCode, max_coord: f64) -> Result<Bbox, OgcMapsError> {
+    let nums = parse_bbox_4tuple::<OgcMapsError>(raw, "bbox")?;
+    let order = axis_order(crs).map_err(|e| OgcMapsError::InvalidParam {
+        name: "crs",
+        reason: format!("axis order lookup failed: {e}"),
+    })?;
+    let (min_x, min_y, max_x, max_y) = match order {
+        AxisOrder::NorthEast => (nums[1], nums[0], nums[3], nums[2]),
+        AxisOrder::EastNorth => (nums[0], nums[1], nums[2], nums[3]),
+    };
+    for v in [min_x, min_y, max_x, max_y] {
+        if v.abs() > max_coord {
+            return Err(OgcMapsError::InvalidParam {
+                name: "bbox",
+                reason: format!("coordinate magnitude exceeds {max_coord}"),
+            });
+        }
+    }
+    if !(max_x > min_x && max_y > min_y) {
+        return Err(OgcMapsError::InvalidParam {
+            name: "bbox",
+            reason: "max must exceed min on both axes".into(),
+        });
+    }
+    Ok(Bbox::new(min_x, min_y, max_x, max_y))
+}

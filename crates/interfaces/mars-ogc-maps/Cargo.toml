@@ -1,0 +1,29 @@
+[package]
+name        = "mars-ogc-maps"
+version.workspace = true
+edition.workspace     = true
+license.workspace     = true
+repository.workspace  = true
+authors.workspace     = true
+publish.workspace     = true
+rust-version.workspace = true
+description = "OGC API - Maps 1.0 (Map Render) + OGC API - Common 1.0 metadata builders, request parsing, render-plan resolution."
+
+[lints]
+workspace = true
+
+[dependencies]
+mars-types      = { workspace = true }
+mars-runtime    = { workspace = true }
+mars-config     = { workspace = true }
+mars-style      = { workspace = true }
+mars-ows-common = { workspace = true }
+mars-ogc-common = { workspace = true }
+mars-proj       = { workspace = true }
+thiserror       = { workspace = true }
+serde           = { workspace = true, features = ["derive"] }
+serde_json      = { workspace = true }
+utoipa          = { workspace = true }
+
+[dev-dependencies]
+serde_yaml_ng = { workspace = true }

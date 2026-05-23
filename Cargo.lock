@@ -2776,6 +2776,7 @@ dependencies = [
  "mars-grid",
  "mars-http",
  "mars-observability",
+ "mars-ogc-maps",
  "mars-ogc-styles",
  "mars-ogc-tiles",
  "mars-ows-common",
@@ -3022,6 +3023,7 @@ dependencies = [
  "mars-config",
  "mars-grid",
  "mars-observability",
+ "mars-ogc-maps",
  "mars-ogc-styles",
  "mars-ogc-tiles",
  "mars-ows-common",
@@ -3098,6 +3100,24 @@ version = "0.0.0-dev"
 dependencies = [
  "serde",
  "serde_json",
+ "utoipa",
+]
+
+[[package]]
+name = "mars-ogc-maps"
+version = "0.0.0-dev"
+dependencies = [
+ "mars-config",
+ "mars-ogc-common",
+ "mars-ows-common",
+ "mars-proj",
+ "mars-runtime",
+ "mars-style",
+ "mars-types",
+ "serde",
+ "serde_json",
+ "serde_yaml_ng",
+ "thiserror 2.0.18",
  "utoipa",
 ]
 
