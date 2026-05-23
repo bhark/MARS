@@ -7,6 +7,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod dimension;
 pub mod formats;
 pub mod parse;
 pub mod public_url;
