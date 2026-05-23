@@ -868,7 +868,7 @@ mod spatial_index_tests {
         let idx = SpatialIndex::open(build(&items, DEFAULT_NODE_SIZE)).unwrap();
         assert_eq!(idx.len(), 1);
         assert_eq!(run_query(&idx, [0.5, 0.5, 0.5, 0.5]), vec![42]);
-        assert_eq!(run_query(&idx, [10.0, 10.0, 11.0, 11.0]), vec![]);
+        assert_eq!(run_query(&idx, [10.0, 10.0, 11.0, 11.0]), Vec::<u32>::new());
     }
 
     #[test]
@@ -877,7 +877,7 @@ mod spatial_index_tests {
             .map(|i| (i as u32, [i as f32, 0.0, i as f32 + 0.5, 1.0]))
             .collect();
         let idx = SpatialIndex::open(build(&items, DEFAULT_NODE_SIZE)).unwrap();
-        assert_eq!(run_query(&idx, [-1000.0, -1000.0, -999.0, -999.0]), vec![]);
+        assert_eq!(run_query(&idx, [-1000.0, -1000.0, -999.0, -999.0]), Vec::<u32>::new());
     }
 
     #[test]
