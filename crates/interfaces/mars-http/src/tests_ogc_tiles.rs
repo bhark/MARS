@@ -312,6 +312,7 @@ fn router_loaded(ogc_cfg: OgcTilesConfig, cfg: Config) -> Router {
                 v130: fixed_cache("<wmscaps/>"),
             },
             wmts: fixed_cache("<wmtscaps/>"),
+            wfs: None,
         },
         InterfacesConfig {
             wms: test_wms_cfg(),
@@ -324,6 +325,7 @@ fn router_loaded(ogc_cfg: OgcTilesConfig, cfg: Config) -> Router {
                 prefer_webp_when_accepted: false,
                 max_image_dimension: 8192,
                 max_pixels: 16_000_000,
+                max_collections: 100,
                 max_bbox_coord: 1e9,
                 layer_policies: BTreeMap::new(),
                 layer_styles: BTreeMap::new(),

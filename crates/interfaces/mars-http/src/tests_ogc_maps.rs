@@ -157,6 +157,7 @@ fn enabled_ogc_maps_cfg() -> OgcMapsConfig {
         prefer_webp_when_accepted: false,
         max_image_dimension: 8192,
         max_pixels: 16_000_000,
+        max_collections: 100,
         max_bbox_coord: 1e9,
         layer_policies: BTreeMap::new(),
         layer_styles,
@@ -289,6 +290,7 @@ fn router_loaded(maps_cfg: OgcMapsConfig, cfg: Config) -> Router {
                 v130: fixed_cache("<wmscaps/>"),
             },
             wmts: fixed_cache("<wmtscaps/>"),
+            wfs: None,
         },
         InterfacesConfig {
             wms: test_wms_cfg(),
@@ -643,8 +645,7 @@ async fn scaling_rejects_total_pixels_above_cap() {
 #[tokio::test]
 async fn background_opaque_bgcolor_renders_successfully() {
     let app = router_default_loaded();
-    let uri =
-        "/ogc/maps/collections/demo/map?bbox=0,0,1,1&crs=EPSG:25832&width=32&height=32&f=png&bgcolor=0xff0000&transparent=false";
+    let uri = "/ogc/maps/collections/demo/map?bbox=0,0,1,1&crs=EPSG:25832&width=32&height=32&f=png&bgcolor=0xff0000&transparent=false";
     let resp = app.oneshot(get(uri)).await.unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
 }

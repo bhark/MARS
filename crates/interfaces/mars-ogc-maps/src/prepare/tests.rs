@@ -107,6 +107,7 @@ fn ogc_cfg() -> OgcMapsConfig {
         prefer_webp_when_accepted: false,
         max_image_dimension: 8192,
         max_pixels: 16_000_000,
+        max_collections: 100,
         max_bbox_coord: 1e9,
         layer_policies: BTreeMap::new(),
         layer_styles: BTreeMap::new(),
@@ -259,7 +260,10 @@ fn transparent_true_yields_no_background() {
 fn opaque_with_no_bgcolor_defaults_to_white() {
     let cfg = cfg_with_layers(vec![demo_layer("demo")]);
     let r = resolve_get_map(parsed_min("demo"), &ogc_cfg(), &cfg).unwrap();
-    assert_eq!(r.plan.overrides.background, Some(mars_style::Colour::rgb(0xff, 0xff, 0xff)));
+    assert_eq!(
+        r.plan.overrides.background,
+        Some(mars_style::Colour::rgb(0xff, 0xff, 0xff))
+    );
 }
 
 #[test]
@@ -268,19 +272,80 @@ fn dimensions_thread_into_render_plan() {
     let mut p = parsed_min("demo");
     p.dimensions
         .insert(DimensionName::Time, DimensionValue::Instant(1_700_000_000_000));
-    p.dimensions.insert(
-        DimensionName::Elevation,
-        DimensionValue::number(120.0).unwrap(),
-    );
-    p.dimensions.insert(
-        DimensionName::Custom("band".into()),
-        DimensionValue::Text("ir".into()),
-    );
+    p.dimensions
+        .insert(DimensionName::Elevation, DimensionValue::number(120.0).unwrap());
+    p.dimensions
+        .insert(DimensionName::Custom("band".into()), DimensionValue::Text("ir".into()));
     let r = resolve_get_map(p, &ogc_cfg(), &cfg).unwrap();
     assert_eq!(r.plan.overrides.dimensions.len(), 3);
     assert_eq!(
         r.plan.overrides.dimensions.get(&DimensionName::Time),
         Some(&DimensionValue::Instant(1_700_000_000_000))
+    );
+}
+
+#[test]
+fn too_many_collections_returns_too_many_collections() {
+    let cfg = cfg_with_layers(vec![demo_layer("a"), demo_layer("b"), demo_layer("c")]);
+    let mut ogc = ogc_cfg();
+    ogc.max_collections = 2;
+    let mut p = parsed_min("a");
+    p.collections = vec!["a".into(), "b".into(), "c".into()];
+    let err = resolve_get_map(p, &ogc, &cfg).unwrap_err();
+    assert!(matches!(err, OgcMapsError::TooManyCollections { got: 3, max: 2 }));
+}
+
+#[test]
+fn multi_collection_resolves_layers_in_wire_order() {
+    let cfg = cfg_with_layers(vec![demo_layer("a"), demo_layer("b"), demo_layer("c")]);
+    let mut p = parsed_min("a");
+    p.collections = vec!["c".into(), "a".into(), "b".into()];
+    let r = resolve_get_map(p, &ogc_cfg(), &cfg).unwrap();
+    assert_eq!(
+        r.plan.layers,
+        vec![LayerId::new("c"), LayerId::new("a"), LayerId::new("b")],
+    );
+    assert_eq!(r.plan.overrides.styles.len(), 3);
+    assert!(r.plan.overrides.styles.iter().all(Option::is_none));
+}
+
+#[test]
+fn missing_collection_in_multi_set_is_not_found() {
+    let cfg = cfg_with_layers(vec![demo_layer("a"), demo_layer("b")]);
+    let mut p = parsed_min("a");
+    p.collections = vec!["a".into(), "ghost".into(), "b".into()];
+    let err = resolve_get_map(p, &ogc_cfg(), &cfg).unwrap_err();
+    assert!(matches!(err, OgcMapsError::CollectionNotFound(ref n) if n == "ghost"));
+}
+
+#[test]
+fn dataset_style_applied_to_every_collection() {
+    let cfg = cfg_with_layers(vec![demo_layer("a"), demo_layer("b")]);
+    let mut ogc = ogc_cfg();
+    ogc.layer_styles.insert(LayerId::new("a"), vec!["shared".into()]);
+    ogc.layer_styles.insert(LayerId::new("b"), vec!["shared".into()]);
+    let mut p = parsed_min("a");
+    p.collections = vec!["a".into(), "b".into()];
+    p.style = Some("shared".into());
+    let r = resolve_get_map(p, &ogc, &cfg).unwrap();
+    assert_eq!(
+        r.plan.overrides.styles,
+        vec![Some("shared".to_owned()), Some("shared".to_owned())],
+    );
+}
+
+#[test]
+fn dataset_style_missing_on_one_collection_is_style_not_found() {
+    let cfg = cfg_with_layers(vec![demo_layer("a"), demo_layer("b")]);
+    let mut ogc = ogc_cfg();
+    ogc.layer_styles.insert(LayerId::new("a"), vec!["shared".into()]);
+    // b lacks the style
+    let mut p = parsed_min("a");
+    p.collections = vec!["a".into(), "b".into()];
+    p.style = Some("shared".into());
+    let err = resolve_get_map(p, &ogc, &cfg).unwrap_err();
+    assert!(
+        matches!(err, OgcMapsError::StyleNotFound { ref collection, ref style } if collection == "b" && style == "shared"),
     );
 }
 

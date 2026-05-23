@@ -126,6 +126,7 @@ fn maps_cfg() -> OgcMapsConfig {
         prefer_webp_when_accepted: false,
         max_image_dimension: 8192,
         max_pixels: 16_000_000,
+        max_collections: 100,
         max_bbox_coord: 1e9,
         layer_policies: BTreeMap::new(),
         layer_styles,
@@ -275,6 +276,7 @@ fn styled_parity_router() -> Router {
                 v130: fixed_cache("<wmscaps/>"),
             },
             wmts: fixed_cache("<wmtscaps/>"),
+            wfs: None,
         },
         InterfacesConfig {
             wms: wms_cfg(),

@@ -124,6 +124,7 @@ fn ogc() -> OgcMapsConfig {
         prefer_webp_when_accepted: false,
         max_image_dimension: 8192,
         max_pixels: 16_000_000,
+        max_collections: 100,
         max_bbox_coord: 1e9,
         layer_policies: BTreeMap::new(),
         layer_styles: BTreeMap::new(),
@@ -491,10 +492,7 @@ fn collection_extent_emits_custom_text_axis_as_values() {
         "band",
         vec![(
             DimensionName::Custom("band".into()),
-            vec![
-                DimensionValue::Text("ir".into()),
-                DimensionValue::Text("rgb".into()),
-            ],
+            vec![DimensionValue::Text("ir".into()), DimensionValue::Text("rgb".into())],
         )],
     );
     let v = build_collection_json(&cfg(layers), &ogc(), &m, "band", "https://h/ogc/maps").unwrap();

@@ -192,6 +192,11 @@ pub struct OgcMapsConfig {
     /// unset.
     #[serde(default)]
     pub max_pixels: Option<u64>,
+    /// Maximum number of collections per dataset map request. None = unlimited.
+    /// Mirrors `WmsConfig::max_layers` semantics for the
+    /// `GET /ogc/maps/map?collections=a,b,c` dataset endpoint.
+    #[serde(default)]
+    pub max_collections: Option<u32>,
     /// `Cache-Control: max-age=...` value on map image responses.
     #[serde(default = "default_tile_max_age")]
     pub map_cache_max_age_seconds: u64,

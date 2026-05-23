@@ -125,6 +125,7 @@ fn router_with_cors(cors: Option<CorsConfig>) -> Router {
                 v130: fixed_cache("<wmscaps/>"),
             },
             wmts: fixed_cache("<wmtscaps/>"),
+            wfs: None,
         },
         InterfacesConfig {
             wms: test_wms_cfg(),
@@ -132,6 +133,9 @@ fn router_with_cors(cors: Option<CorsConfig>) -> Router {
             ogc_tiles: test_ogc_tiles_cfg(),
             ogc_maps: test_ogc_maps_cfg(),
             ogc_styles: test_ogc_styles_cfg(),
+            ogc_features: test_ogc_features_cfg(),
+            wfs: test_wfs_cfg(),
+            feature_source: None,
             cors,
             gfi_templates: GfiTemplates::default(),
             resolver: test_resolver(),
@@ -181,6 +185,32 @@ fn test_ogc_styles_cfg() -> OgcStylesConfig {
     }
 }
 
+pub(crate) fn test_ogc_features_cfg() -> mars_ogc_features::OgcFeaturesConfig {
+    mars_ogc_features::OgcFeaturesConfig {
+        enabled: false,
+        formats: Vec::new(),
+        default_format: None,
+        max_features: 10_000,
+        count_default: 1_000,
+        declared_crs: Vec::new(),
+        metadata_cache_max_age_seconds: 300,
+        items_cache_max_age_seconds: 60,
+        html: true,
+    }
+}
+
+pub(crate) fn test_wfs_cfg() -> mars_wfs::WfsConfig {
+    mars_wfs::WfsConfig {
+        enabled: false,
+        versions: vec!["2.0.0".to_owned()],
+        formats: vec!["application/geo+json".to_owned()],
+        default_format: None,
+        max_features: 10_000,
+        count_default: 1_000,
+        declared_crs: Vec::new(),
+    }
+}
+
 fn test_ogc_maps_cfg() -> OgcMapsConfig {
     OgcMapsConfig {
         enabled: false,
@@ -189,6 +219,7 @@ fn test_ogc_maps_cfg() -> OgcMapsConfig {
         prefer_webp_when_accepted: false,
         max_image_dimension: 8192,
         max_pixels: 16_000_000,
+        max_collections: 100,
         max_bbox_coord: 1e9,
         layer_policies: std::collections::BTreeMap::new(),
         layer_styles: std::collections::BTreeMap::new(),
@@ -492,6 +523,7 @@ async fn readyz_200_after_swap_state() {
                 v130: fixed_cache("<wmscaps/>"),
             },
             wmts: fixed_cache("<wmtscaps/>"),
+            wfs: None,
         },
         InterfacesConfig {
             wms: test_wms_cfg(),
@@ -499,6 +531,9 @@ async fn readyz_200_after_swap_state() {
             ogc_tiles: test_ogc_tiles_cfg(),
             ogc_maps: test_ogc_maps_cfg(),
             ogc_styles: test_ogc_styles_cfg(),
+            ogc_features: test_ogc_features_cfg(),
+            wfs: test_wfs_cfg(),
+            feature_source: None,
             cors: None,
             gfi_templates: GfiTemplates::default(),
             resolver: test_resolver(),
@@ -572,6 +607,7 @@ async fn wms_capabilities_reflects_swap() {
                 v130: caps.clone(),
             },
             wmts: fixed_cache("<wmtscaps/>"),
+            wfs: None,
         },
         InterfacesConfig {
             wms: test_wms_cfg(),
@@ -579,6 +615,9 @@ async fn wms_capabilities_reflects_swap() {
             ogc_tiles: test_ogc_tiles_cfg(),
             ogc_maps: test_ogc_maps_cfg(),
             ogc_styles: test_ogc_styles_cfg(),
+            ogc_features: test_ogc_features_cfg(),
+            wfs: test_wfs_cfg(),
+            feature_source: None,
             cors: None,
             gfi_templates: GfiTemplates::default(),
             resolver: test_resolver(),
@@ -1041,6 +1080,7 @@ async fn wms_capabilities_reflects_swap_for_v111() {
                 v130: fixed_cache("<caps>v1</caps>"),
             },
             wmts: fixed_cache("<wmtscaps/>"),
+            wfs: None,
         },
         InterfacesConfig {
             wms: test_wms_cfg(),
@@ -1048,6 +1088,9 @@ async fn wms_capabilities_reflects_swap_for_v111() {
             ogc_tiles: test_ogc_tiles_cfg(),
             ogc_maps: test_ogc_maps_cfg(),
             ogc_styles: test_ogc_styles_cfg(),
+            ogc_features: test_ogc_features_cfg(),
+            wfs: test_wfs_cfg(),
+            feature_source: None,
             cors: None,
             gfi_templates: GfiTemplates::default(),
             resolver: test_resolver(),
@@ -1114,6 +1157,7 @@ fn router_with_wms_cfg(wms_cfg: WmsConfig) -> Router {
                 v130: fixed_cache("<wmscaps/>"),
             },
             wmts: fixed_cache("<wmtscaps/>"),
+            wfs: None,
         },
         InterfacesConfig {
             wms: wms_cfg,
@@ -1121,6 +1165,9 @@ fn router_with_wms_cfg(wms_cfg: WmsConfig) -> Router {
             ogc_tiles: test_ogc_tiles_cfg(),
             ogc_maps: test_ogc_maps_cfg(),
             ogc_styles: test_ogc_styles_cfg(),
+            ogc_features: test_ogc_features_cfg(),
+            wfs: test_wfs_cfg(),
+            feature_source: None,
             cors: None,
             gfi_templates: GfiTemplates::default(),
             resolver: test_resolver(),
@@ -1139,6 +1186,7 @@ fn router_with_wmts_cfg(wmts_cfg: WmtsConfig) -> Router {
                 v130: fixed_cache("<wmscaps/>"),
             },
             wmts: fixed_cache("<wmtscaps/>"),
+            wfs: None,
         },
         InterfacesConfig {
             wms: test_wms_cfg(),
@@ -1146,6 +1194,9 @@ fn router_with_wmts_cfg(wmts_cfg: WmtsConfig) -> Router {
             ogc_tiles: test_ogc_tiles_cfg(),
             ogc_maps: test_ogc_maps_cfg(),
             ogc_styles: test_ogc_styles_cfg(),
+            ogc_features: test_ogc_features_cfg(),
+            wfs: test_wfs_cfg(),
+            feature_source: None,
             cors: None,
             gfi_templates: GfiTemplates::default(),
             resolver: test_resolver(),

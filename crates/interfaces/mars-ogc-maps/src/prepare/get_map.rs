@@ -37,11 +37,18 @@ pub fn resolve_get_map(
     ogc_cfg: &OgcMapsConfig,
     cfg: &Config,
 ) -> Result<ResolvedGetMap, OgcMapsError> {
-    // collections: existence, gating, optional dataset-style allowlist. one
-    // pass per collection in wire order; fail-fast on the first offender so
-    // a problem+json response names a single concrete cause.
+    // collections: count cap, existence, gating, optional dataset-style
+    // allowlist. one pass per collection in wire order; fail-fast on the
+    // first offender so a problem+json response names a single concrete
+    // cause.
     if parsed.collections.is_empty() {
         return Err(OgcMapsError::MissingParam("collections"));
+    }
+    if parsed.collections.len() > ogc_cfg.max_collections {
+        return Err(OgcMapsError::TooManyCollections {
+            got: parsed.collections.len(),
+            max: ogc_cfg.max_collections,
+        });
     }
     let mut layer_ids: Vec<LayerId> = Vec::with_capacity(parsed.collections.len());
     let mut styles: Vec<Option<String>> = Vec::with_capacity(parsed.collections.len());

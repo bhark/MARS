@@ -36,6 +36,12 @@ const DEFAULT_MAX_IMAGE_DIMENSION: u32 = 8192;
 /// full 8192*8192 (256 MiB raw) request trips this first.
 const DEFAULT_MAX_PIXELS: u64 = 16_000_000;
 
+/// hard upper bound on collections per dataset map request when the operator
+/// leaves the knob unset. mirrors `mars_wms::DEFAULT_MAX_LAYERS` so the WMS
+/// LAYERS surface and the OGC Maps `?collections=` surface share the same
+/// ceiling out of the box.
+const DEFAULT_MAX_COLLECTIONS: usize = 100;
+
 /// hard upper bound on absolute bbox coordinates to prevent infinite cell
 /// enumeration from astronomical values.
 const DEFAULT_MAX_BBOX_COORD: f64 = 1e9;
@@ -58,6 +64,8 @@ pub struct OgcMapsConfig {
     pub max_image_dimension: u32,
     /// Maximum allowed `width * height` per request.
     pub max_pixels: u64,
+    /// Maximum number of collections per dataset-level map request.
+    pub max_collections: usize,
     /// Maximum absolute value of any bbox coordinate.
     pub max_bbox_coord: f64,
     /// Resolved per-layer request gating, distilled from
@@ -134,6 +142,9 @@ impl OgcMapsConfig {
             .and_then(|o| o.max_image_dimension)
             .unwrap_or(DEFAULT_MAX_IMAGE_DIMENSION);
         let max_pixels = ogc.and_then(|o| o.max_pixels).unwrap_or(DEFAULT_MAX_PIXELS);
+        let max_collections = ogc
+            .and_then(|o| o.max_collections)
+            .map_or(DEFAULT_MAX_COLLECTIONS, |n| n as usize);
 
         Self {
             enabled,
@@ -142,6 +153,7 @@ impl OgcMapsConfig {
             prefer_webp_when_accepted,
             max_image_dimension,
             max_pixels,
+            max_collections,
             max_bbox_coord: DEFAULT_MAX_BBOX_COORD,
             layer_policies,
             layer_styles,
