@@ -148,6 +148,7 @@ fn wms_cfg() -> WmsConfig {
         max_bbox_coord: 1e9,
         scale_pixel_size_m: 0.0254 / 96.0,
         layer_policies: BTreeMap::new(),
+        layer_styles: BTreeMap::new(),
         default_format: None,
         prefer_webp_when_accepted: false,
     }
@@ -234,6 +235,7 @@ fn test_config() -> Config {
             wms: LayerWms::default(),
             ows: LayerOws::default(),
             template: None,
+            dimensions: Vec::new(),
         }],
         observability: Observability::default(),
         render: Render::default(),

@@ -136,6 +136,7 @@ fn test_wms_cfg() -> WmsConfig {
         max_bbox_coord: 1e9,
         scale_pixel_size_m: 0.0254 / 96.0,
         layer_policies: std::collections::BTreeMap::new(),
+        layer_styles: std::collections::BTreeMap::new(),
         default_format: None,
         prefer_webp_when_accepted: false,
     }
@@ -280,6 +281,7 @@ fn vector_layer(name: &str, gating: BTreeMap<ServiceOp, bool>) -> Layer {
             ..Default::default()
         },
         template: None,
+        dimensions: Vec::new(),
     }
 }
 
