@@ -43,7 +43,6 @@ pub struct AppState {
     /// Stable per-config component of every tile ETag. Combined with the
     /// runtime's current manifest version inside the tile handler. Set once
     /// at router construction.
-    #[allow(dead_code)]
     pub(crate) ogc_tiles_config_etag_seed: u64,
     pub(crate) gfi_templates: Arc<GfiTemplates>,
     pub(crate) metrics: Metrics,

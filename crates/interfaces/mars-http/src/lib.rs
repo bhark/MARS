@@ -39,6 +39,7 @@ mod handlers;
 mod handlers_ogc_tiles;
 mod metrics_only;
 mod middleware;
+mod ogc_tiles_cache;
 mod openapi;
 mod state;
 mod status;
@@ -89,10 +90,8 @@ pub fn router(
         wmts_capabilities: capabilities.wmts,
         wms_cfg: Arc::new(wms_cfg),
         wmts_cfg: Arc::new(wmts_cfg),
+        ogc_tiles_config_etag_seed: ogc_tiles_cache::compute_etag_seed(&ogc_tiles_cfg),
         ogc_tiles_cfg: Arc::new(ogc_tiles_cfg),
-        // hashed in once the etag wiring lands; zero seed is harmless until
-        // the tile handler actually consumes it.
-        ogc_tiles_config_etag_seed: 0,
         gfi_templates: Arc::new(gfi_templates),
         metrics,
         request_counter: Arc::new(AtomicU64::new(0)),

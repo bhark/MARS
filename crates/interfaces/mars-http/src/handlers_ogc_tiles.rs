@@ -16,6 +16,7 @@ use crate::errors_ogc_tiles::{
     ogc_tiles_collection_not_found, ogc_tiles_error_response, ogc_tiles_runtime_error_response, ogc_tiles_tms_not_found,
 };
 use crate::middleware::{ResolvedPublicUrl, request_id};
+use crate::ogc_tiles_cache::{apply_validators, if_none_match_hits, metadata_etag, not_modified_response, tile_etag};
 use crate::state::AppState;
 
 const OPENAPI_JSON: &str = "application/vnd.oai.openapi+json;version=3.0";
@@ -61,7 +62,7 @@ pub async fn handle_ogc_tiles_landing(
         };
         let base = public.url.join("/ogc/tiles");
         let body = ogc::build_landing_json(cfg, &base);
-        json_response(body)
+        metadata_json_response(&state, &headers, body)
     }
     .instrument(span)
     .await
@@ -80,7 +81,7 @@ pub async fn handle_ogc_tiles_conformance(State(state): State<AppState>, headers
     let span = tracing::info_span!("ogc_tiles_conformance", req_id = %req_id);
     async move {
         let body = ogc::build_conformance_json();
-        json_response(body)
+        metadata_json_response(&state, &headers, body)
     }
     .instrument(span)
     .await
@@ -100,9 +101,15 @@ pub async fn handle_ogc_tiles_openapi(State(state): State<AppState>, headers: He
     async move {
         let doc = <crate::openapi::OgcTilesApiDoc as utoipa::OpenApi>::openapi();
         let bytes = serde_json::to_vec(&doc).unwrap_or_else(|_| b"{}".to_vec());
+        let etag = metadata_etag(&bytes);
+        let max_age = state.ogc_tiles_cfg.metadata_cache_max_age_seconds;
+        if if_none_match_hits(&headers, &etag) {
+            return not_modified_response(&etag, max_age);
+        }
         let mut resp = (StatusCode::OK, bytes).into_response();
-        resp.headers_mut()
-            .insert(header::CONTENT_TYPE, HeaderValue::from_static(OPENAPI_JSON));
+        let h = resp.headers_mut();
+        h.insert(header::CONTENT_TYPE, HeaderValue::from_static(OPENAPI_JSON));
+        apply_validators(h, &etag, max_age);
         resp
     }
     .instrument(span)
@@ -135,7 +142,7 @@ pub async fn handle_ogc_tiles_collections(
         };
         let base = public.url.join("/ogc/tiles");
         let body = ogc::build_collections_json(cfg, &rs.manifest, &base);
-        json_response(body)
+        metadata_json_response(&state, &headers, body)
     }
     .instrument(span)
     .await
@@ -172,7 +179,7 @@ pub async fn handle_ogc_tiles_collection(
         };
         let base = public.url.join("/ogc/tiles");
         match ogc::build_collection_json(cfg, &rs.manifest, &base, &collection_id) {
-            Some(body) => json_response(body),
+            Some(body) => metadata_json_response(&state, &headers, body),
             None => ogc_tiles_collection_not_found(&collection_id),
         }
     }
@@ -211,7 +218,7 @@ pub async fn handle_ogc_tiles_tilesets(
         };
         let base = public.url.join("/ogc/tiles");
         match ogc::build_tilesets_json(cfg, &base, &collection_id) {
-            Some(body) => json_response(body),
+            Some(body) => metadata_json_response(&state, &headers, body),
             None => ogc_tiles_collection_not_found(&collection_id),
         }
     }
@@ -263,7 +270,7 @@ pub async fn handle_ogc_tiles_tileset(
             return ogc_tiles_collection_not_found(&collection_id);
         }
         match ogc::build_tileset_json(cfg, &base, &collection_id, &tms_id) {
-            Some(body) => json_response(body),
+            Some(body) => metadata_json_response(&state, &headers, body),
             None => ogc_tiles_tms_not_found(&tms_id),
         }
     }
@@ -297,7 +304,7 @@ pub async fn handle_ogc_tiles_tilematrixsets(
         };
         let base = public.url.join("/ogc/tiles");
         let body = ogc::build_tilematrixsets_json(cfg, &base);
-        json_response(body)
+        metadata_json_response(&state, &headers, body)
     }
     .instrument(span)
     .await
@@ -334,7 +341,7 @@ pub async fn handle_ogc_tiles_tilematrixset(
         };
         let base = public.url.join("/ogc/tiles");
         match ogc::build_tilematrixset_json(cfg, &base, &tms_id) {
-            Some(body) => json_response(body),
+            Some(body) => metadata_json_response(&state, &headers, body),
             None => ogc_tiles_tms_not_found(&tms_id),
         }
     }
@@ -376,16 +383,26 @@ pub async fn handle_ogc_tiles_get_tile(
             Ok(p) => p,
             Err(e) => return ogc_tiles_error_response(&e),
         };
+        let row_u = parsed.tilerow;
+        let col_u = parsed.tilecol;
         let resolved = match ogc::resolve_get_tile(parsed, &state.ogc_tiles_cfg) {
             Ok(r) => r,
             Err(e) => return ogc_tiles_error_response(&e),
         };
         let plan = resolved.plan;
-        let mime = plan.format.mime();
+        let fmt = plan.format;
+        // etag is request-deterministic: short-circuit before paying for render.
+        let etag = tile_etag(&state, &collection_id, &tms_id, &z, row_u, col_u, fmt);
+        let max_age = state.ogc_tiles_cfg.tile_cache_max_age_seconds;
+        if if_none_match_hits(&headers, &etag) {
+            return not_modified_response(&etag, max_age);
+        }
+        let mime = fmt.mime();
         match state.runtime.render(&plan).await {
             Ok(bytes) => {
                 let mut h = HeaderMap::new();
                 h.insert(header::CONTENT_TYPE, HeaderValue::from_static(mime));
+                apply_validators(&mut h, &etag, max_age);
                 (StatusCode::OK, h, bytes).into_response()
             }
             Err(e) => ogc_tiles_runtime_error_response(&e),
@@ -395,10 +412,19 @@ pub async fn handle_ogc_tiles_get_tile(
     .await
 }
 
-fn json_response(body: serde_json::Value) -> Response {
+/// Wrap a JSON metadata body in a 200 response with `application/json`,
+/// strong ETag (hash of the body), and the metadata Cache-Control max-age
+/// from cfg. Short-circuits to 304 when `If-None-Match` matches.
+fn metadata_json_response(state: &AppState, headers: &HeaderMap, body: serde_json::Value) -> Response {
     let bytes = serde_json::to_vec(&body).unwrap_or_else(|_| b"null".to_vec());
+    let etag = metadata_etag(&bytes);
+    let max_age = state.ogc_tiles_cfg.metadata_cache_max_age_seconds;
+    if if_none_match_hits(headers, &etag) {
+        return not_modified_response(&etag, max_age);
+    }
     let mut resp = (StatusCode::OK, bytes).into_response();
-    resp.headers_mut()
-        .insert(header::CONTENT_TYPE, HeaderValue::from_static("application/json"));
+    let h = resp.headers_mut();
+    h.insert(header::CONTENT_TYPE, HeaderValue::from_static("application/json"));
+    apply_validators(h, &etag, max_age);
     resp
 }
