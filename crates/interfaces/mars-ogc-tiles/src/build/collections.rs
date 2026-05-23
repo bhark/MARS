@@ -9,11 +9,16 @@ use mars_config::{ClassStyle, Config, Layer, ServiceOp};
 use mars_types::{Bbox, LayerId, Manifest};
 use serde_json::Value;
 
+use mars_ogc_common::media::{MEDIA_GEOJSON, MEDIA_GML32};
+use mars_ogc_common::rels::REL_ITEMS;
+
 use crate::dto::collections::{Collection, Collections, Extent, SpatialExtent};
-use crate::dto::links::{Link, MEDIA_JSON, REL_MAP, REL_SELF, REL_STYLESHEET, REL_TILESETS_MAP};
+use crate::dto::links::{Link, MEDIA_JSON, REL_ALTERNATE, REL_MAP, REL_SELF, REL_STYLESHEET, REL_TILESETS_MAP};
 
 const MIME_PNG: &str = "image/png";
 const NATIVE_STYLE_MIME: &str = "application/vnd.mars.style+json";
+// wfs gml output format requested by the cross-protocol link
+const WFS_GML32_OUTPUT_FORMAT: &str = "application/gml+xml;version=3.2";
 
 /// Build the `/collections` listing. Filters out layers denied by
 /// `OgcTilesGetCollection` gating.
@@ -84,6 +89,25 @@ fn build_collection_dto(cfg: &Config, layer: &Layer, bbox: Option<Bbox>, base_ur
                     .with_title(format!("Stylesheet: {style}")),
             );
         }
+    }
+    if cfg.interfaces.ogc_features.enabled {
+        links.push(
+            Link::new(format!("{root}/ogc/features/collections/{id}/items"), REL_ITEMS)
+                .with_type(MEDIA_GEOJSON)
+                .with_title("Features as GeoJSON"),
+        );
+    }
+    if cfg.interfaces.wfs.enabled {
+        links.push(
+            Link::new(
+                format!(
+                    "{root}/wfs?service=WFS&version=2.0.0&request=GetFeature&typeNames={id}&outputFormat={WFS_GML32_OUTPUT_FORMAT}"
+                ),
+                REL_ALTERNATE,
+            )
+            .with_type(MEDIA_GML32)
+            .with_title("Features as GML 3.2 via WFS"),
+        );
     }
     Collection {
         id: id.to_owned(),

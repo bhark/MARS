@@ -4,8 +4,9 @@ use std::collections::BTreeMap;
 
 use mars_config::{
     ArtifactCache, ArtifactStore, Artifacts, Band, BindingKind, Class, ClassStyle, Compiler, Config, Interfaces, Layer,
-    LayerOws, LayerWms, Observability, OgcStylesConfig as RawOgcStylesConfig, OgcTilesConfig as RawOgcTilesConfig,
-    PostgisBackend, Render, Scales, ServiceMeta, ServiceOp, Source, SourceBackend, SourceBinding, SourceId,
+    LayerOws, LayerWms, Observability, OgcFeaturesConfig, OgcStylesConfig as RawOgcStylesConfig,
+    OgcTilesConfig as RawOgcTilesConfig, PostgisBackend, Render, Scales, ServiceMeta, ServiceOp, Source, SourceBackend,
+    SourceBinding, SourceId, WfsConfig,
 };
 use mars_types::{CrsCode, ImageFormat, LayerId};
 use serde_json::Value;
@@ -325,4 +326,88 @@ fn collection_emits_both_cross_links_when_both_enabled() {
         .collect();
     assert!(rels.contains(&"http://www.opengis.net/def/rel/ogc/1.0/tilesets-map"));
     assert!(rels.contains(&"stylesheet"));
+}
+
+fn interfaces_with_features(features_enabled: bool, wfs_enabled: bool) -> Interfaces {
+    let mut i = Interfaces::default();
+    if features_enabled {
+        i.ogc_features = OgcFeaturesConfig {
+            enabled: true,
+            ..OgcFeaturesConfig::default()
+        };
+    }
+    if wfs_enabled {
+        i.wfs = WfsConfig {
+            enabled: true,
+            ..WfsConfig::default()
+        };
+    }
+    i
+}
+
+#[test]
+fn collection_no_feature_protocol_links_when_disabled() {
+    let layers = vec![layer("demo", BTreeMap::new())];
+    let v = build_collection_json(
+        &cfg_with_interfaces(layers, interfaces_with_features(false, false)),
+        &ogc(),
+        "demo",
+        "https://h/ogc/maps",
+    )
+    .unwrap();
+    let rels: Vec<&str> = v["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|l| l["rel"].as_str())
+        .collect();
+    assert!(!rels.contains(&"items"));
+    let has_gml_alt = v["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|l| l["rel"] == "alternate" && l["type"] == "application/gml+xml;version=3.2");
+    assert!(!has_gml_alt);
+}
+
+#[test]
+fn collection_emits_items_link_when_ogc_features_enabled() {
+    let layers = vec![layer("demo", BTreeMap::new())];
+    let v = build_collection_json(
+        &cfg_with_interfaces(layers, interfaces_with_features(true, false)),
+        &ogc(),
+        "demo",
+        "https://h/ogc/maps",
+    )
+    .unwrap();
+    let items_link = v["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["rel"] == "items")
+        .unwrap();
+    assert_eq!(items_link["href"], "https://h/ogc/features/collections/demo/items");
+    assert_eq!(items_link["type"], "application/geo+json");
+}
+
+#[test]
+fn collection_emits_wfs_alternate_link_when_wfs_enabled() {
+    let layers = vec![layer("demo", BTreeMap::new())];
+    let v = build_collection_json(
+        &cfg_with_interfaces(layers, interfaces_with_features(false, true)),
+        &ogc(),
+        "demo",
+        "https://h/ogc/maps",
+    )
+    .unwrap();
+    let alt = v["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["rel"] == "alternate" && l["type"] == "application/gml+xml;version=3.2")
+        .unwrap();
+    let href = alt["href"].as_str().unwrap();
+    assert!(href.starts_with("https://h/wfs?"));
+    assert!(href.contains("typeNames=demo"));
+    assert!(href.contains("outputFormat=application/gml+xml;version=3.2"));
 }

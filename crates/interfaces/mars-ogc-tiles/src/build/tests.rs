@@ -282,6 +282,89 @@ fn collection_emits_both_cross_links_when_both_enabled() {
     assert_eq!(n_stylesheet, 2);
 }
 
+/// cfg with a simple layer and toggles for the new feature-protocol siblings.
+fn cfg_with_feature_siblings(features_enabled: bool, wfs_enabled: bool) -> mars_config::Config {
+    let parts = [
+        features_enabled.then_some("ogc_features: { enabled: true }"),
+        wfs_enabled.then_some("wfs: { enabled: true }"),
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>()
+    .join(", ");
+    let interfaces = if parts.is_empty() {
+        "{}".to_owned()
+    } else {
+        format!("{{ {parts} }}")
+    };
+    let yaml = format!(
+        r#"
+service: {{ name: t, title: "T", abstract: "", contact_email: ops@x }}
+sources:
+  - {{ id: default, type: postgis, dsn: "postgres://x", native_crs: EPSG:25832 }}
+artifacts:
+  store: {{ type: fs, path: /tmp }}
+  cache: {{ path: /tmp/c, max_size: 1GiB }}
+scales:
+  bands: [{{ name: hi, max_denom_exclusive: 25000 }}]
+interfaces: {interfaces}
+reprojection:
+  allowlist: [EPSG:25832]
+layers:
+  - name: b
+    title: "Layer B"
+    type: polygon
+    sources:
+      - {{ kind: postgis_table, from: t, geometry_column: g }}
+"#
+    );
+    serde_yaml_ng::from_str(&yaml).unwrap()
+}
+
+#[test]
+fn collection_no_feature_protocol_links_when_disabled() {
+    let c = cfg_with_feature_siblings(false, false);
+    let v = build_collection_json(&c, &empty_manifest(), "https://x/ogc/tiles", "b").unwrap();
+    let rels = collection_rels(&v);
+    assert!(!rels.contains(&"items".to_owned()));
+    let has_gml_alt = v["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|l| l["rel"] == "alternate" && l["type"] == "application/gml+xml;version=3.2");
+    assert!(!has_gml_alt);
+}
+
+#[test]
+fn collection_emits_items_link_when_ogc_features_enabled() {
+    let c = cfg_with_feature_siblings(true, false);
+    let v = build_collection_json(&c, &empty_manifest(), "https://x/ogc/tiles", "b").unwrap();
+    let items_link = v["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["rel"] == "items")
+        .unwrap();
+    assert_eq!(items_link["href"], "https://x/ogc/features/collections/b/items");
+    assert_eq!(items_link["type"], "application/geo+json");
+}
+
+#[test]
+fn collection_emits_wfs_alternate_link_when_wfs_enabled() {
+    let c = cfg_with_feature_siblings(false, true);
+    let v = build_collection_json(&c, &empty_manifest(), "https://x/ogc/tiles", "b").unwrap();
+    let alt = v["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["rel"] == "alternate" && l["type"] == "application/gml+xml;version=3.2")
+        .unwrap();
+    let href = alt["href"].as_str().unwrap();
+    assert!(href.starts_with("https://x/wfs?"));
+    assert!(href.contains("typeNames=b"));
+    assert!(href.contains("outputFormat=application/gml+xml;version=3.2"));
+}
+
 fn cfg_with_tms() -> mars_config::Config {
     let yaml = r#"
 service: { name: t, title: "T", abstract: "", contact_email: "" }
