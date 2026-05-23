@@ -23,6 +23,8 @@
 //! /ogc/maps/collections/{id}                               collection metadata
 //! /ogc/maps/collections/{id}/map                           rendered map (default style)
 //! /ogc/maps/collections/{id}/styles/{styleId}/map          rendered map (styled)
+//! /ogc/maps/map?collections=a,b,c                          dataset-level map (default style per collection)
+//! /ogc/maps/styles/{styleId}/map?collections=a,b,c         dataset-level map (single style applied to all)
 //! /ogc/styles/                                             OGC API - Styles 1.0 landing
 //! /ogc/styles/conformance                                  conformance declaration
 //! /ogc/styles/api                                          OpenAPI 3.0 document
@@ -61,15 +63,20 @@ mod capabilities;
 mod capabilities_cache;
 mod config;
 mod errors;
+mod errors_ogc_features;
 mod errors_ogc_maps;
 mod errors_ogc_styles;
 mod errors_ogc_tiles;
+mod errors_wfs;
 mod handlers;
+mod handlers_ogc_features;
 mod handlers_ogc_maps;
 mod handlers_ogc_styles;
 mod handlers_ogc_tiles;
+mod handlers_wfs;
 mod metrics_only;
 mod middleware;
+mod ogc_features_cache;
 mod ogc_maps_cache;
 mod ogc_styles_cache;
 mod ogc_tiles_cache;
@@ -80,6 +87,10 @@ mod trust;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_ogc_features;
+#[cfg(test)]
+mod tests_ogc_features_parity;
 #[cfg(test)]
 mod tests_ogc_maps;
 #[cfg(test)]
@@ -92,14 +103,20 @@ mod tests_ogc_styles;
 mod tests_ogc_tiles;
 #[cfg(test)]
 mod tests_ogc_tiles_parity;
+#[cfg(test)]
+mod tests_wfs;
 
-pub use capabilities_cache::{CapabilitiesBundle, CapabilitiesCache, RenderError, WmsCapabilitiesCache};
+pub use capabilities_cache::{
+    CapabilitiesBundle, CapabilitiesCache, RenderError, WfsCapabilitiesCache, WmsCapabilitiesCache,
+};
 pub use config::{InterfacesConfig, ServerConfig};
 pub use errors::*;
 pub use handlers::*;
+pub use handlers_ogc_features::*;
 pub use handlers_ogc_maps::*;
 pub use handlers_ogc_styles::*;
 pub use handlers_ogc_tiles::*;
+pub use handlers_wfs::*;
 pub use metrics_only::serve_metrics_only;
 pub use middleware::*;
 pub use state::{AppState, CapabilitiesDoc};
@@ -129,14 +146,22 @@ pub fn router(
         ogc_tiles: ogc_tiles_cfg,
         ogc_maps: ogc_maps_cfg,
         ogc_styles: ogc_styles_cfg,
+        ogc_features: ogc_features_cfg,
+        wfs: wfs_cfg,
         cors,
         gfi_templates,
+        feature_source,
         resolver,
     } = interfaces;
+    // a feature endpoint without a backing source is a misconfiguration; the
+    // wire surface stays unmounted so probes get a clean 404 from axum.
+    let wfs_enabled = wfs_cfg.enabled && capabilities.wfs.is_some() && feature_source.is_some();
+    let features_enabled = ogc_features_cfg.enabled && feature_source.is_some();
     let state = AppState {
         runtime,
         wms_capabilities: capabilities.wms,
         wmts_capabilities: capabilities.wmts,
+        wfs_capabilities: capabilities.wfs,
         wms_cfg: Arc::new(wms_cfg),
         wmts_cfg: Arc::new(wmts_cfg),
         ogc_tiles_config_etag_seed: ogc_tiles_cache::compute_etag_seed(&ogc_tiles_cfg),
@@ -144,7 +169,10 @@ pub fn router(
         ogc_tiles_cfg: Arc::new(ogc_tiles_cfg),
         ogc_maps_cfg: Arc::new(ogc_maps_cfg),
         ogc_styles_cfg: Arc::new(ogc_styles_cfg),
+        ogc_features_cfg: Arc::new(ogc_features_cfg),
+        wfs_cfg: Arc::new(wfs_cfg),
         gfi_templates: Arc::new(gfi_templates),
+        feature_source,
         metrics,
         request_counter: Arc::new(AtomicU64::new(0)),
     };
@@ -192,6 +220,11 @@ pub fn router(
             "/ogc/maps/collections/{collection_id}/styles/{style_id}/map",
             get(handle_ogc_maps_get_map_styled),
         )
+        .route("/ogc/maps/map", get(handle_ogc_maps_dataset_get_map))
+        .route(
+            "/ogc/maps/styles/{style_id}/map",
+            get(handle_ogc_maps_dataset_get_map_styled),
+        )
         .route("/ogc/styles", get(handle_ogc_styles_landing_redirect))
         .route("/ogc/styles/", get(handle_ogc_styles_landing))
         .route("/ogc/styles/conformance", get(handle_ogc_styles_conformance))
@@ -205,7 +238,38 @@ pub fn router(
         .route("/healthz", get(|| async { (StatusCode::OK, "ok") }))
         .route("/readyz", get(handle_ready))
         .route("/metrics", get(handle_metrics))
-        .route("/status", get(status::handle_status))
+        .route("/status", get(status::handle_status));
+    if wfs_enabled {
+        router = router.route("/wfs", get(handle_wfs));
+    }
+    if features_enabled {
+        router = router
+            .route("/ogc/features", get(handle_ogc_features_landing_redirect))
+            .route("/ogc/features/", get(handle_ogc_features_landing))
+            .route("/ogc/features/conformance", get(handle_ogc_features_conformance))
+            .route("/ogc/features/collections", get(handle_ogc_features_collections))
+            .route(
+                "/ogc/features/collections/{collection_id}",
+                get(handle_ogc_features_collection),
+            )
+            .route(
+                "/ogc/features/collections/{collection_id}/queryables",
+                get(handle_ogc_features_queryables),
+            )
+            .route(
+                "/ogc/features/collections/{collection_id}/schema",
+                get(handle_ogc_features_schema),
+            )
+            .route(
+                "/ogc/features/collections/{collection_id}/items",
+                get(handle_ogc_features_items),
+            )
+            .route(
+                "/ogc/features/collections/{collection_id}/items/{feature_id}",
+                get(handle_ogc_features_item),
+            );
+    }
+    let mut router = router
         .with_state(state.clone())
         .layer(axum::middleware::from_fn_with_state(state, observe_request))
         // forwarded resolver runs FIRST (layers apply bottom-up). it inserts

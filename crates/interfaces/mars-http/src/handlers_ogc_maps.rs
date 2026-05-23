@@ -166,14 +166,8 @@ pub async fn handle_ogc_maps_collections(
             Err(e) => return ogc_maps_runtime_error_response(&e),
         };
         let base = public.url.join("/ogc/maps");
-        let body = ogc::build_collections_json_paged(
-            cfg,
-            &state.ogc_maps_cfg,
-            &rs.manifest,
-            &base,
-            page.limit,
-            page.offset,
-        );
+        let body =
+            ogc::build_collections_json_paged(cfg, &state.ogc_maps_cfg, &rs.manifest, &base, page.limit, page.offset);
         metadata_json_response(&state, &headers, body)
     }
     .instrument(span)
@@ -254,9 +248,18 @@ pub async fn handle_ogc_maps_get_map(
 ) -> Response {
     let req_id = request_id(&state, &headers);
     let span = tracing::info_span!("ogc_maps_get_map", req_id = %req_id);
-    async move { render_map(&state, &headers, &collection_id, None, raw_query.as_deref()).await }
-        .instrument(span)
+    async move {
+        render_map(
+            &state,
+            &headers,
+            CollectionsSource::Path(collection_id.as_str()),
+            None,
+            raw_query.as_deref(),
+        )
         .await
+    }
+    .instrument(span)
+    .await
 }
 
 #[utoipa::path(
@@ -296,7 +299,7 @@ pub async fn handle_ogc_maps_get_map_styled(
         render_map(
             &state,
             &headers,
-            &collection_id,
+            CollectionsSource::Path(collection_id.as_str()),
             Some(style_id.as_str()),
             raw_query.as_deref(),
         )
@@ -306,13 +309,103 @@ pub async fn handle_ogc_maps_get_map_styled(
     .await
 }
 
-/// Shared render path for the default-style and styled URL variants. Parses,
-/// resolves, short-circuits on 304, calls the runtime, and writes the image
-/// bytes with the appropriate MIME + validators.
+#[utoipa::path(
+    get,
+    path = "/ogc/maps/map",
+    tag = "maps",
+    params(
+        ("collections" = String, Query, description = "Comma-separated collection ids in z-order (drawing order: last on top)"),
+        ("bbox" = String, Query, description = "Bounding box `minx,miny,maxx,maxy` (axis order per CRS)"),
+        ("bbox-crs" = Option<String>, Query, description = "CRS the bbox is in; defaults to `crs`"),
+        ("crs" = Option<String>, Query, description = "Output CRS; defaults to OGC CRS84"),
+        ("width" = u32, Query, description = "Output image width in pixels"),
+        ("height" = u32, Query, description = "Output image height in pixels"),
+        ("f" = Option<String>, Query, description = "Output format: extension (png/jpg/webp) or full MIME"),
+        ("transparent" = Option<bool>, Query, description = "Transparent background (default false)"),
+        ("bgcolor" = Option<String>, Query, description = "Background colour `0xRRGGBB`"),
+    ),
+    responses(
+        (status = 200, description = "Rendered dataset map bytes", content_type = "image/png"),
+        (status = 400, description = "Invalid parameter / too many collections", body = crate::errors_ogc_maps::ProblemDetails),
+        (status = 404, description = "Collection not found", body = crate::errors_ogc_maps::ProblemDetails),
+        (status = 406, description = "Unsupported media type", body = crate::errors_ogc_maps::ProblemDetails),
+        (status = 503, description = "Service not ready", body = crate::errors_ogc_maps::ProblemDetails),
+    ),
+)]
+pub async fn handle_ogc_maps_dataset_get_map(
+    State(state): State<AppState>,
+    RawQuery(raw_query): RawQuery,
+    headers: HeaderMap,
+) -> Response {
+    let req_id = request_id(&state, &headers);
+    let span = tracing::info_span!("ogc_maps_dataset_get_map", req_id = %req_id);
+    async move { render_map(&state, &headers, CollectionsSource::Kvp, None, raw_query.as_deref()).await }
+        .instrument(span)
+        .await
+}
+
+#[utoipa::path(
+    get,
+    path = "/ogc/maps/styles/{styleId}/map",
+    tag = "maps",
+    params(
+        ("styleId" = String, Path, description = "Style identifier applied uniformly to every collection in `collections=`"),
+        ("collections" = String, Query, description = "Comma-separated collection ids in z-order"),
+        ("bbox" = String, Query, description = "Bounding box `minx,miny,maxx,maxy` (axis order per CRS)"),
+        ("bbox-crs" = Option<String>, Query, description = "CRS the bbox is in; defaults to `crs`"),
+        ("crs" = Option<String>, Query, description = "Output CRS; defaults to OGC CRS84"),
+        ("width" = u32, Query, description = "Output image width in pixels"),
+        ("height" = u32, Query, description = "Output image height in pixels"),
+        ("f" = Option<String>, Query, description = "Output format: extension (png/jpg/webp) or full MIME"),
+        ("transparent" = Option<bool>, Query, description = "Transparent background (default false)"),
+        ("bgcolor" = Option<String>, Query, description = "Background colour `0xRRGGBB`"),
+    ),
+    responses(
+        (status = 200, description = "Rendered dataset map bytes", content_type = "image/png"),
+        (status = 400, description = "Invalid parameter / too many collections", body = crate::errors_ogc_maps::ProblemDetails),
+        (status = 404, description = "Collection or style not found", body = crate::errors_ogc_maps::ProblemDetails),
+        (status = 406, description = "Unsupported media type", body = crate::errors_ogc_maps::ProblemDetails),
+        (status = 503, description = "Service not ready", body = crate::errors_ogc_maps::ProblemDetails),
+    ),
+)]
+pub async fn handle_ogc_maps_dataset_get_map_styled(
+    State(state): State<AppState>,
+    Path(style_id): Path<String>,
+    RawQuery(raw_query): RawQuery,
+    headers: HeaderMap,
+) -> Response {
+    let req_id = request_id(&state, &headers);
+    let span = tracing::info_span!("ogc_maps_dataset_get_map_styled", req_id = %req_id);
+    async move {
+        render_map(
+            &state,
+            &headers,
+            CollectionsSource::Kvp,
+            Some(style_id.as_str()),
+            raw_query.as_deref(),
+        )
+        .await
+    }
+    .instrument(span)
+    .await
+}
+
+/// Where the collection list originates: from a single URL path segment
+/// (`/collections/{id}/map`) or from the dataset-level `?collections=` query
+/// (`/map?collections=a,b,c`). Keeps the shared render path single-flavour
+/// while the two URL shapes remain distinct routes.
+enum CollectionsSource<'a> {
+    Path(&'a str),
+    Kvp,
+}
+
+/// Shared render path for the per-collection and dataset-level URL variants.
+/// Parses, resolves, short-circuits on 304, calls the runtime, and writes
+/// the image bytes with the appropriate MIME + validators.
 async fn render_map(
     state: &AppState,
     headers: &HeaderMap,
-    collection_id: &str,
+    source: CollectionsSource<'_>,
     style_id: Option<&str>,
     raw_query: Option<&str>,
 ) -> Response {
@@ -320,7 +413,16 @@ async fn render_map(
         return r;
     }
     let kvp = parse_kvp(raw_query.unwrap_or(""));
-    let parsed = match ogc::parse_get_map(&[collection_id], style_id, &kvp) {
+    // resolve the collection list before delegating to the pure parser.
+    let owned: Vec<String> = match source {
+        CollectionsSource::Path(id) => vec![id.to_owned()],
+        CollectionsSource::Kvp => match ogc::parse_collections_kvp(&kvp) {
+            Ok(v) => v,
+            Err(e) => return ogc_maps_error_response(&e),
+        },
+    };
+    let collection_refs: Vec<&str> = owned.iter().map(String::as_str).collect();
+    let parsed = match ogc::parse_get_map(&collection_refs, style_id, &kvp) {
         Ok(p) => p,
         Err(e) => return ogc_maps_error_response(&e),
     };
@@ -344,7 +446,7 @@ async fn render_map(
     let bbox_crs_effective = bbox_crs_str.unwrap_or_else(|| plan.crs.as_str().to_owned());
     let etag = map_etag(
         state,
-        collection_id,
+        &collection_refs,
         style_id,
         plan.bbox,
         &plan.crs,
