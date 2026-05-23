@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use mars_render_port::{Canvas, DrawOp, Encoder, ImageFormat, Renderer};
-use mars_style::{AnchorPosition, Colour, ResolvedLabelStyle};
+use mars_style::{AnchorPosition, Colour, ResolvedLabelStyle, TextAlign};
 
 use crate::{TinySkiaEncoder, TinySkiaRenderer};
 
@@ -45,6 +45,9 @@ fn label_op_is_skipped_not_errored() {
             angle_deg: None,
             partials: false,
             force: false,
+            wrap_width: None,
+            align: TextAlign::Left,
+            line_spacing: 1.0,
         }),
         angle_rad: 0.0,
     }];
@@ -71,6 +74,9 @@ fn rotated_label_lands_in_rotated_bbox() {
         angle_deg: None,
         partials: false,
         force: false,
+        wrap_width: None,
+        align: TextAlign::Left,
+        line_spacing: 1.0,
     });
     let upright = vec![DrawOp::Label {
         anchor: (32.0, 32.0),
@@ -134,6 +140,9 @@ fn measure_text_returns_font_aware_metrics() {
         angle_deg: None,
         partials: false,
         force: false,
+        wrap_width: None,
+        align: TextAlign::Left,
+        line_spacing: 1.0,
     };
     let m = r.measure_text("hello", &style).unwrap();
     assert!(m.advance_x.is_finite() && m.advance_x > 0.0);
@@ -159,6 +168,9 @@ fn measure_text_unknown_font_falls_back_to_default() {
         angle_deg: None,
         partials: false,
         force: false,
+        wrap_width: None,
+        align: TextAlign::Left,
+        line_spacing: 1.0,
     };
     let m = r.measure_text("x", &style).unwrap();
     assert!(m.advance_x > 0.0 && m.ascent > 0.0);

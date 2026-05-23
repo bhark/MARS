@@ -75,6 +75,9 @@ fn prepared(bbox: (f32, f32, f32, f32), priority: u16, min_distance: f32) -> Pre
             angle_deg: None,
             partials: false,
             force: false,
+            wrap_width: None,
+            align: mars_style::TextAlign::default(),
+            line_spacing: 1.0,
         }),
         priority,
         angle_rad: 0.0,
@@ -183,6 +186,9 @@ fn build_placement_auto_picks_first_non_colliding_candidate() {
         angle_deg: None,
         partials: false,
         force: false,
+        wrap_width: None,
+        align: mars_style::TextAlign::default(),
+        line_spacing: 1.0,
     });
     let mut style_auto = (*style_uc).clone();
     style_auto.position = AnchorPosition::Auto;
@@ -232,6 +238,9 @@ fn build_placement_auto_drops_when_all_candidates_collide() {
         angle_deg: None,
         partials: false,
         force: false,
+        wrap_width: None,
+        align: mars_style::TextAlign::default(),
+        line_spacing: 1.0,
     });
     let mut style_auto = (*style_force).clone();
     style_auto.position = AnchorPosition::Auto;
@@ -378,6 +387,9 @@ fn follow_placement_emits_follow_label_drawop() {
             angle_deg: None,
             partials: true,
             force: false,
+            wrap_width: None,
+            align: mars_style::TextAlign::default(),
+            line_spacing: 1.0,
         }),
         priority: 10,
         angle_rad: 0.0,
@@ -466,6 +478,9 @@ fn effective_angle_picks_style_override_when_set() {
         angle_deg: None,
         partials: false,
         force: false,
+        wrap_width: None,
+        align: mars_style::TextAlign::default(),
+        line_spacing: 1.0,
     };
     // no override: placement angle passes through
     assert!((effective_angle_rad(&s, 1.0) - 1.0).abs() < 1e-6);

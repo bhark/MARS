@@ -105,6 +105,69 @@ fn label_style_from_spec_example_round_trips() {
     assert!(l.angle.is_none());
     assert!(!l.partials);
     assert!(!l.force);
+    assert!(l.wrap_width.is_none());
+    assert_eq!(l.align, TextAlign::Left);
+    assert!((l.line_spacing - 1.0).abs() < f32::EPSILON);
+}
+
+#[test]
+fn text_align_wire_form_is_snake_case() {
+    for (variant, wire) in [
+        (TextAlign::Left, "left"),
+        (TextAlign::Center, "center"),
+        (TextAlign::Right, "right"),
+        (TextAlign::Justify, "justify"),
+    ] {
+        let out = serde_yaml_ng::to_string(&variant).unwrap();
+        assert_eq!(out.trim(), wire);
+        let back: TextAlign = serde_yaml_ng::from_str(wire).unwrap();
+        assert_eq!(back, variant);
+    }
+    assert_eq!(TextAlign::default(), TextAlign::Left);
+}
+
+#[test]
+fn multi_line_fields_round_trip() {
+    let yaml = r#"
+font_family: Arial
+font_size: 12
+fill: '#000000'
+wrap_width: 220.5
+align: justify
+line_spacing: 1.25
+"#;
+    let l: LabelStyle = serde_yaml_ng::from_str(yaml).unwrap();
+    assert_eq!(l.wrap_width, Some(220.5));
+    assert_eq!(l.align, TextAlign::Justify);
+    assert!((l.line_spacing - 1.25).abs() < f32::EPSILON);
+
+    let out = serde_yaml_ng::to_string(&l).unwrap();
+    let back: LabelStyle = serde_yaml_ng::from_str(&out).unwrap();
+    assert_eq!(back, l);
+}
+
+#[test]
+fn resolve_propagates_multi_line_fields() {
+    let l = LabelStyle {
+        font_family: "Sans".into(),
+        font_size: ScaledSize::from_px(14.0),
+        fill: Colour::rgba(0, 0, 0, 0xff),
+        halo: None,
+        priority: 0,
+        min_distance: 0.0,
+        position: AnchorPosition::default(),
+        offset_px: (0.0, 0.0),
+        angle: None,
+        partials: false,
+        force: false,
+        wrap_width: Some(180.0),
+        align: TextAlign::Center,
+        line_spacing: 1.4,
+    };
+    let r = l.resolve(50_000);
+    assert_eq!(r.wrap_width, Some(180.0));
+    assert_eq!(r.align, TextAlign::Center);
+    assert!((r.line_spacing - 1.4).abs() < f32::EPSILON);
 }
 
 #[test]
@@ -189,6 +252,9 @@ fn label_style_resolve_collapses_font_size() {
         angle: None,
         partials: false,
         force: false,
+        wrap_width: None,
+        align: TextAlign::default(),
+        line_spacing: 1.0,
     };
     let r = l.resolve(25_000);
     assert!((r.font_size - 24.0).abs() < f32::EPSILON);

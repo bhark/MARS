@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use mars_render_port::{Canvas, DrawOp, Encoder, ImageFormat, Renderer};
-use mars_style::{AnchorPosition, Colour, ResolvedLabelStyle};
+use mars_style::{AnchorPosition, Colour, ResolvedLabelStyle, TextAlign};
 
 use crate::{TinySkiaEncoder, TinySkiaRenderer};
 
@@ -20,6 +20,9 @@ fn style() -> Arc<ResolvedLabelStyle> {
         angle_deg: None,
         partials: false,
         force: false,
+        wrap_width: None,
+        align: TextAlign::Left,
+        line_spacing: 1.0,
     })
 }
 

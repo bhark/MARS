@@ -277,6 +277,9 @@ fn default_label_style() -> LabelStyle {
         angle: None,
         partials: false,
         force: false,
+        wrap_width: None,
+        align: mars_style::TextAlign::default(),
+        line_spacing: 1.0,
     }
 }
 

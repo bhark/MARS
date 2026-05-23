@@ -72,6 +72,9 @@ pub(crate) fn lower_text(sym: &ast::TextSymbolizer, warnings: &mut Vec<SldWarnin
         angle: None,
         partials: false,
         force: false,
+        wrap_width: None,
+        align: mars_style::TextAlign::default(),
+        line_spacing: 1.0,
     };
 
     if let Some(font) = sym.font.as_ref() {

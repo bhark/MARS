@@ -17,6 +17,7 @@ mod stylesheet;
 pub use colour::{Colour, FillPaint};
 pub use label::{
     AnchorPosition, Halo, LabelStyle, LabelSurvival, LineAngleMode, Placement, PolygonStrategy, ResolvedLabelStyle,
+    TextAlign,
 };
 pub use layer::{LayerGeomKind, LayerKind, default_placement};
 pub use marker::{MarkerShape, MarkerSymbol};

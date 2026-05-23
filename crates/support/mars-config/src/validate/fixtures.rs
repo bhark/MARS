@@ -139,6 +139,9 @@ pub(crate) fn inline_label(text: &str, placement: Option<mars_style::Placement>)
             angle: None,
             partials: false,
             force: false,
+            wrap_width: None,
+            align: mars_style::TextAlign::default(),
+            line_spacing: 1.0,
         }),
         placement,
     }

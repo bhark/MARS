@@ -59,6 +59,9 @@ fn styledef_to_label(st: &StyleDef) -> LabelStyle {
         angle,
         partials: st.partials.unwrap_or(false),
         force: st.force.unwrap_or(false),
+        wrap_width: None,
+        align: mars_style::TextAlign::default(),
+        line_spacing: 1.0,
     }
 }
 

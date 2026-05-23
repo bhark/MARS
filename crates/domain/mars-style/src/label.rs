@@ -56,6 +56,23 @@ pub struct LabelStyle {
     /// Mirrors mapserver's `FORCE`.
     #[serde(default)]
     pub force: bool,
+    /// Maximum block width in pixels. When set, the text shaper greedily
+    /// breaks on word boundaries to keep every line within `wrap_width`.
+    /// `None` disables wrapping; explicit `\n` in the evaluated template
+    /// always breaks regardless of this setting.
+    #[serde(default)]
+    pub wrap_width: Option<f32>,
+    /// Horizontal alignment of lines within the multi-line block bbox.
+    #[serde(default)]
+    pub align: TextAlign,
+    /// Multiplier applied to the natural line height (`ascent + descent`)
+    /// to determine the vertical stride between successive baselines.
+    #[serde(default = "default_line_spacing")]
+    pub line_spacing: f32,
+}
+
+const fn default_line_spacing() -> f32 {
+    1.0
 }
 
 impl LabelStyle {
@@ -82,6 +99,9 @@ impl LabelStyle {
             angle_deg: self.angle.as_ref().and_then(|a| a.resolve(attrs)),
             partials: self.partials,
             force: self.force,
+            wrap_width: self.wrap_width,
+            align: self.align,
+            line_spacing: self.line_spacing,
         }
     }
 
@@ -113,6 +133,23 @@ pub struct ResolvedLabelStyle {
     pub angle_deg: Option<f32>,
     pub partials: bool,
     pub force: bool,
+    pub wrap_width: Option<f32>,
+    pub align: TextAlign,
+    pub line_spacing: f32,
+}
+
+/// Horizontal alignment of lines within a multi-line label block. Mirrors
+/// CSS `text-align`; `Justify` distributes extra space between words on
+/// every line except the last.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub enum TextAlign {
+    #[default]
+    Left,
+    Center,
+    Right,
+    Justify,
 }
 
 /// Anchor position keyword for a label bbox. Names where the geometry's

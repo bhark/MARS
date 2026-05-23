@@ -62,6 +62,9 @@ pub fn build_minimal_stylesheet() -> Stylesheet {
             angle: None,
             partials: true,
             force: false,
+            wrap_width: None,
+            align: mars_style::TextAlign::default(),
+            line_spacing: 1.0,
         }),
     );
     ss

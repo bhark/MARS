@@ -63,6 +63,9 @@ fn label_style(priority: u16, force: bool) -> Arc<ResolvedLabelStyle> {
             angle: None,
             partials: true,
             force,
+            wrap_width: None,
+            align: mars_style::TextAlign::default(),
+            line_spacing: 1.0,
         }
         .resolve(0),
     )
