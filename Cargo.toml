@@ -27,6 +27,7 @@ members = [
     "crates/interfaces/mars-ows-common",
     "crates/interfaces/mars-wms",
     "crates/interfaces/mars-wmts",
+    "crates/interfaces/mars-ogc-tiles",
     "crates/interfaces/mars-http",
     "crates/support/mars-config",
     "crates/support/mars-observability",
@@ -100,6 +101,7 @@ mars-runtime        = { path = "crates/application/mars-runtime" }
 mars-ows-common     = { path = "crates/interfaces/mars-ows-common" }
 mars-wms            = { path = "crates/interfaces/mars-wms" }
 mars-wmts           = { path = "crates/interfaces/mars-wmts" }
+mars-ogc-tiles      = { path = "crates/interfaces/mars-ogc-tiles" }
 mars-http           = { path = "crates/interfaces/mars-http" }
 # support
 mars-config         = { path = "crates/support/mars-config" }
@@ -210,6 +212,7 @@ tokio-util          = { version = "0.7.18", features = ["rt"] }
 tower               = "0.5.3"
 tower-http          = { version = "0.6.10", features = ["trace", "timeout", "limit", "cors"] }
 tracing             = "0.1.44"
+utoipa              = { version = "5.5.0", features = ["macros"] }
 tracing-subscriber  = { version = "0.3.23", features = ["env-filter", "json", "fmt"] }
 wiremock            = "0.6.5"
 # zip carrier for the shapefile decoder: one binding fetches a single archive
