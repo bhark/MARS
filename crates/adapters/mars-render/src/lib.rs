@@ -110,11 +110,11 @@ impl Renderer for TinySkiaRenderer {
     }
 
     fn measure_text(&self, text: &str, style: &ResolvedLabelStyle) -> Result<TextMetrics, RenderError> {
-        let run = mars_text::measure(text, style, &self.fonts).map_err(font_err_to_render)?;
+        let block = mars_text::measure_block(text, style, &self.fonts).map_err(font_err_to_render)?;
         Ok(TextMetrics {
-            advance_x: run.advance_x,
-            ascent: run.ascent,
-            descent: run.descent,
+            advance_x: block.block_width,
+            ascent: block.ascent,
+            descent: block.descent,
         })
     }
 }

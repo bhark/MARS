@@ -154,6 +154,109 @@ fn measure_text_returns_font_aware_metrics() {
 }
 
 #[test]
+fn multi_line_label_renders_taller_than_single_line() {
+    let canvas = Canvas {
+        width: 128,
+        height: 128,
+        background: None,
+    };
+    let style = Arc::new(ResolvedLabelStyle {
+        font_family: "DejaVu Sans".into(),
+        font_size: 14.0,
+        fill: Colour::rgba(0, 0, 0, 255),
+        halo: None,
+        priority: 0,
+        min_distance: 0.0,
+        position: AnchorPosition::default(),
+        offset_px: (0.0, 0.0),
+        angle_deg: None,
+        partials: false,
+        force: false,
+        wrap_width: None,
+        align: TextAlign::Left,
+        line_spacing: 1.0,
+    });
+    let single = vec![DrawOp::Label {
+        anchor: (12.0, 60.0),
+        text: "Vaduz".into(),
+        style: style.clone(),
+        angle_rad: 0.0,
+    }];
+    let multi = vec![DrawOp::Label {
+        anchor: (12.0, 60.0),
+        text: "Vaduz\n5400".into(),
+        style,
+        angle_rad: 0.0,
+    }];
+    let (w, _, s_rgba) = decode(&render_png(canvas, &single));
+    let (_, _, m_rgba) = decode(&render_png(canvas, &multi));
+    let painted_height = |rgba: &[u8]| {
+        let mut miny = i32::MAX;
+        let mut maxy = i32::MIN;
+        for (i, p) in rgba.chunks_exact(4).enumerate() {
+            if p[3] == 0 {
+                continue;
+            }
+            let y = (i / w as usize) as i32;
+            if y < miny {
+                miny = y;
+            }
+            if y > maxy {
+                maxy = y;
+            }
+        }
+        maxy - miny
+    };
+    let sh = painted_height(&s_rgba);
+    let mh = painted_height(&m_rgba);
+    assert!(mh > sh, "multi-line label should be taller (single {sh} vs multi {mh})");
+}
+
+#[test]
+fn wrapped_label_breaks_into_multiple_lines() {
+    let canvas = Canvas {
+        width: 128,
+        height: 128,
+        background: None,
+    };
+    let style = Arc::new(ResolvedLabelStyle {
+        font_family: "DejaVu Sans".into(),
+        font_size: 12.0,
+        fill: Colour::rgba(0, 0, 0, 255),
+        halo: None,
+        priority: 0,
+        min_distance: 0.0,
+        position: AnchorPosition::default(),
+        offset_px: (0.0, 0.0),
+        angle_deg: None,
+        partials: false,
+        force: false,
+        wrap_width: Some(50.0),
+        align: TextAlign::Left,
+        line_spacing: 1.0,
+    });
+    let ops = vec![DrawOp::Label {
+        anchor: (10.0, 60.0),
+        text: "the quick brown fox".into(),
+        style,
+        angle_rad: 0.0,
+    }];
+    let (_, _, rgba) = decode(&render_png(canvas, &ops));
+    let mut painted_rows: std::collections::BTreeSet<i32> = std::collections::BTreeSet::new();
+    for (i, p) in rgba.chunks_exact(4).enumerate() {
+        if p[3] > 0 {
+            painted_rows.insert((i / 128) as i32);
+        }
+    }
+    // a wrapped label should span more rows than ~one line of 12pt sans.
+    assert!(
+        painted_rows.len() > 15,
+        "expected wrap to produce a tall painted region, got {} rows",
+        painted_rows.len()
+    );
+}
+
+#[test]
 fn measure_text_unknown_font_falls_back_to_default() {
     let r = TinySkiaRenderer::new(Arc::new(mars_text::Fonts::with_default()));
     let style = ResolvedLabelStyle {

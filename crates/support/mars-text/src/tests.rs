@@ -120,13 +120,15 @@ fn rasterise_glyph_out_of_bounds_returns_empty_mask() {
 }
 
 #[test]
-fn measure_block_empty_string_yields_empty_block() {
+fn measure_block_empty_string_keeps_face_metrics() {
     let fonts = Fonts::with_default();
     let block = measure_block("", &lbl("DejaVu Sans", 12.0), &fonts).unwrap();
     assert!(block.lines.is_empty());
     assert_eq!(block.block_width, 0.0);
-    assert_eq!(block.ascent, 0.0);
-    assert_eq!(block.descent, 0.0);
+    // face ascent/descent survive so collision sizing for empty labels
+    // stays consistent with the old single-line measure() contract.
+    assert!(block.ascent > 0.0);
+    assert!(block.descent > 0.0);
 }
 
 #[test]

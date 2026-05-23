@@ -74,7 +74,7 @@ pub(crate) fn draw_follow(
 
     if let Some(h) = &style.halo {
         for g in &glyphs {
-            halo::stamp(pm, &g.mask, g.anchor, h, g.angle);
+            halo::stamp(pm, &g.mask, g.anchor, h, g.angle, (0.0, 0.0));
         }
     }
     for g in &glyphs {

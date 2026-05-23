@@ -11,7 +11,14 @@ use tiny_skia::Pixmap;
 
 use super::compose;
 
-pub(crate) fn stamp(pm: &mut Pixmap, mask: &GlyphMask, anchor: (f32, f32), halo: &Halo, angle_rad: f32) {
+pub(crate) fn stamp(
+    pm: &mut Pixmap,
+    mask: &GlyphMask,
+    anchor: (f32, f32),
+    halo: &Halo,
+    angle_rad: f32,
+    line_offset: (f32, f32),
+) {
     let radius = halo.width.max(0.0).round() as i32;
     if radius == 0 {
         return;
@@ -28,10 +35,11 @@ pub(crate) fn stamp(pm: &mut Pixmap, mask: &GlyphMask, anchor: (f32, f32), halo:
             if dx * dx + dy * dy > radius * radius {
                 continue;
             }
+            let offset = (line_offset.0 + dx as f32, line_offset.1 + dy as f32);
             if axis_aligned {
-                compose::stamp_axis(pm, mask, anchor, halo.colour, (dx as f32, dy as f32));
+                compose::stamp_axis(pm, mask, anchor, halo.colour, offset);
             } else {
-                compose::stamp_rotated(pm, mask, anchor, halo.colour, (dx as f32, dy as f32), angle_rad);
+                compose::stamp_rotated(pm, mask, anchor, halo.colour, offset, angle_rad);
             }
         }
     }

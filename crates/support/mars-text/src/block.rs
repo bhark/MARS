@@ -57,11 +57,15 @@ pub struct ShapedBlock {
 pub fn measure_block(text: &str, style: &ResolvedLabelStyle, fonts: &Fonts) -> Result<ShapedBlock, FontError> {
     let line_texts = collect_lines(text, style, fonts)?;
     if line_texts.is_empty() {
+        // shape an empty run so the caller still gets face-level vertical
+        // metrics; matches the prior `measure("")` contract used by the
+        // runtime collision pass to size a placeholder bbox.
+        let empty = measure("", style, fonts)?;
         return Ok(ShapedBlock {
             lines: Vec::new(),
             block_width: 0.0,
-            ascent: 0.0,
-            descent: 0.0,
+            ascent: empty.ascent,
+            descent: empty.descent,
         });
     }
 
