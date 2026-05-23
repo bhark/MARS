@@ -106,10 +106,10 @@ fn bench_index_only(c: &mut Criterion) {
         group.bench_with_input(BenchmarkId::from_parameter(name), &section, |b, section| {
             b.iter(|| {
                 let iter = iter_feature_index(section).unwrap();
-                let mut acc = 0u64;
+                let mut acc: u32 = 0;
                 for entry in iter {
                     let entry = entry.unwrap();
-                    acc = acc.wrapping_add(entry.user_id);
+                    acc = acc.wrapping_add(entry.coord_offset);
                 }
                 black_box(acc)
             });

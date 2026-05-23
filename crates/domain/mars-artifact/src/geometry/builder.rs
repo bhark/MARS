@@ -13,7 +13,9 @@ use super::{
 /// trusts the input order (the compiler computes a stable
 /// `(hilbert_key, user_id, row_fingerprint)` tuple before calling). `user_id`
 /// is permitted to repeat: it is data, not a key. Position-in-input becomes
-/// the substrate primary key (`feature_idx`).
+/// the substrate primary key (`feature_idx`). `FeatureGeom::user_id` is no
+/// longer written into the geometry index; ids live in the `FeatureIds`
+/// section.
 pub fn encode_geometry_payload(features: &[FeatureGeom]) -> Result<Bytes, ArtifactError> {
     let mut b = GeomPayloadBuilder::new();
     for f in features {
@@ -30,7 +32,7 @@ pub fn encode_geometry_payload(features: &[FeatureGeom]) -> Result<Bytes, Artifa
 pub struct GeomPayloadBuilder {
     body: Vec<u8>,
     spans: Vec<(u32, u32)>,
-    index: Vec<(u64, [f32; 4], u8)>,
+    index: Vec<([f32; 4], u8)>,
 }
 
 /// In-progress feature handed back from [`GeomPayloadBuilder::begin`].
@@ -46,7 +48,6 @@ pub struct FeatureWriter<'a> {
     py: i64,
     have_anchor: bool,
     bbox: BboxAcc,
-    user_id: u64,
     ended: bool,
 }
 
@@ -111,11 +112,11 @@ impl GeomPayloadBuilder {
         }
     }
 
-    /// Start writing a feature with the given user_id and geom type. Returns
-    /// a stateful writer the caller drives. The slot index (`feature_idx`,
-    /// the per-page primary key) is the position at which the feature is
-    /// appended; `user_id` is non-key data and may repeat.
-    pub fn begin(&mut self, user_id: u64, geom_type: GeomType) -> Result<FeatureWriter<'_>, ArtifactError> {
+    /// Start writing a feature with the given geom type. Returns a stateful
+    /// writer the caller drives. The slot index (`feature_idx`, the per-page
+    /// primary key) is the position at which the feature is appended; the
+    /// source-supplied id is carried by the parallel `FeatureIds` section.
+    pub fn begin(&mut self, geom_type: GeomType) -> Result<FeatureWriter<'_>, ArtifactError> {
         let body_start =
             u32::try_from(self.body.len()).map_err(|_| ArtifactError::Malformed("geometry payload too large"))?;
         Ok(FeatureWriter {
@@ -126,14 +127,14 @@ impl GeomPayloadBuilder {
             py: 0,
             have_anchor: false,
             bbox: BboxAcc::default(),
-            user_id,
             ended: false,
         })
     }
 
     /// Convenience: append a fully-formed [`FeatureGeom`]. Used by the bulk
     /// encoder; producers that already have rows materialised may call this
-    /// directly.
+    /// directly. `f.user_id` is ignored here - ids live in the `FeatureIds`
+    /// section keyed by slot.
     pub fn push_feature(&mut self, f: &FeatureGeom) -> Result<(), ArtifactError> {
         let start =
             u32::try_from(self.body.len()).map_err(|_| ArtifactError::Malformed("geometry payload too large"))?;
@@ -141,7 +142,7 @@ impl GeomPayloadBuilder {
         let len = u32::try_from(self.body.len() - start as usize)
             .map_err(|_| ArtifactError::Malformed("geometry section too large"))?;
         self.spans.push((start, len));
-        self.index.push((f.user_id, f.bbox, geom_type_byte(&f.geom)));
+        self.index.push((f.bbox, geom_type_byte(&f.geom)));
         Ok(())
     }
 
@@ -161,8 +162,7 @@ impl GeomPayloadBuilder {
             .ok_or(ArtifactError::Malformed("geometry payload too large"))?;
         let mut out = Vec::with_capacity(total_len);
         out.extend_from_slice(&count.to_le_bytes());
-        for ((user_id, bbox, geom_type), (off, len)) in self.index.iter().zip(&self.spans) {
-            out.extend_from_slice(&user_id.to_le_bytes());
+        for ((bbox, geom_type), (off, len)) in self.index.iter().zip(&self.spans) {
             for v in bbox {
                 out.extend_from_slice(&v.to_le_bytes());
             }
@@ -233,9 +233,7 @@ impl<'a> FeatureWriter<'a> {
             .checked_sub(self.body_start)
             .ok_or(ArtifactError::Malformed("geometry section too large"))?;
         self.builder.spans.push((self.body_start, len));
-        self.builder
-            .index
-            .push((self.user_id, self.bbox.snapshot(), self.geom_type));
+        self.builder.index.push((self.bbox.snapshot(), self.geom_type));
         self.ended = true;
         Ok(())
     }

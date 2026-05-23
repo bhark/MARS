@@ -2,6 +2,8 @@ use crate::{FeatureGeom, GeomKind, decode_geometry_at_slots, encode_geometry_pay
 
 #[test]
 fn decode_geometry_at_slots_returns_only_requested() {
+    // identifying features by bbox here: user_id is no longer persisted on
+    // the geometry index, so slots are identified by their stored bbox.
     let features = vec![
         FeatureGeom {
             user_id: 10,
@@ -22,10 +24,10 @@ fn decode_geometry_at_slots_returns_only_requested() {
     let bytes = encode_geometry_payload(&features).unwrap();
     let got = decode_geometry_at_slots(&bytes, &[2, 0]).unwrap();
     assert_eq!(got.len(), 2);
-    let ids: Vec<u64> = got.iter().map(|f| f.user_id).collect();
-    assert!(ids.contains(&10));
-    assert!(ids.contains(&30));
-    assert!(!ids.contains(&20));
+    let bboxes: Vec<[f32; 4]> = got.iter().map(|f| f.bbox).collect();
+    assert!(bboxes.contains(&features[0].bbox));
+    assert!(bboxes.contains(&features[2].bbox));
+    assert!(!bboxes.contains(&features[1].bbox));
 }
 
 #[test]
@@ -38,7 +40,7 @@ fn decode_geometry_at_slots_dedupes_input() {
     let bytes = encode_geometry_payload(&features).unwrap();
     let got = decode_geometry_at_slots(&bytes, &[0, 0, 0]).unwrap();
     assert_eq!(got.len(), 1);
-    assert_eq!(got[0].user_id, 7);
+    assert_eq!(got[0].bbox, features[0].bbox);
 }
 
 #[test]

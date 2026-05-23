@@ -61,7 +61,8 @@ prop_compose! {
 
 prop_compose! {
     fn features_strategy()(geoms in prop::collection::vec(geom_strategy(), 0..16)) -> Vec<FeatureGeom> {
-        // ids must be strictly ascending and unique per encoder contract.
+        // user_id is decode-side data only and is not written to the geometry
+        // index; it survives as a struct field for compiler/runtime use.
         let mut out = Vec::with_capacity(geoms.len());
         for (i, g) in geoms.into_iter().enumerate() {
             out.push(FeatureGeom { user_id: i as u64, bbox: [0.0; 4], geom: g });
@@ -79,7 +80,9 @@ proptest! {
         let back = decode_geometry_payload(&bytes).unwrap();
         prop_assert_eq!(features.len(), back.len());
         for (a, b) in features.iter().zip(&back) {
-            prop_assert_eq!(a.user_id, b.user_id);
+            // user_id is not persisted on the geometry index; decoded entries
+            // surface as 0. ids live in the FeatureIds section.
+            prop_assert_eq!(b.user_id, 0);
             prop_assert_eq!(a.bbox, b.bbox);
             prop_assert!(geom_close(&a.geom, &b.geom));
         }
@@ -97,19 +100,19 @@ proptest! {
     fn geometry_payload_filter_parity(features in features_strategy()) {
         let bytes = encode_geometry_payload(&features).unwrap();
 
-        // pred selects every other id: cheap, deterministic, mixes pass/skip.
-        let pred = |id: u64, _bbox: [f32; 4]| id.is_multiple_of(2);
+        // pred selects features whose bbox min_x is in an integer range we
+        // can deterministically vary: cheap and mixes pass/skip.
+        let pred = |bbox: [f32; 4]| ((bbox[0] as i64) % 2) == 0;
 
         let filtered = decode_geometry_payload_filtered(&bytes, pred).unwrap();
         let full: Vec<FeatureGeom> = decode_geometry_payload(&bytes)
             .unwrap()
             .into_iter()
-            .filter(|f| pred(f.user_id, f.bbox))
+            .filter(|f| pred(f.bbox))
             .collect();
 
         prop_assert_eq!(filtered.len(), full.len());
         for (a, b) in filtered.iter().zip(&full) {
-            prop_assert_eq!(a.user_id, b.user_id);
             prop_assert_eq!(a.bbox, b.bbox);
             prop_assert!(geom_close(&a.geom, &b.geom));
         }
@@ -252,15 +255,14 @@ fn empty_geometries_roundtrip() {
     let back = decode_geometry_payload(&bytes).unwrap();
     assert_eq!(features.len(), back.len());
     for (a, b) in features.iter().zip(&back) {
-        assert_eq!(a.user_id, b.user_id);
         assert!(geom_close(&a.geom, &b.geom));
     }
 }
 
 #[test]
-fn geometry_accepts_repeated_user_ids() {
-    // user_id is non-key data; the substrate primary key is positional, so
-    // repeated user_ids (and any input order) are encoded verbatim.
+fn geometry_payload_accepts_any_user_id_input_order() {
+    // user_id is no longer persisted; the encoder accepts any input order
+    // and the decoder surfaces user_id = 0 on every entry.
     let features = vec![
         FeatureGeom {
             user_id: 5,
@@ -280,8 +282,10 @@ fn geometry_accepts_repeated_user_ids() {
     ];
     let bytes = encode_geometry_payload(&features).unwrap();
     let back = decode_geometry_payload(&bytes).unwrap();
-    let ids: Vec<u64> = back.iter().map(|f| f.user_id).collect();
-    assert_eq!(ids, vec![5, 5, 1]);
+    assert_eq!(back.len(), 3);
+    for f in &back {
+        assert_eq!(f.user_id, 0);
+    }
 }
 
 #[test]
@@ -314,7 +318,6 @@ fn malicious_payload(geom_type: u8, coord_bytes: &[u8]) -> Vec<u8> {
     use crate::geometry::FEATURE_INDEX_ENTRY_LEN;
     let mut out = Vec::new();
     out.extend_from_slice(&1u32.to_le_bytes()); // count = 1
-    out.extend_from_slice(&0u64.to_le_bytes()); // id
     for _ in 0..4 {
         out.extend_from_slice(&0f32.to_le_bytes());
     }

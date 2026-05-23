@@ -24,25 +24,27 @@ pub fn decode_one_geom(coord_area: &[u8], entry: &FeatureIndexEntry) -> Result<G
     Ok(geom)
 }
 
-/// Decode only features whose `(user_id, bbox)` predicate returns `true`.
-/// Walks the cheap index, applies `pred`, and decodes coordinates only for
-/// survivors. Equivalent in result to filtering the output of
-/// [`decode_geometry_payload`], but avoids decoding skipped features.
+/// Decode only features whose bbox predicate returns `true`. Walks the cheap
+/// index, applies `pred`, and decodes coordinates only for survivors.
+/// Equivalent in result to filtering the output of [`decode_geometry_payload`],
+/// but avoids decoding skipped features. The returned `FeatureGeom::user_id`
+/// is always 0 - source-supplied ids live in the `FeatureIds` section and
+/// must be resolved by slot via the artifact reader.
 pub fn decode_geometry_payload_filtered<F>(bytes: &[u8], mut pred: F) -> Result<Vec<FeatureGeom>, ArtifactError>
 where
-    F: FnMut(u64, [f32; 4]) -> bool,
+    F: FnMut([f32; 4]) -> bool,
 {
     let iter = iter_feature_index(bytes)?;
     let coord_area = iter.coord_area();
     let mut out = Vec::new();
     for entry in iter {
         let entry = entry?;
-        if !pred(entry.user_id, entry.bbox) {
+        if !pred(entry.bbox) {
             continue;
         }
         let geom = decode_one_geom(coord_area, &entry)?;
         out.push(FeatureGeom {
-            user_id: entry.user_id,
+            user_id: 0,
             bbox: entry.bbox,
             geom,
         });
@@ -80,7 +82,7 @@ pub fn decode_geometry_at_slots(bytes: &[u8], slots: &[u32]) -> Result<Vec<Featu
         let entry = payload.entry_at(slot)?;
         let geom = decode_one_geom(coord_area, &entry)?;
         out.push(FeatureGeom {
-            user_id: entry.user_id,
+            user_id: 0,
             bbox: entry.bbox,
             geom,
         });
@@ -96,7 +98,7 @@ pub fn decode_geometry_payload(bytes: &[u8]) -> Result<Vec<FeatureGeom>, Artifac
         let entry = entry?;
         let geom = decode_one_geom(coord_area, &entry)?;
         out.push(FeatureGeom {
-            user_id: entry.user_id,
+            user_id: 0,
             bbox: entry.bbox,
             geom,
         });

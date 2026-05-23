@@ -29,6 +29,7 @@ mod generated {
 pub mod attrs;
 mod class_assignment;
 mod computed_attrs;
+mod feature_ids;
 mod geometry;
 mod hash;
 mod image_resources;
@@ -46,6 +47,7 @@ pub use attrs::{
 };
 pub use class_assignment::{decode_class_assignment, encode_class_assignment};
 pub use computed_attrs::{decode_computed_fill, encode_computed_fill};
+pub use feature_ids::{FeatureIdsReader, encode_feature_ids, write_feature_ids};
 pub use geometry::{
     Coord, FeatureGeom, FeatureIndexEntry, FeatureIndexIter, FeatureWriter, GeomKind, GeomPayloadBuilder, GeomType,
     GeomVisitor, GeometryPayload, decode_geometry_at_slots, decode_geometry_payload, decode_geometry_payload_filtered,
@@ -101,6 +103,9 @@ pub enum SectionKind {
     /// other attribute kinds (stroke, stroke_width, opacity) extend additively
     /// either as their own sections or as additional payload bytes.
     ComputedAttrs = 0x09,
+    /// source-supplied feature identifiers keyed by per-page slot. carries
+    /// i64, uuid or string variants under a single discriminator byte.
+    FeatureIds = 0x0A,
 }
 
 /// artifact role at the container level. mirrors the planus enum but lives in

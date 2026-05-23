@@ -173,9 +173,9 @@ fn bench_geometry_payload_linear_walk(c: &mut Criterion) {
                 out.clear();
                 let q = black_box(q);
                 let it = iter_feature_index(&payload).unwrap();
-                for e in it.flatten() {
+                for (slot, e) in it.enumerate().filter_map(|(i, e)| e.ok().map(|e| (i, e))) {
                     if e.bbox[0] <= q[2] && e.bbox[1] <= q[3] && e.bbox[2] >= q[0] && e.bbox[3] >= q[1] {
-                        out.push(e.user_id as u32);
+                        out.push(slot as u32);
                     }
                 }
                 black_box(&out);
@@ -264,8 +264,9 @@ fn bench_feature_prep_combined(c: &mut Criterion) {
         Bytes::copy_from_slice(it.coord_area())
     };
 
-    // sidecar-style class lookup: sorted by feature_id, binary-searchable.
-    let class_lookup: Vec<(u64, u16)> = (0..n).map(|k| (k as u64, (k % 17) as u16)).collect();
+    // sidecar-style class lookup: keyed by slot index (the substrate primary
+    // key); binary-searchable like a real class assignment sidecar.
+    let class_lookup: Vec<(u32, u16)> = (0..n).map(|k| (k as u32, (k % 17) as u16)).collect();
 
     let items: Vec<(u32, [f32; 4])> = entries.iter().enumerate().map(|(i, e)| (i as u32, e.bbox)).collect();
     let idx = SpatialIndex::open(build_index(&items)).unwrap();
@@ -283,7 +284,7 @@ fn bench_feature_prep_combined(c: &mut Criterion) {
                 let entry = &entries[i as usize];
                 let geom = decode_one_geom(&coord_area, entry).unwrap();
                 let class = class_lookup
-                    .binary_search_by_key(&entry.user_id, |&(fid, _)| fid)
+                    .binary_search_by_key(&i, |&(slot, _)| slot)
                     .map(|p| u64::from(class_lookup[p].1))
                     .unwrap_or(0);
                 acc = acc.wrapping_add(class);

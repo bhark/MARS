@@ -263,7 +263,7 @@ fn feature_prep_once(
         paired.push((
             slot_u32,
             FeatureGeom {
-                user_id: entry.user_id,
+                user_id: 0,
                 bbox: entry.bbox,
                 geom: g,
             },

@@ -1,10 +1,11 @@
 //! artifact writer. builds the in-memory byte buffer, no i/o.
 
 use bytes::Bytes;
-use mars_types::{Bbox, ContentHash};
+use mars_types::{Bbox, ContentHash, FeatureId, FeatureIdKind};
 
 use crate::{
     ArtifactError, ArtifactKind, FORMAT_VERSION, MAGIC, SectionKind, attrs, class_assignment, computed_attrs,
+    feature_ids,
     generated::mars::artifact as fb,
     geometry::{self, FeatureGeom},
     label_candidates::{self, LabelCandidate},
@@ -38,6 +39,7 @@ pub struct ArtifactWriter {
     pending_label_candidates: Option<Vec<LabelCandidate>>,
     pending_attributes: Option<Vec<(u32, Vec<u8>)>>,
     pending_computed_fill: Option<Vec<(u32, [u8; 4])>>,
+    pending_feature_ids: Option<(FeatureIdKind, Vec<FeatureId>)>,
 }
 
 impl ArtifactWriter {
@@ -54,6 +56,7 @@ impl ArtifactWriter {
             pending_label_candidates: None,
             pending_attributes: None,
             pending_computed_fill: None,
+            pending_feature_ids: None,
         }
     }
 
@@ -107,6 +110,15 @@ impl ArtifactWriter {
     /// surfaces errors through `finish()`.
     pub fn add_computed_fill(&mut self, items: &[(u32, [u8; 4])]) -> &mut Self {
         self.pending_computed_fill = Some(items.to_vec());
+        self
+    }
+
+    /// Stage a feature-ids section. `kind` declares the wire discriminator;
+    /// every entry in `ids` must match it or `finish()` returns
+    /// `Malformed`. Position in `ids` is the per-page slot the id resolves
+    /// against.
+    pub fn add_feature_ids(&mut self, kind: FeatureIdKind, ids: Vec<FeatureId>) -> &mut Self {
+        self.pending_feature_ids = Some((kind, ids));
         self
     }
 
@@ -185,6 +197,10 @@ impl ArtifactWriter {
         if let Some(items) = self.pending_computed_fill.take() {
             let bytes = computed_attrs::encode_computed_fill(&items)?;
             self.sections.push((SectionKind::ComputedAttrs.as_u16(), bytes));
+        }
+        if let Some((kind, ids)) = self.pending_feature_ids.take() {
+            let bytes = feature_ids::encode_feature_ids(kind, &ids)?;
+            self.sections.push((SectionKind::FeatureIds.as_u16(), bytes));
         }
 
         // reject duplicate sections (e.g. caller staged geometry via

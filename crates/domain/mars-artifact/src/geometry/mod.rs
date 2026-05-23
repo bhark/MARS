@@ -1,7 +1,9 @@
 //! geometry payload v1 codec. see FORMAT.md.
 //!
-//! the 33-byte feature index stride is unaligned, so the decoder copies each
+//! the 25-byte feature index stride is unaligned, so the decoder copies each
 //! field via `from_le_bytes` rather than zero-casting to a typed slice.
+//! source-supplied ids live in the parallel `FeatureIds` section, keyed by
+//! slot.
 
 mod builder;
 mod codec;
@@ -23,10 +25,12 @@ pub enum GeomKind {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct FeatureGeom {
-    /// Source-supplied identifier. Carried as data, not as the substrate's
-    /// primary key; non-uniqueness is allowed (a source row exploded into
-    /// multiple parts shares the same user_id). The per-page primary key is
-    /// the positional slot index (`feature_idx`) assigned at encode time.
+    /// Source-supplied identifier carried alongside the geometry as
+    /// in-memory data. Not persisted on the geometry index - ids live in
+    /// the `FeatureIds` section, joined by slot. Non-uniqueness allowed (a
+    /// source row exploded into multiple parts may share an id). The
+    /// per-page primary key is the positional slot index (`feature_idx`)
+    /// assigned at encode time.
     pub user_id: u64,
     /// Per-feature bounding box stored as f32. At canonical-CRS
     /// magnitudes (~6e5 m for Danish UTM-32) this is ~0.05 m of precision,

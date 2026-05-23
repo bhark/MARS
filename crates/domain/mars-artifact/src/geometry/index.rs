@@ -5,23 +5,21 @@ use super::{GT_LINESTRING, GT_MULTILINESTRING, GT_MULTIPOINT, GT_MULTIPOLYGON, G
 
 /// Length in bytes of one feature index entry.
 ///
-/// Layout: u64 user_id, [f32; 4] bbox, u8 geom_type, u32 coord_offset, u32 coord_len.
-/// `user_id` is non-key data (a source row may produce multiple features that
-/// share the same user_id). Per-page primary key is positional: the entry's
-/// position in the index (`feature_idx`) is what attrs/class/label sidecars
-/// join against. Stride 33 is unaligned, so the decoder copies each field
-/// through `from_le_bytes` rather than zero-copy casting to `&[FeatureEntry]`.
-pub(crate) const FEATURE_INDEX_ENTRY_LEN: usize = 8 + 4 * 4 + 1 + 4 + 4;
+/// Layout: [f32; 4] bbox, u8 geom_type, u32 coord_offset, u32 coord_len. The
+/// source-supplied identifier (formerly inline as a leading u64 user_id) now
+/// lives in the [`crate::SectionKind::FeatureIds`] section, looked up by slot.
+/// Stride 25 is unaligned, so the decoder copies each field through
+/// `from_le_bytes` rather than zero-copy casting to `&[FeatureEntry]`.
+pub(crate) const FEATURE_INDEX_ENTRY_LEN: usize = 4 * 4 + 1 + 4 + 4;
 
-/// One feature's index entry: user_id (data), approximate bbox, and pointer
-/// into the coord area. Decoded lazily by [`FeatureIndexIter`]; coordinates
-/// stay untouched until [`decode_one_geom`] is called for a chosen entry.
-/// The substrate primary key is positional - see [`FeatureIndexIter`] for
-/// `(feature_idx, entry)` pairs.
+/// One feature's index entry: approximate bbox plus pointer into the coord
+/// area. Decoded lazily by [`FeatureIndexIter`]; coordinates stay untouched
+/// until [`crate::decode_one_geom`] is called for a chosen entry. The
+/// substrate primary key is positional - see [`FeatureIndexIter`] for
+/// `(feature_idx, entry)` pairs. Source-supplied ids live in the
+/// `FeatureIds` section and are resolved by slot.
 #[derive(Debug, Clone, Copy)]
 pub struct FeatureIndexEntry {
-    /// Source-supplied identifier; non-unique. See [`FeatureGeom::user_id`].
-    pub user_id: u64,
     pub bbox: [f32; 4],
     pub geom_type: u8,
     /// offset into the coord area (the bytes after the index header).
@@ -47,7 +45,7 @@ impl FeatureIndexEntry {
 }
 
 /// Lazy iterator over the geometry-payload index. Cheap: each step copies
-/// one 33-byte index entry. Coordinates are not touched.
+/// one 25-byte index entry. Coordinates are not touched.
 pub struct FeatureIndexIter<'a> {
     bytes: &'a [u8],
     coord_area_len: usize,
@@ -94,16 +92,15 @@ impl Iterator for FeatureIndexIter<'_> {
 /// bounds-checks `coord_offset + coord_len` against it so callers can use
 /// the returned entry without re-validating.
 fn decode_entry_at_offset(bytes: &[u8], off: usize, coord_area_len: usize) -> Result<FeatureIndexEntry, ArtifactError> {
-    let user_id = u64::from_le_bytes(read_array::<8>(bytes, off)?);
     let bbox = [
+        f32::from_le_bytes(read_array::<4>(bytes, off)?),
+        f32::from_le_bytes(read_array::<4>(bytes, off + 4)?),
         f32::from_le_bytes(read_array::<4>(bytes, off + 8)?),
         f32::from_le_bytes(read_array::<4>(bytes, off + 12)?),
-        f32::from_le_bytes(read_array::<4>(bytes, off + 16)?),
-        f32::from_le_bytes(read_array::<4>(bytes, off + 20)?),
     ];
-    let geom_type = bytes[off + 24];
-    let coord_offset = u32::from_le_bytes(read_array::<4>(bytes, off + 25)?);
-    let coord_len = u32::from_le_bytes(read_array::<4>(bytes, off + 29)?);
+    let geom_type = bytes[off + 16];
+    let coord_offset = u32::from_le_bytes(read_array::<4>(bytes, off + 17)?);
+    let coord_len = u32::from_le_bytes(read_array::<4>(bytes, off + 21)?);
     let end = (coord_offset as usize)
         .checked_add(coord_len as usize)
         .ok_or(ArtifactError::Truncated)?;
@@ -111,7 +108,6 @@ fn decode_entry_at_offset(bytes: &[u8], off: usize, coord_area_len: usize) -> Re
         return Err(ArtifactError::Truncated);
     }
     Ok(FeatureIndexEntry {
-        user_id,
         bbox,
         geom_type,
         coord_offset,
@@ -120,7 +116,7 @@ fn decode_entry_at_offset(bytes: &[u8], off: usize, coord_area_len: usize) -> Re
 }
 
 /// Random-access handle over a geometry-payload section. Parses the header
-/// once, then resolves any slot to its 33-byte index entry in O(1) via
+/// once, then resolves any slot to its 25-byte index entry in O(1) via
 /// fixed-stride addressing. Use this when callers already have a filtered
 /// slot set (e.g. from a spatial-index query) and want to skip the linear
 /// walk that [`FeatureIndexIter`] performs.

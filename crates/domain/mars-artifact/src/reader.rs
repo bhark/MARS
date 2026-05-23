@@ -5,7 +5,7 @@ use mars_types::{Bbox, ContentHash};
 
 use crate::{
     ArtifactError, ArtifactKind, FORMAT_VERSION, MAGIC, SectionKind, attrs::AttributesSection,
-    generated::mars::artifact as fb, section::FLAG_COMPRESSED, writer::SourceRef,
+    feature_ids::FeatureIdsReader, generated::mars::artifact as fb, section::FLAG_COMPRESSED, writer::SourceRef,
 };
 
 const HEADER_LEN: usize = 8 + 4 + 4;
@@ -221,6 +221,13 @@ impl ArtifactReader {
     pub fn attributes_section(&self) -> Result<AttributesSection<'_>, ArtifactError> {
         let bytes = self.section_slice(SectionKind::Attributes)?;
         Ok(AttributesSection::open(bytes)?)
+    }
+
+    /// Borrow the feature-ids section, validated against the v1 header.
+    /// Returns `Err(SectionMissing)` if no FeatureIds section is present.
+    pub fn feature_ids_section(&self) -> Result<FeatureIdsReader<'_>, ArtifactError> {
+        let bytes = self.section_slice(SectionKind::FeatureIds)?;
+        FeatureIdsReader::open(bytes)
     }
 
     /// Random-access lookup of one row's per-feature payload by per-page

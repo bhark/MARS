@@ -19,7 +19,7 @@ use mars_store::{LocalCache, ObjectStore};
 use mars_style::LabelSurvival;
 use mars_test_support::port_fakes::{CapturingRenderer, StubEncoder};
 use mars_types::{
-    Bbox, BindingId, BindingMetadata, CrsCode, DecimationLevel, DimensionTuple, HilbertKey,
+    Bbox, BindingId, BindingMetadata, CrsCode, DecimationLevel, DimensionTuple, FeatureId, FeatureIdKind, HilbertKey,
     ImageFormat as TImageFormat, LayerId, LayerSidecarEntry, LayerSidecarKind, MANIFEST_FORMAT_VERSION, Manifest,
     PageEntry, PageId, PageKey,
 };
@@ -133,11 +133,15 @@ pub async fn build_fixture_with(opts: FixtureOptions) -> Fixture {
         })
         .collect();
 
+    // feature-ids section mirrors the geometry payload slot-for-slot. ids
+    // here are i64 so gfi can surface FeatureId::I64(1000 + i).
+    let feature_ids: Vec<FeatureId> = features.iter().map(|f| FeatureId::I64(f.user_id as i64)).collect();
     let mut writer = ArtifactWriter::new(ArtifactKind::Source);
     writer
         .add_spatial_index(spatial_bytes)
         .add_geometry_payload(features.clone())
         .add_attributes(attrs_pairs)
+        .add_feature_ids(FeatureIdKind::I64, feature_ids)
         .set_bbox(page_bbox)
         .set_feature_count(opts.feature_count);
     let page_bytes = writer.finish().unwrap();

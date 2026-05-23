@@ -25,6 +25,7 @@ serde      = { workspace = true }
 thiserror  = { workspace = true }
 planus     = { workspace = true }
 blake3     = { workspace = true }
+uuid       = { workspace = true }
 
 [build-dependencies]
 planus-codegen = { workspace = true }

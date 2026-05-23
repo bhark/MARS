@@ -205,7 +205,9 @@ pub(super) fn decode_page_to_ops(
         paired.push((
             slot,
             FeatureGeom {
-                user_id: entry.user_id,
+                // ids live in the FeatureIds section now; rendering does
+                // not consult user_id, so 0 is the safe default.
+                user_id: 0,
                 bbox: entry.bbox,
                 geom,
             },

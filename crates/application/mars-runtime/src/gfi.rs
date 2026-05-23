@@ -16,7 +16,7 @@ use bytes::Bytes;
 use futures_util::StreamExt;
 use mars_artifact::{ArtifactReader, AttrValue, GeometryPayload, SectionKind, SpatialIndex, decode_row};
 use mars_config::{Layer, ServiceOp};
-use mars_types::{Bbox, BindingMetadata, FeatureId, LayerId, PageEntry};
+use mars_types::{Bbox, BindingMetadata, FeatureId, FeatureIdKind, LayerId, PageEntry};
 
 use crate::state::RuntimeState;
 use crate::{Deps, RenderPlan, RuntimeError};
@@ -29,8 +29,8 @@ pub struct LayerFeatureInfo {
     pub layer: LayerId,
     /// source-supplied identifier; non-unique (multiple substrate features
     /// with the same id may share a hit, eg. a row exploded into per-part
-    /// features). today the runtime only sees `FeatureId::I64`; commit 7
-    /// wires uuid/text decoding through the artifact reader.
+    /// features). resolved per-slot from the artifact's `FeatureIds`
+    /// section.
     pub user_id: FeatureId,
     /// decoded attribute values keyed by configured attribute name. order
     /// matches the on-disk row codec; callers that need a specific shape
@@ -89,7 +89,7 @@ pub(crate) async fn get_feature_info(
 async fn collect_layer_hits(
     deps: &Deps,
     layer_id: &LayerId,
-    _binding: &BindingMetadata,
+    binding: &BindingMetadata,
     pages: &[&PageEntry],
     native_bbox: Bbox,
     page_fetch_concurrency: usize,
@@ -106,9 +106,10 @@ async fn collect_layer_hits(
     });
     let mut stream = futures_util::stream::iter(fetches).buffered(page_fetch_concurrency);
     let mut out: Vec<LayerFeatureInfo> = Vec::new();
+    let id_kind = binding.feature_id_kind;
     while let Some(res) = stream.next().await {
         let (_entry, bytes) = res?;
-        let mut page_hits = decode_page_hits(bytes, layer_id, native_bbox)?;
+        let mut page_hits = decode_page_hits(bytes, layer_id, native_bbox, id_kind)?;
         out.append(&mut page_hits);
     }
     Ok(out)
@@ -118,6 +119,7 @@ fn decode_page_hits(
     bytes: Bytes,
     layer_id: &LayerId,
     native_bbox: Bbox,
+    binding_id_kind: FeatureIdKind,
 ) -> Result<Vec<LayerFeatureInfo>, RuntimeError> {
     let reader = ArtifactReader::open(bytes).map_err(map_artifact_err)?;
     let spatial_bytes = reader.section(SectionKind::SpatialIndex).map_err(map_artifact_err)?;
@@ -132,30 +134,33 @@ fn decode_page_hits(
         return Ok(Vec::new());
     }
     // resolve each surviving slot in O(1) against the fixed-stride feature
-    // index, collecting (slot, user_id). attributes are joined by slot
-    // (the substrate primary key); user_id is the source-supplied identifier
-    // carried back to the caller for display.
+    // index. attributes are joined by slot (the substrate primary key);
+    // FeatureId for display comes from the parallel FeatureIds section.
     let geom_bytes = reader.section(SectionKind::GeometryPayload).map_err(map_artifact_err)?;
     let mut sorted = slots;
     sorted.sort_unstable();
     sorted.dedup();
     let payload = GeometryPayload::open(&geom_bytes).map_err(map_artifact_err)?;
     let payload_count = payload.len();
-    let mut hits: Vec<(u32, u64)> = Vec::with_capacity(sorted.len());
+    // missing section is an old-format page; surface FeatureId defaults that
+    // match the binding's declared kind so callers see a stable shape.
+    let ids = reader.feature_ids_section().ok();
+    let mut hits: Vec<u32> = Vec::with_capacity(sorted.len());
     for &slot in &sorted {
         if (slot as usize) >= payload_count {
             continue;
         }
-        let entry = payload.entry_at(slot).map_err(map_artifact_err)?;
-        hits.push((slot, entry.user_id));
+        // entry presence-check keeps malformed pages from leaking past gfi.
+        payload.entry_at(slot).map_err(map_artifact_err)?;
+        hits.push(slot);
     }
 
     let mut out: Vec<LayerFeatureInfo> = Vec::with_capacity(hits.len());
-    for (slot, user_id) in hits {
-        // u64 -> i64 cast: artifact still carries a u64 user_id; commit 7
-        // replaces this with a typed read from the artifact.
-        #[allow(clippy::cast_possible_wrap)]
-        let user_id = FeatureId::I64(user_id as i64);
+    for slot in hits {
+        let user_id = match ids.as_ref() {
+            Some(r) => r.feature_id_at(slot).map_err(map_artifact_err)?,
+            None => default_feature_id(binding_id_kind),
+        };
         match reader.attributes_by_slot(slot).map_err(map_artifact_err)? {
             Some(row_bytes) => {
                 let attrs = decode_row(row_bytes).map_err(map_attr_err)?;
@@ -178,6 +183,16 @@ fn decode_page_hits(
         }
     }
     Ok(out)
+}
+
+// placeholder id when the page predates the FeatureIds section. once the
+// compiler always writes the section (commit 8) this branch becomes dead.
+fn default_feature_id(kind: FeatureIdKind) -> FeatureId {
+    match kind {
+        FeatureIdKind::I64 => FeatureId::I64(0),
+        FeatureIdKind::Uuid => FeatureId::Uuid(uuid::Uuid::nil()),
+        FeatureIdKind::String => FeatureId::String(String::new()),
+    }
 }
 
 fn pixel_to_world(point_px: (u32, u32), viewport: Bbox, w: u32, h: u32) -> (f64, f64) {

@@ -16,6 +16,8 @@ All multi-byte integers are little-endian.
 - 0x06 StyleRefs
 - 0x07 SpatialIndex
 - 0x08 ImageResources
+- 0x09 ComputedAttrs
+- 0x0A FeatureIds
 
 ### Forward-compatibility policy
 Section kinds are additive. Adding a new `SectionKind` variant does NOT
@@ -29,17 +31,16 @@ section framing, footer schema).
 ## Substrate primary key
 The per-page primary key for joining sidecars (attributes / class / label) to
 geometry is `feature_idx`: the positional slot index of the feature in the
-GeometryPayload, `0..n`. Source-supplied identifiers (`user_id`) live on the
-geometry-index entry as data, not as a key, and are explicitly allowed to
-repeat - for example when a source row is exploded into per-part features by
-a simplification pipeline. Determinism is owned by the compiler: it sorts by
-`(hilbert_key, user_id, row_fingerprint)` before encoding.
+GeometryPayload, `0..n`. Source-supplied identifiers live in the parallel
+FeatureIds section keyed by the same slot - explicitly allowed to repeat (a
+source row exploded into per-part features). Determinism is owned by the
+compiler: it sorts by `(hilbert_key, user_id, row_fingerprint)` before
+encoding.
 
 ## Geometry payload v2
 Endian: little-endian. All deltas zigzag-varint. Coordinates quantized to integer millimetres ((x * 1000.0).round() as i64).
 
 Per feature, in compiler-supplied slot order:
-- u64 user_id (non-key data; may repeat)
 - [f32; 4] bbox in canonical CRS units (NOT mm)
 - u8 geom_type: 1=Point, 2=LineString, 3=Polygon, 4=MultiPoint, 5=MultiLineString, 6=MultiPolygon (matches WKB)
 - u32 coord_offset
@@ -99,6 +100,16 @@ u32 count, then `count` entries each as (u32 length, length UTF-8 bytes) - style
 Bundles raster bitmap assets referenced by `FillPaint::Image { name }` styles so the runtime renderer can resolve `name -> bytes` without out-of-band coordination.
 
 Wire format: u32 count, then `count` entries each as `(u16 name_len, name_len UTF-8 bytes, u32 image_byte_len, image_byte_len bytes)`. Names are non-empty, unique, and byte-sorted ascending so readers can `binary_search` by name in `O(log n)`. Image payload is the encoded image (PNG / JPEG / WebP); the decoder downstream sniffs the format from the bytes.
+
+## feature_ids section (source artifacts)
+Per-slot source-supplied identifiers, parallel to the GeometryPayload. Same slot index keys both sections.
+
+Header (16 bytes): magic `"FIDS"` (4), u32 version = 1 (4), u8 kind discriminator (0 = I64, 1 = Uuid, 2 = String), 3 reserved zero bytes, u32 count.
+
+Body, dispatched on kind:
+- `I64`    : `count * 8` bytes, fixed-stride i64 LE.
+- `Uuid`   : `count * 16` bytes, raw RFC 4122 byte form.
+- `String` : `(count + 1) * 4` bytes of u32 LE offsets followed by the concatenated UTF-8 blob. `offsets[i]` is the start of slot `i`; `offsets[count]` is the end-of-blob marker. Offsets must be ascending.
 
 ## Content hash
 ContentHash = BLAKE3 of the entire file bytes. Used as the store key. The footer carries no self-hash.
