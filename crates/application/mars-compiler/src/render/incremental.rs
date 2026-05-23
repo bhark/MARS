@@ -20,13 +20,15 @@ use bytes::Bytes;
 use futures_util::StreamExt;
 use mars_artifact::{FeatureGeom, compute_content_hash};
 use mars_source::{SourceBinding as PortBinding, SourceCollectionId};
-use mars_types::{ArtifactEntry, BindingId, DecimationLevel, HilbertKey, LayerSidecarEntry, Manifest, PageId};
+use mars_types::{
+    ArtifactEntry, Bbox, BindingId, BindingMetadata, DecimationLevel, HilbertKey, LayerSidecarEntry, Manifest, PageId,
+};
 
 use crate::disk_governor::DiskGovernor;
 use crate::incremental::{BindingDirty, DirtyPages};
 use crate::memory_governor::MemoryGovernor;
 use crate::page_plan::compute_page_plan;
-use crate::plan::{BootstrapPlan, LayerPlan, LevelPlan};
+use crate::plan::{BindingPlan, BootstrapPlan, LayerPlan};
 use crate::sidecar::{SidecarReader, encode_sidecar};
 use crate::{CompilerError, Deps};
 
@@ -298,6 +300,9 @@ async fn rebuild_binding_truncate(
     Ok(())
 }
 
+type DirtyPage = (PageId, (HilbertKey, HilbertKey));
+type DirtyPagesByLevel = BTreeMap<DecimationLevel, Vec<DirtyPage>>;
+
 #[allow(clippy::too_many_arguments)]
 async fn rebuild_binding_incremental(
     deps: &Deps,
@@ -325,15 +330,51 @@ async fn rebuild_binding_incremental(
             .ok_or(CompilerError::InvariantViolation {
                 what: "rebuild: missing prior binding metadata",
             })?;
-    let combined_bbox = prior_binding.combined_bbox;
+    let layer_plans: Vec<&LayerPlan> = plan.layers_for(&binding_plan.binding_id).collect();
 
-    // 1. assemble the union of dirty hilbert ranges across all dirty levels.
-    //    look up by `page_id` in the level's hilbert_range_table; the table
-    //    is keyed by PageId, not by table-position (rebalance allocates
-    //    fresh ids that no longer match position).
-    type DirtyPage = (PageId, (HilbertKey, HilbertKey));
+    let (dirty_ranges, dirty_pages_by_level) = assemble_dirty_ranges(prior_binding, binding_dirty)?;
+    let feature_ids = resolve_member_ids(sidecar, &dirty_ranges, &binding_dirty.observed);
+    let (rows, returned_counts) =
+        fetch_keyed_rows(deps, binding_plan, &feature_ids, prior_binding.combined_bbox).await?;
+    let partitioned = partition_rows_to_pages(prior_binding, &dirty_pages_by_level, &rows)?;
+    rebuild_page_set(
+        deps,
+        binding_plan,
+        &layer_plans,
+        &dirty_pages_by_level,
+        partitioned,
+        working_set_bytes,
+        outcome,
+    )
+    .await?;
+    let sidecar_entry = refresh_membership_sidecar(
+        deps,
+        binding_plan,
+        sidecar,
+        &binding_dirty.observed,
+        &rows,
+        &returned_counts,
+        sidecar_warn_bytes,
+    )
+    .await?;
+    // cycle entry point patches level tables; we only carry forward the
+    // new sidecar reference.
+    let mut refreshed = prior_binding.clone();
+    refreshed.page_membership_sidecar = Some(sidecar_entry);
+    outcome.refreshed_bindings.push(refreshed);
+    Ok(())
+}
+
+// phase 1: union of dirty hilbert ranges across all dirty levels. lookup
+// by `page_id` in the level's hilbert_range_table; the table is keyed by
+// PageId, not by table-position (rebalance allocates fresh ids that no
+// longer match position).
+fn assemble_dirty_ranges(
+    prior_binding: &BindingMetadata,
+    binding_dirty: &BindingDirty,
+) -> Result<(Vec<(HilbertKey, HilbertKey)>, DirtyPagesByLevel), CompilerError> {
     let mut dirty_ranges: Vec<(HilbertKey, HilbertKey)> = Vec::new();
-    let mut dirty_pages_by_level: BTreeMap<DecimationLevel, Vec<DirtyPage>> = BTreeMap::new();
+    let mut dirty_pages_by_level: DirtyPagesByLevel = BTreeMap::new();
     for (level, page_ids) in &binding_dirty.per_level {
         let level_meta =
             prior_binding
@@ -356,20 +397,37 @@ async fn rebuild_binding_incremental(
             }
         }
     }
+    Ok((dirty_ranges, dirty_pages_by_level))
+}
 
-    // 2. resolve member feature ids: union of (sidecar entries in any dirty
-    //    range) and (observed ids from this cycle's events).
+// phase 2: member feature ids = union of (sidecar entries in any dirty
+// range) ∪ (observed ids from this cycle's events).
+fn resolve_member_ids(
+    sidecar: Option<&SidecarReader<'_>>,
+    dirty_ranges: &[(HilbertKey, HilbertKey)],
+    observed: &BTreeSet<u64>,
+) -> BTreeSet<u64> {
     let mut feature_ids: BTreeSet<u64> = BTreeSet::new();
     if let Some(sc) = sidecar {
-        for id in sc.user_ids_in_ranges(&dirty_ranges) {
+        for id in sc.user_ids_in_ranges(dirty_ranges) {
             feature_ids.insert(id);
         }
     }
-    for id in &binding_dirty.observed {
+    for id in observed {
         feature_ids.insert(*id);
     }
+    feature_ids
+}
 
-    // 3. fetch from source.
+// phase 3: fetch the resolved feature ids from source as KeyedRows and
+// tally how many times each user_id was returned. returned_counts feeds
+// the sidecar refresh's bag semantics.
+async fn fetch_keyed_rows(
+    deps: &Deps,
+    binding_plan: &BindingPlan,
+    feature_ids: &BTreeSet<u64>,
+    combined_bbox: Bbox,
+) -> Result<(Vec<KeyedRow>, BTreeMap<u64, u32>), CompilerError> {
     let port_binding = PortBinding::new(
         SourceCollectionId::new(binding_plan.binding_id.as_str()),
         binding_plan.source_table.clone(),
@@ -391,13 +449,19 @@ async fn rebuild_binding_incremental(
     for r in &rows {
         *returned_counts.entry(r.feature.user_id).or_default() += 1;
     }
+    Ok((rows, returned_counts))
+}
 
-    // 3b. partition fetched rows into dirty pages per level. each row is
-    //     attributed to exactly one dirty page using the same placement rule
-    //     the rest of the system trusts. boundary duplicates are resolved by
-    //     lowest PageId so a key lands in exactly one page.
+// phase 3b: attribute each row to exactly one dirty page using the same
+// placement rule the rest of the system trusts. boundary duplicates
+// resolve to lowest PageId so a key lands in exactly one page.
+fn partition_rows_to_pages(
+    prior_binding: &BindingMetadata,
+    dirty_pages_by_level: &DirtyPagesByLevel,
+    rows: &[KeyedRow],
+) -> Result<BTreeMap<(DecimationLevel, PageId), Vec<KeyedRow>>, CompilerError> {
     let mut partitioned: BTreeMap<(DecimationLevel, PageId), Vec<KeyedRow>> = BTreeMap::new();
-    for (level, dirty_pages) in &dirty_pages_by_level {
+    for (level, dirty_pages) in dirty_pages_by_level {
         let level_meta =
             prior_binding
                 .levels
@@ -407,24 +471,34 @@ async fn rebuild_binding_incremental(
                     what: "rebuild: missing prior level metadata for partition",
                 })?;
         let dirty_set: BTreeSet<PageId> = dirty_pages.iter().map(|(pid, _)| *pid).collect();
-        for r in &rows {
+        for r in rows {
             let mut candidates = crate::incremental::pages_for_key(level_meta, r.key);
             candidates.retain(|pid| dirty_set.contains(pid));
             if candidates.is_empty() {
                 continue;
             }
-            // deterministic tie-breaker: lowest PageId.
             candidates.sort_unstable();
             let page_id = candidates[0];
             partitioned.entry((*level, page_id)).or_default().push(r.clone());
         }
     }
+    Ok(partitioned)
+}
 
-    // 4. for every dirty page: use the pre-partitioned rows, re-decimate
-    //    per the level rules, emit page + sidecars. empty pages are dropped.
-    let layers: Vec<&LevelPlan> = binding_plan.levels.iter().collect();
-    let layer_plans: Vec<&LayerPlan> = plan.layers_for(&binding_plan.binding_id).collect();
-    for level_plan in &layers {
+// phase 4: per dirty page, decimate the partitioned rows for the level,
+// drop rows no layer's class chain matches, enforce the working-set
+// ceiling, then flush_page + emit_layer_sidecars. empty pages drop with
+// all their class + label sidecars.
+async fn rebuild_page_set(
+    deps: &Deps,
+    binding_plan: &BindingPlan,
+    layer_plans: &[&LayerPlan],
+    dirty_pages_by_level: &DirtyPagesByLevel,
+    mut partitioned: BTreeMap<(DecimationLevel, PageId), Vec<KeyedRow>>,
+    working_set_bytes: u64,
+    outcome: &mut RebuildOutcome,
+) -> Result<(), CompilerError> {
+    for level_plan in &binding_plan.levels {
         let Some(dirty_pages) = dirty_pages_by_level.get(&level_plan.level) else {
             continue;
         };
@@ -465,7 +539,7 @@ async fn rebuild_binding_incremental(
             // β.2: drop rows no layer's class chain matches before geometry
             // emit. metric is per-binding; per-layer bookkeeping is muddied
             // by shared bindings, binding is the right granularity.
-            let (page_rows, dropped_unmatched) = filter_unmatched_rows(page_rows, &layer_plans);
+            let (page_rows, dropped_unmatched) = filter_unmatched_rows(page_rows, layer_plans);
             if dropped_unmatched > 0 {
                 deps.metrics
                     .inc_compiler_features_unmatched(binding_plan.binding_id.as_str(), dropped_unmatched);
@@ -481,7 +555,7 @@ async fn rebuild_binding_incremental(
             )?;
 
             let page_key = mars_types::PageKey {
-                binding_id: binding_id.clone(),
+                binding_id: binding_plan.binding_id.clone(),
                 level: level_plan.level,
                 page_id: *page_id,
             };
@@ -490,7 +564,7 @@ async fn rebuild_binding_incremental(
                 // pruned-feature labels have nowhere to attach (no page key),
                 // so the whole page including its label sidecars drops.
                 outcome.dropped_pages.push(page_key.clone());
-                for layer in &layer_plans {
+                for layer in layer_plans {
                     outcome
                         .dropped_class_sidecars
                         .push((layer.layer_id.clone(), page_key.clone()));
@@ -511,7 +585,7 @@ async fn rebuild_binding_incremental(
                 &page_entry,
                 &page_rows,
                 &pruned_rows,
-                &layer_plans,
+                layer_plans,
                 &mut class_acc,
                 &mut label_acc,
             )
@@ -521,26 +595,36 @@ async fn rebuild_binding_incremental(
             outcome.replacement_label_sidecars.append(&mut label_acc);
         }
     }
+    Ok(())
+}
 
-    // 5. refresh page-membership sidecar (multimap on user_id). drop every
-    //    observed user_id from the prior sidecar, then re-add one entry per
-    //    row the source actually returned. with bag semantics this folds
-    //    inserts, updates, and deletes uniformly: a user_id whose source
-    //    count drops to zero leaves the sidecar entirely; one whose count
-    //    grows accumulates new entries; rebalanced (geometry moved without
-    //    a new row count) cases land back at parity.
+// phase 5: refresh the page-membership sidecar (multimap on user_id) with
+// bag semantics. drop every observed user_id from the prior sidecar, then
+// re-add one entry per row the source actually returned. inserts,
+// updates, deletes all fold uniformly: a user_id whose source count
+// drops to zero leaves the sidecar; one whose count grows accumulates
+// new entries; rebalanced (geometry moved without a row count change)
+// cases land back at parity. returns the new sidecar entry; the caller
+// is responsible for patching the refreshed BindingMetadata.
+async fn refresh_membership_sidecar(
+    deps: &Deps,
+    binding_plan: &BindingPlan,
+    sidecar: Option<&SidecarReader<'_>>,
+    observed: &BTreeSet<u64>,
+    rows: &[KeyedRow],
+    returned_counts: &BTreeMap<u64, u32>,
+    sidecar_warn_bytes: u64,
+) -> Result<ArtifactEntry, CompilerError> {
     let mut new_entries: Vec<(u64, HilbertKey)> = Vec::new();
     if let Some(sc) = sidecar {
         for (id, key) in sc.iter() {
-            if !binding_dirty.observed.contains(&id) {
+            if !observed.contains(&id) {
                 new_entries.push((id, key));
             }
         }
     }
-    for r in &rows {
-        if binding_dirty.observed.contains(&r.feature.user_id)
-            && returned_counts.get(&r.feature.user_id).copied().unwrap_or(0) > 0
-        {
+    for r in rows {
+        if observed.contains(&r.feature.user_id) && returned_counts.get(&r.feature.user_id).copied().unwrap_or(0) > 0 {
             new_entries.push((r.feature.user_id, r.key));
         }
     }
@@ -559,20 +643,9 @@ async fn rebuild_binding_incremental(
     let sidecar_hash = compute_content_hash(&sidecar_bytes);
     let sidecar_key = membership_sidecar_object_key(binding_plan.binding_id.as_str(), &sidecar_hash)?;
     deps.store.put(&sidecar_key, sidecar_bytes).await?;
-
-    // 6. compute refreshed level metadata. for now keep prior level
-    //    metadata's combined_bbox + page count, but recompute the hilbert
-    //    range table per level by walking the manifest's pages (prior +
-    //    replacement set, minus drops). that requires the cycle entry
-    //    point to know the union; here we just emit an updated
-    //    BindingMetadata with the new sidecar reference and let the cycle
-    //    entry point patch the level tables.
-    let mut refreshed = prior_binding.clone();
-    refreshed.page_membership_sidecar = Some(ArtifactEntry {
+    Ok(ArtifactEntry {
         key: sidecar_key,
         hash: sidecar_hash,
         size_bytes: sidecar_size,
-    });
-    outcome.refreshed_bindings.push(refreshed);
-    Ok(())
+    })
 }
