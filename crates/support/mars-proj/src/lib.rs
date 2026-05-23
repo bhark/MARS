@@ -17,10 +17,12 @@
 mod context;
 mod introspect;
 mod transformer;
+mod wkb;
 
 pub use context::cached_transformer;
 pub use introspect::{AxisOrder, axis_order, is_projected};
 pub use transformer::{Transformer, TransformerOptions};
+pub use wkb::transform_wkb;
 
 /// default number of segments per bbox edge used by densified bbox transforms.
 /// 10 segments => 11 sample points per edge; matches GDAL's typical default.
