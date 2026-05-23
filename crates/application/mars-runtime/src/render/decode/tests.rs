@@ -6,7 +6,7 @@ use mars_artifact::{
     encode_row,
 };
 use mars_render_port::DrawOp;
-use mars_style::{Colour, FillPaint, Style, Stylesheet};
+use mars_style::{Colour, FillPaint, FillSpec, Style, Stylesheet};
 use mars_types::{
     Bbox, BindingId, BindingMetadata, CrsCode, DecimationLevel, DimensionTuple, HilbertKey, ImageFormat, LayerId,
     PageEntry, PageId, PageKey,
@@ -14,7 +14,7 @@ use mars_types::{
 
 fn solid(r: u8, g: u8, b: u8) -> Style {
     Style {
-        fill: Some(FillPaint::Solid(Colour::rgba(r, g, b, 0xff))),
+        fill: Some(FillSpec::Literal(FillPaint::Solid(Colour::rgba(r, g, b, 0xff)))),
         ..Default::default()
     }
 }
@@ -145,7 +145,7 @@ fn multi_pass_entry_emits_one_drawop_per_pass_in_declared_order() {
         .iter()
         .map(|op| match op {
             DrawOp::Path { style, .. } => match style.fill.as_ref().expect("fill set") {
-                FillPaint::Solid(c) => *c,
+                FillSpec::Literal(FillPaint::Solid(c)) => *c,
                 _ => panic!("expected solid fill"),
             },
             _ => panic!("expected path op"),

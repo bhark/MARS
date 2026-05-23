@@ -113,6 +113,27 @@ import "list"
 	// rasteriser's blend-mode enum (tiny-skia today).
 	#BlendMode: "source-over" | "multiply" | "screen" | "overlay" | "darken" | "lighten"
 
+	// bucket policy for a dimension. each policy projects to a SQL
+	// bucket
+	// expression in the source adapter and to a per-bucket page-set
+	// in the
+	// compiler.
+	#BucketSpec: matchN(1, [{
+		kind!: "none"
+		...
+	}, {
+		// duration string. validated at config-load time.
+		duration!: string
+		kind!:     "iso8601"
+		...
+	}, {
+		kind!: "step"
+
+		// finite, > 0.
+		step!: number
+		...
+	}])
+
 	// Layer class.
 	#Class: {
 		// Per-class label override. When a class matches, this label
@@ -170,10 +191,18 @@ import "list"
 		...
 	}])
 
-	// Hex colour as parsed from `#rrggbb` or `#rrggbbaa`. Serialises
-	// back to the
-	// canonical `#rrggbb` form when alpha is opaque, `#rrggbbaa`
-	// otherwise.
+	// Colour parsed from one of:
+	// - `#rrggbb` / `#rrggbbaa`
+	// - css3 named colours (case-insensitive, e.g. `red`,
+	// `SteelBlue`)
+	// - `rgb(r, g, b)` / `rgba(r, g, b, a)` with components 0-255 or
+	// 0-100%, a in 0..=1
+	// - `hsl(h, s%, l%)` / `hsla(h, s%, l%, a)` with h in degrees, a
+	// in 0..=1
+	//
+	// Serialises back to the canonical `#rrggbb` form when alpha is
+	// opaque,
+	// `#rrggbbaa` otherwise.
 	#Colour: string
 
 	// Full operator contact block. All fields optional; empty fields
@@ -281,6 +310,15 @@ import "list"
 		...
 	}])
 
+	// Either a baked-in fill paint or a value expression that
+	// resolves to a
+	// colour at render time. Untagged serde: the wire form is
+	// whichever variant
+	// matches, so existing literal-fill configs stay byte-identical.
+	#FillSpec: matchN(>=1, [#FillPaint, {
+		[string]: string
+	}])
+
 	// Font discovery configuration. Controls which directories the
 	// renderer
 	// scans for TrueType faces, and whether the vendored DejaVu Sans
@@ -339,8 +377,23 @@ import "list"
 		// mounts the configured origin / method allowlist on every route.
 		cors?: matchN(>=1, [#CorsConfig, null])
 
+		// OGC API - Features endpoint config.
+		ogc_features?: #OgcFeaturesConfig
+
+		// OGC API - Maps endpoint config.
+		ogc_maps?: matchN(>=1, [#OgcMapsConfig, null])
+
+		// OGC API - Styles endpoint config.
+		ogc_styles?: matchN(>=1, [#OgcStylesConfig, null])
+
+		// OGC API - Tiles endpoint config.
+		ogc_tiles?: matchN(>=1, [#OgcTilesConfig, null])
+
 		// Final tile cache config.
 		tile_cache?: matchN(>=1, [#TileCacheConfig, null])
+
+		// WFS 2.0 endpoint config.
+		wfs?: #WfsConfig
 
 		// WMS endpoint config.
 		wms?: matchN(>=1, [#WmsConfig, null])
@@ -352,6 +405,9 @@ import "list"
 
 	// Label-typed style.
 	#LabelStyle: {
+		// Horizontal alignment of lines within the multi-line block bbox.
+		align?: #TextAlign
+
 		// Label rotation in degrees, counter-clockwise. `None` defers to
 		// the
 		// placement-derived angle (zero for points/polygons, tangent for
@@ -381,6 +437,11 @@ import "list"
 		force?: bool
 		halo?: matchN(>=1, [#Halo, null])
 
+		// Multiplier applied to the natural line height (`ascent +
+		// descent`)
+		// to determine the vertical stride between successive baselines.
+		line_spacing?: number
+
 		// Minimum spacing between this label's bbox and every other
 		// placed
 		// label's bbox, in pixels. Inflates the collision footprint; the
@@ -407,6 +468,15 @@ import "list"
 		// mapserver's `POSITION`.
 		position?: #AnchorPosition
 		priority?: int & <=65535 & >=0
+
+		// Maximum block width in pixels. When set, the text shaper
+		// greedily
+		// breaks on word boundaries to keep every line within
+		// `wrap_width`.
+		// `None` disables wrapping; explicit `\n` in the evaluated
+		// template
+		// always breaks regardless of this setting.
+		wrap_width?: null | number
 		...
 	}
 
@@ -449,6 +519,17 @@ import "list"
 
 		// Class list, top-down first-match-wins.
 		classes?: [...#Class]
+
+		// Optional dimension declarations (TIME / ELEVATION / DIM_*).
+		// Each
+		// entry partitions the layer's pages along one axis and surfaces
+		// a
+		// matching `<Dimension>` element in WMS capabilities plus a KVP
+		// parameter on requests. Dimension-free layers leave this empty
+		// and
+		// behave exactly as before; emission is suppressed so existing
+		// (dimension-free) layer JSON stays byte-identical.
+		dimensions?: [...#LayerDimension]
 
 		// Optional flat group string.
 		group?: null | string
@@ -509,6 +590,80 @@ import "list"
 		...
 	}
 
+	// one dimension declaration. `name` identifies the WMS axis
+	// (`TIME`,
+	// `ELEVATION`, or `DIM_<name>`); `field` is the source-side
+	// attribute the
+	// compiler buckets rows on; `bucket` is the partitioning rule;
+	// `default` is
+	// the value the runtime falls back to when the WMS request omits
+	// the
+	// dimension; `resolve` controls the floor/exact/nearest pick when
+	// the
+	// requested value is not a bucket boundary.
+	#LayerDimension: {
+		// bucket policy. drives the SQL `date_trunc` / numeric step the
+		// source
+		// adapter projects per row and the bucket set advertised in
+		// capabilities.
+		bucket!: #BucketSpec
+
+		// default value the runtime substitutes when the WMS request
+		// omits
+		// this dimension.
+		default!: #LayerDimensionValue
+
+		// source attribute the compiler buckets rows on. must appear in
+		// the
+		// binding's `attributes` list or be an alias the source can
+		// project.
+		field!: string
+
+		// dimension name. `time`, `elevation`, or `custom: <name>` for
+		// DIM_*.
+		name!: #LayerDimensionName
+
+		// pick policy when the WMS request value lands between bucket
+		// boundaries. defaults to `floor` (matches WMS time conventions).
+		resolve?: #ResolveMode
+
+		// optional `units=` override surfaced through capabilities. when
+		// omitted, defaults match the dimension kind: `ISO8601` for time,
+		// `m`
+		// for elevation, empty string for custom.
+		unit?: null | string
+		...
+	}
+
+	// wire form of [`DimensionName`]. authors write `name: time` (or
+	// `elevation` / `custom: <name>`); the parser maps to the typed
+	// domain
+	// enum.
+	#LayerDimensionName: matchN(1, ["time" | "elevation", close({
+		custom!: string
+	})])
+
+	// wire form of [`DimensionValue`]. tagged so the parser steers
+	// strings vs
+	// numbers vs instants explicitly - YAML's loose typing would
+	// otherwise
+	// guess wrong on borderline tokens (e.g. `2026-05-23T14:00:00Z`
+	// parsed as
+	// a string is fine but `0` could be an instant or a number).
+	#LayerDimensionValue: matchN(1, [{
+		kind!:  "instant"
+		value!: string
+		...
+	}, {
+		kind!:  "number"
+		value!: number
+		...
+	}, {
+		kind!:  "text"
+		value!: string
+		...
+	}])
+
 	// stable layer identifier inside a service. dedup axis.
 	#LayerId: string
 
@@ -568,15 +723,34 @@ import "list"
 		// `WmsGetFeatureInfo`, which falls back to
 		// [`super::LayerWms::enable_get_feature_info`] for back-compat).
 		request_gating?: close({
-			wms_describe_layer?:     bool
-			wms_get_capabilities?:   bool
-			wms_get_feature_info?:   bool
-			wms_get_legend_graphic?: bool
-			wms_get_map?:            bool
-			wms_get_styles?:         bool
-			wmts_get_capabilities?:  bool
-			wmts_get_feature_info?:  bool
-			wmts_get_tile?:          bool
+			ogc_features_get_collection?:   bool
+			ogc_features_get_collections?:  bool
+			ogc_features_get_item?:         bool
+			ogc_features_get_items?:        bool
+			ogc_features_get_landing?:      bool
+			ogc_features_get_queryables?:   bool
+			ogc_features_get_schema?:       bool
+			ogc_maps_get_map?:              bool
+			ogc_styles_get_style?:          bool
+			ogc_styles_get_style_metadata?: bool
+			ogc_styles_get_styles?:         bool
+			ogc_tiles_get_collection?:      bool
+			ogc_tiles_get_tile?:            bool
+			wfs_describe_feature_type?:     bool
+			wfs_describe_stored_queries?:   bool
+			wfs_get_capabilities?:          bool
+			wfs_get_feature?:               bool
+			wfs_get_property_value?:        bool
+			wfs_list_stored_queries?:       bool
+			wms_describe_layer?:            bool
+			wms_get_capabilities?:          bool
+			wms_get_feature_info?:          bool
+			wms_get_legend_graphic?:        bool
+			wms_get_map?:                   bool
+			wms_get_styles?:                bool
+			wmts_get_capabilities?:         bool
+			wmts_get_feature_info?:         bool
+			wmts_get_tile?:                 bool
 		})
 		...
 	}
@@ -629,6 +803,18 @@ import "list"
 		width?:  null | int & >=0
 		...
 	}
+
+	// Per-stamp rotation policy for [`StrokeGap`]. `Tangent`
+	// (default) rotates
+	// each marker to the path's local tangent direction;
+	// `TangentReverse`
+	// rotates by 180 degrees relative to it (markers pointing against
+	// flow);
+	// `Static(deg)` ignores the tangent and uses a fixed rotation in
+	// degrees.
+	#MarkerAngleMode: matchN(1, ["tangent" | "tangent_reverse", close({
+		static!: number
+	})])
 
 	// Point marker symbol: a shape (`MarkerShape`) plus a pixel size.
 	// The wire
@@ -702,6 +888,140 @@ import "list"
 		kind!:   "attribute"
 		...
 	}])
+
+	// OGC API - Features endpoint configuration. Modern JSON/REST
+	// sibling of
+	// `WfsConfig`; coexists indefinitely so both protocols share the
+	// same
+	// `FeatureSource` but expose independent toggles.
+	#OgcFeaturesConfig: {
+		// Default count when a request omits `limit=`.
+		count_default?: int & >=0
+
+		// Additional declared CRS surfaced on collections beyond the
+		// binding's
+		// native CRS. Empty = native-only.
+		declared_crs?: [...string]
+
+		// MIME format used when a request omits `f=`. Must also appear in
+		// `formats` when set.
+		default_format?: null | string
+
+		// Whether the endpoint is mounted.
+		enabled?: bool
+
+		// Supported MIME formats.
+		formats?: [...string]
+
+		// Toggle for the HTML representation (Features Part 1 HTML
+		// conformance).
+		html?: bool
+
+		// `Cache-Control: max-age=...` value on items responses.
+		items_cache_max_age_seconds?: int & >=0
+
+		// Hard upper bound on features returned in a single response.
+		max_features?: int & >=0
+
+		// `Cache-Control: max-age=...` value on landing / collections /
+		// conformance responses.
+		metadata_cache_max_age_seconds?: int & >=0
+		...
+	}
+
+	// OGC API - Maps endpoint configuration. Modern dynamic-viewport
+	// sibling of
+	// WMS GetMap; shares the `RenderPlan` path but exposes the OGC
+	// API request
+	// shape with independent format / dimension / cache toggles.
+	#OgcMapsConfig: {
+		// MIME format used when a request omits `f=`. Must also appear in
+		// `formats` when set.
+		default_format?: null | string
+
+		// Whether the endpoint is mounted.
+		enabled!: bool
+
+		// Supported MIME formats.
+		formats?: [...string]
+
+		// `Cache-Control: max-age=...` value on map image responses.
+		map_cache_max_age_seconds?: int & >=0
+
+		// Maximum width or height in pixels per request. Adapter default
+		// applies
+		// when unset.
+		max_image_dimension?: null | int & >=0
+
+		// Maximum `width * height` per request. Adapter default applies
+		// when
+		// unset.
+		max_pixels?: null | int & >=0
+
+		// `Cache-Control: max-age=...` value on metadata responses.
+		metadata_cache_max_age_seconds?: int & >=0
+
+		// When true and a request omits `f=`, the edge negotiates
+		// `image/webp`
+		// whenever the `Accept` header advertises it and webp is in
+		// `formats`.
+		prefer_webp_when_accepted?: bool
+		...
+	}
+
+	// OGC API - Styles endpoint configuration. Exposes
+	// `Config.styles` as
+	// discoverable resources; render paths are unaffected (styles
+	// drive layer
+	// classes, not their own endpoints).
+	#OgcStylesConfig: {
+		// Whether the endpoint is mounted.
+		enabled!: bool
+
+		// Allowlist of style ids surfaced to clients. Empty = expose
+		// every style
+		// defined in `Config.styles`.
+		exposed_styles?: [...string]
+
+		// `Cache-Control: max-age=...` value on metadata responses (the
+		// only
+		// response kind this protocol serves).
+		metadata_cache_max_age_seconds?: int & >=0
+		...
+	}
+
+	// OGC API - Tiles endpoint configuration. Modern JSON-first
+	// sibling of
+	// `WmtsConfig`; coexists indefinitely so the two protocols share
+	// renders
+	// but expose independent toggles.
+	#OgcTilesConfig: {
+		// MIME format used when a request omits `f=`. Must also appear in
+		// `formats` when set.
+		default_format?: null | string
+
+		// Whether the endpoint is mounted.
+		enabled!: bool
+
+		// Supported MIME formats.
+		formats?: [...string]
+
+		// `Cache-Control: max-age=...` value on metadata responses.
+		metadata_cache_max_age_seconds?: int & >=0
+
+		// When true and a request omits `f=`, the edge negotiates
+		// `image/webp`
+		// whenever the `Accept` header advertises it and webp is in
+		// `formats`.
+		prefer_webp_when_accepted?: bool
+
+		// `Cache-Control: max-age=...` value on tile responses.
+		tile_cache_max_age_seconds?: int & >=0
+
+		// Tile matrix set names exposed.
+		tile_matrix_sets?: [...string]
+		...
+	}
 
 	// Label placement strategy.
 	#Placement: matchN(1, [{
@@ -780,6 +1100,10 @@ import "list"
 		allowlist?: [...#CrsCode]
 		...
 	}
+
+	// pick policy for a dimension request whose value lies between
+	// buckets.
+	#ResolveMode: matchN(1, ["exact", "floor", "nearest"])
 
 	// Half-open scale window with denominator bounds. Shared by
 	// [`Layer`],
@@ -1153,8 +1477,15 @@ import "list"
 	// as
 	// `|gap|`; the sign carries direction in mapserver but is not
 	// modelled
-	// here) and `INITIALGAP` -> `initial_px`.
+	// here) and `INITIALGAP` -> `initial_px`. mirrors sld's
+	// `GraphicStroke`
+	// rotation knob via `angle_mode`.
 	#StrokeGap: {
+		// How each stamp orients relative to the local tangent. Default
+		// is
+		// `Tangent` so existing configs paint arrows pointing along flow.
+		angle_mode?: #MarkerAngleMode
+
 		// Arc-length offset from the path's start to the first stamp.
 		initial_px?: number
 
@@ -1169,7 +1500,7 @@ import "list"
 		// rasteriser default (source-over). mirrors mapserver's
 		// `COMPOSITE COMPOP <name>`.
 		blend_mode?: matchN(>=1, [#BlendMode, null])
-		fill?: matchN(>=1, [#FillPaint, null])
+		fill?: matchN(>=1, [#FillSpec, null])
 
 		// Derive a synthetic point set from the input geometry before
 		// render.
@@ -1254,6 +1585,13 @@ import "list"
 		...
 	}])
 
+	// Horizontal alignment of lines within a multi-line label block.
+	// Mirrors
+	// CSS `text-align`; `Justify` distributes extra space between
+	// words on
+	// every line except the last.
+	#TextAlign: "left" | "center" | "right" | "justify"
+
 	// Final tile cache configuration.
 	#TileCacheConfig: {
 		// Whether the tile cache is enabled.
@@ -1328,6 +1666,41 @@ import "list"
 	// errors point
 	// at config, not at adapter probes.
 	#VectorFileFormat: matchN(1, ["flat_geobuf", "geo_json", "shapefile", "geo_package"])
+
+	// WFS 2.0 endpoint configuration. Vector feature delivery via the
+	// legacy
+	// XML/KVP OWS protocol; peer of `OgcFeaturesConfig` which exposes
+	// the same
+	// features over the modern JSON/REST OGC API.
+	#WfsConfig: {
+		// Default count when a request omits `count=`.
+		count_default?: int & >=0
+
+		// Additional declared CRS surfaced in capabilities beyond the
+		// binding's
+		// native CRS. Empty = native-only.
+		declared_crs?: [...string]
+
+		// MIME format used when a request omits `outputFormat=`. Must
+		// also appear
+		// in `formats` when set.
+		default_format?: null | string
+
+		// Whether the endpoint is mounted.
+		enabled?: bool
+
+		// Supported MIME formats.
+		formats?: [...string]
+
+		// Hard upper bound on features returned in a single response;
+		// requests
+		// asking for more are clamped down at the protocol edge.
+		max_features?: int & >=0
+
+		// Supported WFS versions.
+		versions?: [...string]
+		...
+	}
 
 	// WMS endpoint configuration.
 	#WmsConfig: {

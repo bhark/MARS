@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use mars_style::{FillPaint, MarkerSymbol, ScaledSize, StrokeGap};
+use mars_style::{FillPaint, FillSpec, MarkerSymbol, ScaledSize, StrokeGap};
 
 use crate::ConfigError;
 use crate::model::StyleEntry;
@@ -30,11 +30,13 @@ pub(super) fn validate_styles(styles: &BTreeMap<String, StyleEntry>) -> Result<(
         }
         if let Some(passes) = entry.as_geometry_passes() {
             for s in passes {
-                if let Some(fp) = &s.fill {
+                // numeric / shape validation only applies to literal paints;
+                // computed specs are mars-expr-validated at parse time.
+                if let Some(fp) = s.fill.as_ref().and_then(FillSpec::as_literal) {
                     validate_fill_paint(name, fp)?;
                 }
                 if let Some(m) = &s.marker {
-                    validate_marker_symbol(name, m, s.fill.as_ref())?;
+                    validate_marker_symbol(name, m, s.fill.as_ref().and_then(FillSpec::as_literal))?;
                 }
                 if let Some(w) = &s.stroke_width {
                     validate_scaled_size(name, "stroke_width", w)?;

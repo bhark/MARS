@@ -1,5 +1,6 @@
 //! geometry style + its resolved form.
 
+use mars_expr::ValueExpr;
 use serde::{Deserialize, Serialize};
 
 use crate::colour::{Colour, FillPaint};
@@ -8,12 +9,52 @@ use crate::numeric::NumericField;
 use crate::scaled::ScaledSize;
 use crate::stroke::{BlendMode, GeomTransform, LineCap, LineJoin, StrokeGap};
 
+/// Either a baked-in fill paint or a value expression that resolves to a
+/// colour at render time. Untagged serde: the wire form is whichever variant
+/// matches, so existing literal-fill configs stay byte-identical.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(with = "FillSpecSchema"))]
+#[serde(untagged)]
+pub enum FillSpec {
+    Literal(FillPaint),
+    Computed(ValueExpr),
+}
+
+// schema-emit stub: the Literal arm is a FillPaint (already schema'd) and
+// the Computed arm is a ValueExpr serialised as a tagged map. ValueExpr
+// lives in mars-expr and does not derive JsonSchema (cross-crate schema
+// would couple the domain crates); the wire form is captured here loosely
+// so authoring tooling sees "an object" as a valid alternative. the cue
+// schema carries the precise ValueExpr shape.
+#[cfg(feature = "schema")]
+#[derive(schemars::JsonSchema)]
+#[schemars(untagged)]
+#[allow(dead_code)]
+enum FillSpecSchema {
+    Literal(FillPaint),
+    Computed(std::collections::BTreeMap<String, String>),
+}
+
+impl FillSpec {
+    /// Convenience: the literal `FillPaint` shape, when this spec is a
+    /// literal. Computed specs return `None` until they're resolved with a
+    /// row in scope.
+    #[must_use]
+    pub fn as_literal(&self) -> Option<&FillPaint> {
+        match self {
+            FillSpec::Literal(fp) => Some(fp),
+            FillSpec::Computed(_) => None,
+        }
+    }
+}
+
 /// Polygon / line / point fill+stroke style.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Style {
     #[serde(default)]
-    pub fill: Option<FillPaint>,
+    pub fill: Option<FillSpec>,
     #[serde(default)]
     pub stroke: Option<Colour>,
     /// Stroke width in pixels. `ScaledSize` so authored widths can attenuate
@@ -123,7 +164,7 @@ impl Style {
 /// [`Style`] field that needs resolving also adds a field here.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ResolvedStyle {
-    pub fill: Option<FillPaint>,
+    pub fill: Option<FillSpec>,
     pub stroke: Option<Colour>,
     pub stroke_width: Option<f32>,
     pub stroke_dasharray: Option<Vec<f32>>,

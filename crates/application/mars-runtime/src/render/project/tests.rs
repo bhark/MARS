@@ -24,12 +24,12 @@ fn world_to_pixel_clamps_degenerate_viewport() {
     assert_eq!(world_to_pixel((1.0, 1.0), v, 10, 10), (0.0, 0.0));
 }
 
-use mars_style::{Colour, FillPaint, GeomTransform, MarkerShape, MarkerSymbol, Style};
+use mars_style::{Colour, FillPaint, FillSpec, GeomTransform, MarkerShape, MarkerSymbol, Style};
 
 fn marker_style(t: GeomTransform) -> Arc<ResolvedStyle> {
     Arc::new(
         Style {
-            fill: Some(FillPaint::Solid(Colour::rgba(0, 0, 0, 0xff))),
+            fill: Some(FillSpec::Literal(FillPaint::Solid(Colour::rgba(0, 0, 0, 0xff)))),
             marker: Some(MarkerSymbol {
                 shape: MarkerShape::Square,
                 size: 4.0.into(),

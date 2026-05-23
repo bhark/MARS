@@ -8,7 +8,7 @@
 //! [`crate::lower::line::lower_stroke`] so the SVG-style stroke knobs live
 //! in one place.
 
-use mars_style::{Colour, FillPaint, Style};
+use mars_style::{Colour, FillPaint, FillSpec, Style};
 
 use crate::GeomKindHint;
 use crate::ast;
@@ -114,7 +114,7 @@ fn apply_fill(fill: &ast::Fill, style: &mut Style, warnings: &mut Vec<SldWarning
 
     if let Some(c) = colour {
         let folded = opacity.map(|o| apply_opacity(c, o)).unwrap_or(c);
-        style.fill = Some(FillPaint::Solid(folded));
+        style.fill = Some(FillSpec::Literal(FillPaint::Solid(folded)));
         if let Some(o) = opacity {
             // fill-opacity also flows onto Style.opacity so a downstream
             // ResolvedStyle multiplier is consistent with the alpha we baked
@@ -183,7 +183,7 @@ fn apply_graphic_fill(
             });
             if let Some(c) = bits.fill {
                 let folded = bits.opacity.map(|o| apply_opacity(c, o)).unwrap_or(c);
-                style.fill = Some(FillPaint::Solid(folded));
+                style.fill = Some(FillSpec::Literal(FillPaint::Solid(folded)));
             }
             // graphic opacity propagates to the style even when the colour
             // is missing, so downstream renderers see the author's intent.
@@ -200,19 +200,19 @@ fn apply_hatch(bits: HatchBits, style: &mut Style, css_opacity: Option<f32>) {
         .opacity
         .map(|o| apply_opacity(bits.colour, o))
         .unwrap_or(bits.colour);
-    style.fill = Some(FillPaint::Hatch {
+    style.fill = Some(FillSpec::Literal(FillPaint::Hatch {
         spacing: bits.spacing,
         angle_deg: bits.angle_deg,
         line_width: bits.line_width,
         colour,
-    });
+    }));
     if let Some(o) = bits.opacity.or(css_opacity) {
         style.opacity = Some(o);
     }
 }
 
 fn apply_image(bits: ImageBits, style: &mut Style, css_opacity: Option<f32>) {
-    style.fill = Some(FillPaint::Image { name: bits.name });
+    style.fill = Some(FillSpec::Literal(FillPaint::Image { name: bits.name }));
     if let Some(o) = bits.opacity.or(css_opacity) {
         style.opacity = Some(o);
     }

@@ -14,7 +14,7 @@ use mars_config::model::{Config, Layer};
 use mars_render_port::{DrawOp, Encoder, Renderer};
 use mars_store::mem::{InMemoryCache, InMemoryStore};
 use mars_store::{LocalCache, ObjectStore};
-use mars_style::{Colour, FillPaint, LabelSurvival, Style, Stylesheet};
+use mars_style::{Colour, FillPaint, FillSpec, LabelSurvival, Style, Stylesheet};
 use mars_test_support::port_fakes::{CapturingRenderer, StubEncoder};
 use mars_types::{
     ArtifactKey, Bbox, BindingId, BindingMetadata, CrsCode, DecimationLevel, DimensionTuple, HilbertKey,
@@ -282,12 +282,12 @@ pub fn build_multi_layer_stylesheet(n_layers: usize) -> Stylesheet {
         // distinct fill colour per layer so tests can recover layer index
         // from the emitted DrawOp::Path style.
         let style = Style {
-            fill: Some(FillPaint::Solid(Colour {
+            fill: Some(FillSpec::Literal(FillPaint::Solid(Colour {
                 r: (10 * (i + 1)) as u8,
                 g: 0,
                 b: 0,
                 a: 255,
-            })),
+            }))),
             ..Default::default()
         };
         ss.geometry.insert(format!("layer_{i}__main"), Arc::from(vec![style]));

@@ -10,7 +10,7 @@
 //! the anchor before rotation is applied.
 
 use mars_render_port::RenderError;
-use mars_style::{AnchorPosition, Colour, FillPaint, ResolvedLabelStyle, ResolvedStyle};
+use mars_style::{AnchorPosition, Colour, FillPaint, FillSpec, ResolvedLabelStyle, ResolvedStyle};
 use mars_text::Fonts;
 use tiny_skia::Pixmap;
 
@@ -79,11 +79,19 @@ pub(crate) fn draw(
 fn effective_colour(style: &ResolvedStyle) -> Result<Colour, RenderError> {
     let opacity = style.opacity.unwrap_or(1.0).clamp(0.0, 1.0);
     let mut c = match &style.fill {
-        Some(FillPaint::Solid(c)) => *c,
-        // defence-in-depth: config validator rejects this at load time.
-        Some(FillPaint::Hatch { .. } | FillPaint::Image { .. }) => {
+        Some(FillSpec::Literal(FillPaint::Solid(c))) => *c,
+        // defence-in-depth: config validator rejects non-solid literal fills
+        // on a glyph marker at load time, and B3 will reject a computed fill
+        // here once that wiring lands. for now a computed spec degrades to a
+        // backend error so the misconfiguration is loud.
+        Some(FillSpec::Literal(FillPaint::Hatch { .. } | FillPaint::Image { .. })) => {
             return Err(RenderError::Backend(
                 "MarkerSymbol::Glyph requires a solid fill paint (config validation should have rejected this)".into(),
+            ));
+        }
+        Some(FillSpec::Computed(_)) => {
+            return Err(RenderError::Backend(
+                "MarkerSymbol::Glyph with a computed fill is not yet supported".into(),
             ));
         }
         None => Colour::rgba(0, 0, 0, 255),

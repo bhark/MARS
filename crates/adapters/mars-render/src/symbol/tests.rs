@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use mars_render_port::{Canvas, DrawOp, Encoder, ImageFormat, Renderer};
-use mars_style::{Colour, FillPaint, MarkerSymbol, Style};
+use mars_style::{Colour, FillPaint, FillSpec, MarkerSymbol, Style};
 use tiny_skia::Pixmap as SkPixmap;
 
 use super::*;
@@ -32,12 +32,12 @@ fn render_marker_at(marker: MarkerSymbol, side: u32, rotation_rad: f32) -> Vec<u
         background: None,
     };
     let style = Style {
-        fill: Some(FillPaint::Solid(Colour {
+        fill: Some(FillSpec::Literal(FillPaint::Solid(Colour {
             r: 255,
             g: 0,
             b: 0,
             a: 255,
-        })),
+        }))),
         marker: Some(marker),
         ..Default::default()
     };
@@ -146,7 +146,7 @@ fn glyph_marker_rotation_changes_painted_aspect() {
 #[test]
 fn glyph_marker_empty_string_is_typed_error() {
     let style = Style {
-        fill: Some(FillPaint::Solid(Colour::rgba(255, 0, 0, 255))),
+        fill: Some(FillSpec::Literal(FillPaint::Solid(Colour::rgba(255, 0, 0, 255)))),
         marker: Some(marker(
             MarkerShape::Glyph {
                 font_family: "DejaVu Sans".into(),
@@ -165,7 +165,7 @@ fn glyph_marker_empty_string_is_typed_error() {
 #[test]
 fn glyph_marker_rejects_non_solid_fill() {
     let style = Style {
-        fill: Some(FillPaint::Image { name: "brick".into() }),
+        fill: Some(FillSpec::Literal(FillPaint::Image { name: "brick".into() })),
         marker: Some(marker(
             MarkerShape::Glyph {
                 font_family: "DejaVu Sans".into(),

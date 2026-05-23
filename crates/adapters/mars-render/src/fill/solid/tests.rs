@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use mars_render_port::{Canvas, DrawOp, Encoder, ImageFormat, Path as PortPath, Renderer, Subpath};
-use mars_style::{Colour, FillPaint, Style};
+use mars_style::{Colour, FillPaint, FillSpec, Style};
 
 use crate::{TinySkiaEncoder, TinySkiaRenderer};
 
@@ -52,7 +52,7 @@ fn filled_polygon_red_pixels() {
         path: square(32.0, 32.0, 16.0),
         style: Arc::new(
             Style {
-                fill: Some(FillPaint::Solid(red())),
+                fill: Some(FillSpec::Literal(FillPaint::Solid(red()))),
                 ..Default::default()
             }
             .resolve(0),
@@ -85,7 +85,7 @@ fn collapsed_polygon_fill_is_silently_skipped() {
         path,
         style: Arc::new(
             Style {
-                fill: Some(FillPaint::Solid(red())),
+                fill: Some(FillSpec::Literal(FillPaint::Solid(red()))),
                 ..Default::default()
             }
             .resolve(0),
@@ -107,7 +107,7 @@ fn style_opacity_halves_fill_alpha() {
         path: square(16.0, 16.0, 8.0),
         style: Arc::new(
             Style {
-                fill: Some(FillPaint::Solid(red())),
+                fill: Some(FillSpec::Literal(FillPaint::Solid(red()))),
                 opacity: Some(0.5),
                 ..Default::default()
             }
@@ -139,7 +139,7 @@ fn multiply_blend_mode_darkens_existing_pixel() {
         path: square(8.0, 8.0, 4.0),
         style: Arc::new(
             Style {
-                fill: Some(FillPaint::Solid(mid_grey)),
+                fill: Some(FillSpec::Literal(FillPaint::Solid(mid_grey))),
                 blend_mode: Some(mars_style::BlendMode::Multiply),
                 ..Default::default()
             }
@@ -171,7 +171,7 @@ fn style_opacity_zero_paints_nothing() {
         path: square(8.0, 8.0, 4.0),
         style: Arc::new(
             Style {
-                fill: Some(FillPaint::Solid(red())),
+                fill: Some(FillSpec::Literal(FillPaint::Solid(red()))),
                 stroke: Some(red()),
                 stroke_width: Some(1.0.into()),
                 opacity: Some(0.0),

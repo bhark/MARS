@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::ast::{self, ParameterValueSegment, ParameterValueType};
-use mars_style::{Colour, MarkerShape};
+use mars_style::{Colour, FillSpec, MarkerShape};
 
 fn css(name: &str, body: &str) -> ParameterValueType {
     ParameterValueType {
@@ -75,7 +75,10 @@ fn circle_marker_with_fill_and_stroke_mirrors_onto_style() {
     assert_eq!(hint, GeomKindHint::Point);
     let marker = style.marker.expect("marker populated");
     assert_eq!(marker.shape, MarkerShape::Circle);
-    assert_eq!(style.fill, Some(FillPaint::Solid(Colour::rgb(0xff, 0, 0))));
+    assert_eq!(
+        style.fill,
+        Some(FillSpec::Literal(FillPaint::Solid(Colour::rgb(0xff, 0, 0))))
+    );
     assert_eq!(style.stroke, Some(Colour::rgb(0, 0, 0)));
     let sw = style.stroke_width.expect("stroke_width populated");
     assert!((sw.base_px - 1.5).abs() < 1e-6);

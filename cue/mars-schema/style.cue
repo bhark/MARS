@@ -43,7 +43,10 @@ package mars_schema
 // numeric ranges that rust enforces (finite, positive base sizes) are
 // reproduced where expressible.
 #Style: {
-	fill?:             #FillPaint
+	// either a literal fill paint or a value expression that resolves to a
+	// colour at render time. wire form is untagged: whichever variant matches
+	// is the one selected.
+	fill?:             #FillPaint | #ValueExpr
 	stroke?:           #Colour
 	stroke_width?:     #ScaledSize
 	stroke_dasharray?: [...float & >=0]
@@ -262,3 +265,36 @@ _#MarkerCommon: {
 	// glyph character (or grapheme cluster). non-empty (validated in rust).
 	ch: string
 }
+
+// value-producing expression (mars-expr ValueExpr). serde derives the default
+// externally-tagged shape: `{"<Variant>": <body>}`. used inside #FillSpec to
+// let style attributes be a function of feature attributes.
+#ValueExpr:
+	{Literal: #ExprLiteral} |
+	{Ident: string} |
+	{Categorize: {
+		value: #ValueExpr
+		breaks: [...[#ExprLiteral, #ExprLiteral]]
+		default: #ExprLiteral
+	}} |
+	{Interpolate: {
+		value: #ValueExpr
+		mode:  "Linear" | "Cubic"
+		stops: [...[#ExprLiteral, #ExprLiteral]]
+	}} |
+	{Recode: {
+		value: #ValueExpr
+		cases: [...[#ExprLiteral, #ExprLiteral]]
+		default: #ExprLiteral
+	}}
+
+// literal value used inside expressions. externally tagged like ValueExpr.
+// the `Null` variant is `{"Null": null}` because rust's unit variants serde
+// as the tag name alone is only the case for tag = "type" enums; the default
+// derive emits the bare tag string, e.g. `"Null"`. cue handles both shapes.
+#ExprLiteral:
+	"Null" |
+	{Bool: bool} |
+	{Int: int} |
+	{Float: float} |
+	{String: string}

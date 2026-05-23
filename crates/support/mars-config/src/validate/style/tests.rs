@@ -1,11 +1,11 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use super::*;
-use mars_style::{Colour, StrokeGap, Style};
+use mars_style::{Colour, FillSpec, StrokeGap, Style};
 
 fn polygon_style(fill: FillPaint) -> StyleEntry {
     StyleEntry::Polygon(Style {
-        fill: Some(fill),
+        fill: Some(FillSpec::Literal(fill)),
         ..Default::default()
     })
 }
@@ -138,12 +138,12 @@ fn rejects_glyph_marker_with_non_solid_fill() {
     styles.insert(
         "hatch".into(),
         StyleEntry::Point(Style {
-            fill: Some(FillPaint::Hatch {
+            fill: Some(FillSpec::Literal(FillPaint::Hatch {
                 spacing: 4.0,
                 angle_deg: 45.0,
                 line_width: 0.5,
                 colour: Colour::rgb(0, 0, 0),
-            }),
+            })),
             marker: Some(MarkerSymbol {
                 shape: mars_style::MarkerShape::Glyph {
                     font_family: "Sans".into(),
@@ -162,7 +162,7 @@ fn rejects_glyph_marker_with_non_solid_fill() {
     styles.insert(
         "img".into(),
         StyleEntry::Point(Style {
-            fill: Some(FillPaint::Image { name: "pattern".into() }),
+            fill: Some(FillSpec::Literal(FillPaint::Image { name: "pattern".into() })),
             marker: Some(MarkerSymbol {
                 shape: mars_style::MarkerShape::Glyph {
                     font_family: "Sans".into(),
@@ -268,7 +268,7 @@ fn rejects_fill_on_line_style() {
     styles.insert(
         "basis_kyst".into(),
         StyleEntry::Line(Style {
-            fill: Some(FillPaint::Solid(Colour::rgb(40, 150, 230))),
+            fill: Some(FillSpec::Literal(FillPaint::Solid(Colour::rgb(40, 150, 230)))),
             stroke_width: Some(0.25.into()),
             ..Default::default()
         }),

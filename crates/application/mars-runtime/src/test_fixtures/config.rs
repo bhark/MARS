@@ -9,7 +9,7 @@ use mars_config::model::{
     ArtifactCache, ArtifactStore, Artifacts, Band, Class, ClassStyle, Compiler, Config, Interfaces, Layer,
     Observability, Render, Scales, ServiceMeta, Source, SourceBinding,
 };
-use mars_style::{Colour, FillPaint, LabelStyle, LabelSurvival, Style, Stylesheet};
+use mars_style::{Colour, FillPaint, FillSpec, LabelStyle, LabelSurvival, Style, Stylesheet};
 use mars_types::{BindingId, CrsCode, LayerId};
 
 use super::REQUEST_CRS;
@@ -73,12 +73,12 @@ pub fn build_minimal_stylesheet() -> Stylesheet {
 
 pub fn default_style() -> Style {
     Style {
-        fill: Some(FillPaint::Solid(Colour {
+        fill: Some(FillSpec::Literal(FillPaint::Solid(Colour {
             r: 200,
             g: 200,
             b: 200,
             a: 255,
-        })),
+        }))),
         stroke: Some(Colour {
             r: 64,
             g: 64,

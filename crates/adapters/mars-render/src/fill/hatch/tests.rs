@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use mars_render_port::{Canvas, DrawOp, Encoder, ImageFormat, Path as PortPath, Renderer, Subpath};
-use mars_style::{Colour, FillPaint, Style};
+use mars_style::{Colour, FillPaint, FillSpec, Style};
 
 use crate::{TinySkiaEncoder, TinySkiaRenderer};
 
@@ -48,12 +48,12 @@ fn hatch_fill_paints_lines_inside_polygon() {
         path: square(32.0, 32.0, 12.0),
         style: Arc::new(
             Style {
-                fill: Some(FillPaint::Hatch {
+                fill: Some(FillSpec::Literal(FillPaint::Hatch {
                     spacing: 4.0,
                     angle_deg: 0.0,
                     line_width: 1.0,
                     colour: Colour::rgba(220, 30, 30, 255),
-                }),
+                })),
                 ..Default::default()
             }
             .resolve(0),
@@ -102,12 +102,12 @@ fn hatch_fill_at_45_degrees_paints_inside_polygon() {
         path: square(32.0, 32.0, 12.0),
         style: Arc::new(
             Style {
-                fill: Some(FillPaint::Hatch {
+                fill: Some(FillSpec::Literal(FillPaint::Hatch {
                     spacing: 4.0,
                     angle_deg: 45.0,
                     line_width: 1.0,
                     colour: Colour::rgba(220, 30, 30, 255),
-                }),
+                })),
                 ..Default::default()
             }
             .resolve(0),
@@ -137,12 +137,12 @@ fn hatch_fill_outline_still_strokes() {
         path: square(32.0, 32.0, 12.0),
         style: Arc::new(
             Style {
-                fill: Some(FillPaint::Hatch {
+                fill: Some(FillSpec::Literal(FillPaint::Hatch {
                     spacing: 6.0,
                     angle_deg: 30.0,
                     line_width: 1.0,
                     colour: Colour::rgba(220, 30, 30, 255),
-                }),
+                })),
                 stroke: Some(Colour::rgba(0, 200, 0, 255)),
                 stroke_width: Some(2.0.into()),
                 ..Default::default()

@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use mars_render_port::{Path as PortPath, Subpath};
-use mars_style::{Colour, FillPaint, MarkerAngleMode, MarkerShape, MarkerSymbol, StrokeGap, Style};
+use mars_style::{Colour, FillPaint, FillSpec, MarkerAngleMode, MarkerShape, MarkerSymbol, StrokeGap, Style};
 use tiny_skia::Pixmap;
 
 use crate::prepare;
@@ -62,7 +62,7 @@ fn stamps_circles_at_fixed_intervals_along_horizontal_line() {
         }],
     };
     let style = Style {
-        fill: Some(FillPaint::Solid(Colour::rgba(255, 0, 0, 255))),
+        fill: Some(FillSpec::Literal(FillPaint::Solid(Colour::rgba(255, 0, 0, 255)))),
         stroke: Some(Colour::rgba(0, 0, 0, 255)),
         stroke_width: Some(1.0.into()),
         marker: Some(MarkerSymbol {
@@ -105,7 +105,7 @@ fn no_stamps_when_initial_exceeds_total_length() {
         }],
     };
     let style = Style {
-        fill: Some(FillPaint::Solid(Colour::rgba(255, 0, 0, 255))),
+        fill: Some(FillSpec::Literal(FillPaint::Solid(Colour::rgba(255, 0, 0, 255)))),
         marker: Some(MarkerSymbol {
             shape: MarkerShape::Circle,
             size: 4.0.into(),
@@ -139,7 +139,7 @@ fn l_shape_stamps_rotate_with_post_corner_tangent() {
         }],
     };
     let style = Style {
-        fill: Some(FillPaint::Solid(Colour::rgba(255, 0, 0, 255))),
+        fill: Some(FillSpec::Literal(FillPaint::Solid(Colour::rgba(255, 0, 0, 255)))),
         marker: Some(MarkerSymbol {
             shape: MarkerShape::Square,
             size: 3.0.into(),
@@ -198,7 +198,7 @@ fn static_angle_mode_paints_glyphs_with_fixed_orientation() {
     let make_pm = |mode: MarkerAngleMode| {
         let mut pm = Pixmap::new(40, 32).unwrap();
         let style = Style {
-            fill: Some(FillPaint::Solid(Colour::rgba(0, 0, 0, 255))),
+            fill: Some(FillSpec::Literal(FillPaint::Solid(Colour::rgba(0, 0, 0, 255)))),
             marker: Some(MarkerSymbol {
                 shape: MarkerShape::Glyph {
                     font_family: "DejaVu Sans".into(),

@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use super::*;
-use mars_style::{Colour, FillPaint, LineCap as SLineCap, LineJoin as SLineJoin, Style};
+use mars_style::{Colour, FillPaint, FillSpec, LineCap as SLineCap, LineJoin as SLineJoin, Style};
 
 // helper: drive resolve through the same Style->ResolvedStyle seam the
 // runtime uses. denom is irrelevant for these tests since the authored
@@ -13,7 +13,7 @@ fn r(s: &Style) -> Resolved {
 #[test]
 fn opacity_is_baked_into_fill_alpha() {
     let s = Style {
-        fill: Some(FillPaint::Solid(Colour::rgba(255, 0, 0, 255))),
+        fill: Some(FillSpec::Literal(FillPaint::Solid(Colour::rgba(255, 0, 0, 255)))),
         opacity: Some(0.5),
         ..Default::default()
     };

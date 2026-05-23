@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use mars_artifact::GeomKind;
 use mars_render_port::DrawOp;
-use mars_style::{Colour, FillPaint, MarkerShape, MarkerSymbol, ResolvedStyle, Style};
+use mars_style::{Colour, FillPaint, FillSpec, MarkerShape, MarkerSymbol, ResolvedStyle, Style};
 use mars_types::Bbox;
 
 use crate::render::project::feature_to_drawop;
@@ -12,12 +12,12 @@ use crate::render::project::feature_to_drawop;
 fn test_style() -> Arc<ResolvedStyle> {
     Arc::new(
         Style {
-            fill: Some(FillPaint::Solid(Colour {
+            fill: Some(FillSpec::Literal(FillPaint::Solid(Colour {
                 r: 0,
                 g: 0,
                 b: 0,
                 a: 255,
-            })),
+            }))),
             ..Default::default()
         }
         .resolve(0),
@@ -30,7 +30,7 @@ fn feature_to_drawop_point_uses_marker_when_set() {
     let v = Bbox::new(0.0, 0.0, 10.0, 10.0);
     let style = Arc::new(
         Style {
-            fill: Some(FillPaint::Solid(Colour::rgba(0, 0, 0, 255))),
+            fill: Some(FillSpec::Literal(FillPaint::Solid(Colour::rgba(0, 0, 0, 255)))),
             marker: Some(MarkerSymbol {
                 shape: MarkerShape::Circle,
                 size: 12.0.into(),

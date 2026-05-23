@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::ast::{self, ParameterValueSegment, ParameterValueType};
-use mars_style::Colour;
+use mars_style::{Colour, FillPaint, FillSpec};
 
 fn css(name: &str, body: &str) -> ParameterValueType {
     ParameterValueType {
@@ -96,7 +96,10 @@ fn solid_fill_only_populates_fill_paint() {
     let fill = fill_with(vec![css("fill", "#112233")]);
     let mut w = Vec::new();
     let (style, _) = lower_polygon(&polygon(Some(fill), None), &mut w).unwrap();
-    assert_eq!(style.fill, Some(FillPaint::Solid(Colour::rgb(0x11, 0x22, 0x33))));
+    assert_eq!(
+        style.fill,
+        Some(FillSpec::Literal(FillPaint::Solid(Colour::rgb(0x11, 0x22, 0x33))))
+    );
     assert!(style.opacity.is_none());
     assert!(w.is_empty());
 }
@@ -106,7 +109,7 @@ fn solid_fill_with_opacity_bakes_alpha_into_colour_and_keeps_opacity() {
     let fill = fill_with(vec![css("fill", "#ff0000"), css("fill-opacity", "0.5")]);
     let mut w = Vec::new();
     let (style, _) = lower_polygon(&polygon(Some(fill), None), &mut w).unwrap();
-    let Some(FillPaint::Solid(c)) = style.fill else {
+    let Some(FillSpec::Literal(FillPaint::Solid(c))) = style.fill else {
         panic!("expected Solid fill, got {:?}", style.fill);
     };
     let diff = (i32::from(c.a) - 0x80).abs();
@@ -139,12 +142,12 @@ fn graphic_fill_with_shape_uri_produces_hatch() {
     let mut w = Vec::new();
     let (style, _) = lower_polygon(&polygon(Some(f), None), &mut w).unwrap();
 
-    let Some(FillPaint::Hatch {
+    let Some(FillSpec::Literal(FillPaint::Hatch {
         spacing,
         angle_deg,
         line_width,
         colour,
-    }) = style.fill
+    })) = style.fill
     else {
         panic!("expected Hatch fill, got {:?}", style.fill);
     };
@@ -163,7 +166,7 @@ fn graphic_fill_with_http_external_produces_image() {
     let mut w = Vec::new();
     let (style, _) = lower_polygon(&polygon(Some(f), None), &mut w).unwrap();
 
-    let Some(FillPaint::Image { name }) = style.fill else {
+    let Some(FillSpec::Literal(FillPaint::Image { name })) = style.fill else {
         panic!("expected Image fill, got {:?}", style.fill);
     };
     assert_eq!(name, "grass");
@@ -181,7 +184,7 @@ fn generic_mark_graphic_fill_degrades_to_solid_with_warning() {
     let mut w = Vec::new();
     let (style, _) = lower_polygon(&polygon(Some(f), None), &mut w).unwrap();
 
-    let Some(FillPaint::Solid(c)) = style.fill else {
+    let Some(FillSpec::Literal(FillPaint::Solid(c))) = style.fill else {
         panic!("expected Solid fill after degradation, got {:?}", style.fill);
     };
     assert_eq!(c, Colour::rgb(0xab, 0xcd, 0xef));
@@ -213,7 +216,7 @@ fn graphic_fill_shadows_css_fill_with_warning() {
     let (style, _) = lower_polygon(&polygon(Some(f), None), &mut w).unwrap();
 
     // graphic fill wins, css fill is shadowed
-    assert!(matches!(style.fill, Some(FillPaint::Image { .. })));
+    assert!(matches!(style.fill, Some(FillSpec::Literal(FillPaint::Image { .. }))));
     assert!(w.iter().any(|w| w.kind == "fill-css-shadowed-by-graphic"));
 }
 
@@ -308,7 +311,7 @@ fn full_polygon_with_solid_fill_and_stroke_produces_complete_style() {
     let mut w = Vec::new();
     let (style, hint) = lower_polygon(&polygon(Some(fill), Some(stroke)), &mut w).unwrap();
     assert_eq!(hint, GeomKindHint::Polygon);
-    assert!(matches!(style.fill, Some(FillPaint::Solid(_))));
+    assert!(matches!(style.fill, Some(FillSpec::Literal(FillPaint::Solid(_)))));
     assert_eq!(style.stroke, Some(Colour::rgb(0, 0, 0)));
     assert!(style.stroke_width.is_some());
     assert_eq!(style.opacity, Some(0.8));

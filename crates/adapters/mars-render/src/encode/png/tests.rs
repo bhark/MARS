@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use mars_render_port::{Canvas, DrawOp, Encoder, ImageFormat, Path as PortPath, Pixmap, Renderer, Subpath};
-use mars_style::{Colour, FillPaint, Style};
+use mars_style::{Colour, FillPaint, FillSpec, Style};
 
 use crate::{Compression, TinySkiaEncoder, TinySkiaRenderer};
 
@@ -49,7 +49,7 @@ fn compression_levels_decode_to_identical_pixels() {
         path: square(16.0, 16.0, 8.0),
         style: Arc::new(
             Style {
-                fill: Some(FillPaint::Solid(red())),
+                fill: Some(FillSpec::Literal(FillPaint::Solid(red()))),
                 ..Default::default()
             }
             .resolve(0),

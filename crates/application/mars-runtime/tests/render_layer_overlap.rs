@@ -38,8 +38,8 @@ async fn render_assembles_layers_in_plan_order_under_skewed_completion() {
     let path_fills: Vec<u8> = log
         .iter()
         .filter_map(|op| match op {
-            DrawOp::Path { style, .. } => match style.fill {
-                Some(mars_style::FillPaint::Solid(c)) => Some(c.r),
+            DrawOp::Path { style, .. } => match &style.fill {
+                Some(mars_style::FillSpec::Literal(mars_style::FillPaint::Solid(c))) => Some(c.r),
                 _ => None,
             },
             _ => None,
@@ -68,8 +68,8 @@ async fn render_assembles_layers_in_plan_order_without_skew() {
     let path_fills: Vec<u8> = log
         .iter()
         .filter_map(|op| match op {
-            DrawOp::Path { style, .. } => match style.fill {
-                Some(mars_style::FillPaint::Solid(c)) => Some(c.r),
+            DrawOp::Path { style, .. } => match &style.fill {
+                Some(mars_style::FillSpec::Literal(mars_style::FillPaint::Solid(c))) => Some(c.r),
                 _ => None,
             },
             _ => None,

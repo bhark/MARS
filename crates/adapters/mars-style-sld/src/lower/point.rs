@@ -12,7 +12,7 @@
 //! Drops `Geometry`, `AnchorPoint`, `Displacement` with stable-tag warnings;
 //! these are recoverable lossy mappings, not errors.
 
-use mars_style::{FillPaint, ScaledSize, Style};
+use mars_style::{FillPaint, FillSpec, ScaledSize, Style};
 
 use crate::GeomKindHint;
 use crate::ast;
@@ -83,7 +83,7 @@ pub(crate) fn lower_point(
 fn apply_marker(style: &mut Style, bits: MarkerBits) {
     style.marker = Some(bits.symbol);
     if let Some(colour) = bits.fill {
-        style.fill = Some(FillPaint::Solid(colour));
+        style.fill = Some(FillSpec::Literal(FillPaint::Solid(colour)));
     }
     style.stroke = bits.stroke;
     style.stroke_width = bits.stroke_width.map(ScaledSize::from_px);

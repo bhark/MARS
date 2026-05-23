@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use super::*;
 use mars_render_port::{Path as PortPath, Subpath};
-use mars_style::{Colour, FillPaint, Style};
+use mars_style::{Colour, FillPaint, FillSpec, Style};
 
 fn red() -> Colour {
     Colour {
@@ -64,7 +64,7 @@ fn determinism_byte_exact() {
         path: square(32.0, 32.0, 16.0),
         style: Arc::new(
             Style {
-                fill: Some(FillPaint::Solid(red())),
+                fill: Some(FillSpec::Literal(FillPaint::Solid(red()))),
                 ..Default::default()
             }
             .resolve(0),
@@ -86,7 +86,7 @@ fn encode_round_trip_preserves_dimensions() {
         path: square(24.0, 16.0, 8.0),
         style: Arc::new(
             Style {
-                fill: Some(FillPaint::Solid(red())),
+                fill: Some(FillSpec::Literal(FillPaint::Solid(red()))),
                 ..Default::default()
             }
             .resolve(0),

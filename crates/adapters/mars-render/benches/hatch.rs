@@ -15,7 +15,7 @@ use std::sync::Arc;
 use criterion::{Criterion, criterion_group, criterion_main};
 use mars_render::TinySkiaRenderer;
 use mars_render_port::{Canvas, DrawOp, Path as PortPath, Renderer, Subpath};
-use mars_style::{Colour, FillPaint, ResolvedStyle, Style};
+use mars_style::{Colour, FillPaint, FillSpec, ResolvedStyle, Style};
 
 const CANVAS_W: u32 = 1024;
 const CANVAS_H: u32 = 1024;
@@ -23,7 +23,7 @@ const CANVAS_H: u32 = 1024;
 fn solid_style() -> Arc<ResolvedStyle> {
     Arc::new(
         Style {
-            fill: Some(FillPaint::Solid(Colour::rgba(200, 60, 40, 255))),
+            fill: Some(FillSpec::Literal(FillPaint::Solid(Colour::rgba(200, 60, 40, 255)))),
             ..Default::default()
         }
         .resolve(0),
@@ -33,12 +33,12 @@ fn solid_style() -> Arc<ResolvedStyle> {
 fn hatch_style() -> Arc<ResolvedStyle> {
     Arc::new(
         Style {
-            fill: Some(FillPaint::Hatch {
+            fill: Some(FillSpec::Literal(FillPaint::Hatch {
                 spacing: 4.0,
                 angle_deg: 45.0,
                 line_width: 0.6,
                 colour: Colour::rgba(40, 80, 200, 255),
-            }),
+            })),
             ..Default::default()
         }
         .resolve(0),

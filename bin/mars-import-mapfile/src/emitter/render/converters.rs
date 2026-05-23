@@ -9,8 +9,8 @@ use mars_config::{
     VectorFileFormat,
 };
 use mars_style::{
-    AnchorPosition, Colour, FillPaint, GeomTransform, Halo, LabelStyle, LineCap, LineJoin, MarkerShape, MarkerSymbol,
-    NumericField, Placement, ScaledSize, StrokeGap, Style,
+    AnchorPosition, Colour, FillPaint, FillSpec, GeomTransform, Halo, LabelStyle, LineCap, LineJoin, MarkerShape,
+    MarkerSymbol, NumericField, Placement, ScaledSize, StrokeGap, Style,
 };
 use tracing::warn;
 
@@ -67,7 +67,7 @@ fn styledef_to_label(st: &StyleDef) -> LabelStyle {
 
 fn styledef_to_style(st: &StyleDef) -> Style {
     Style {
-        fill: st.fill.as_ref().map(emit_fill_to_paint),
+        fill: st.fill.as_ref().map(emit_fill_to_paint).map(FillSpec::Literal),
         stroke: st.stroke,
         stroke_width: st.stroke_width.map(ScaledSize::from_px),
         stroke_dasharray: st.stroke_dasharray.clone(),

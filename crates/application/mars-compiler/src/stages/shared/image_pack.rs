@@ -26,7 +26,9 @@ use crate::CompilerError;
 pub(crate) fn collect_image_refs(cfg: &Config) -> Vec<String> {
     let mut names: BTreeSet<String> = BTreeSet::new();
     let visit = |style: &mars_style::Style, names: &mut BTreeSet<String>| {
-        if let Some(FillPaint::Image { name }) = &style.fill {
+        // computed fills can't reference image-pack names: they resolve at row
+        // scope to a colour. only literal image paints participate.
+        if let Some(FillPaint::Image { name }) = style.fill.as_ref().and_then(mars_style::FillSpec::as_literal) {
             names.insert(name.clone());
         }
     };

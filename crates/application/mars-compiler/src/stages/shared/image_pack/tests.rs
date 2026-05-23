@@ -55,12 +55,12 @@ fn pack_emits_decodable_section_with_extension_fallback() {
 #[test]
 fn collect_from_inline_styles_is_sorted_and_dedup() {
     use mars_config::{ClassStyle, Layer};
-    use mars_style::{Colour, FillPaint, Style};
+    use mars_style::{Colour, FillPaint, FillSpec, Style};
     use mars_types::LayerId;
 
     fn class_with_fill(name: &str, fill: Option<FillPaint>) -> mars_config::Class {
         let style = Style {
-            fill,
+            fill: fill.map(FillSpec::Literal),
             ..Default::default()
         };
         mars_config::Class {
@@ -109,7 +109,7 @@ fn collect_from_layers_and_styles(
 ) -> Vec<String> {
     let mut names: BTreeSet<String> = BTreeSet::new();
     let visit = |style: &mars_style::Style, names: &mut BTreeSet<String>| {
-        if let Some(FillPaint::Image { name }) = &style.fill {
+        if let Some(FillPaint::Image { name }) = style.fill.as_ref().and_then(mars_style::FillSpec::as_literal) {
             names.insert(name.clone());
         }
     };

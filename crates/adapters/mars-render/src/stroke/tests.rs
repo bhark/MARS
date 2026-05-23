@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use mars_render_port::{Canvas, DrawOp, Encoder, ImageFormat, Path as PortPath, Renderer, Subpath};
-use mars_style::{Colour, FillPaint, Style};
+use mars_style::{Colour, FillPaint, FillSpec, Style};
 
 use crate::{TinySkiaEncoder, TinySkiaRenderer};
 
@@ -121,7 +121,7 @@ fn subpixel_stroke_0_15_is_visible_and_soft() {
         path: square(32.0, 32.0, 16.0),
         style: Arc::new(
             Style {
-                fill: Some(FillPaint::Solid(Colour::rgb(220, 240, 255))),
+                fill: Some(FillSpec::Literal(FillPaint::Solid(Colour::rgb(220, 240, 255)))),
                 stroke: Some(Colour::rgb(40, 150, 230)),
                 stroke_width: Some(0.15.into()),
                 ..Default::default()

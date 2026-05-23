@@ -4,7 +4,7 @@
 //! adding a new `Style` field touches `resolve` in one place; downstream code
 //! reads from `Resolved*` instead of re-doing the Option dance per call site.
 
-use mars_style::{FillPaint, MarkerAngleMode, ResolvedStyle};
+use mars_style::{Colour, FillPaint, FillSpec, MarkerAngleMode, ResolvedStyle};
 use tiny_skia::{BlendMode, LineCap, LineJoin, StrokeDash};
 
 use crate::canvas::{map_blend, map_cap, map_join};
@@ -61,7 +61,16 @@ pub(crate) fn resolve(style: &ResolvedStyle) -> Resolved {
     let opacity = style.opacity.unwrap_or(1.0).clamp(0.0, 1.0);
     let blend_mode = style.blend_mode.map(map_blend).unwrap_or(BlendMode::SourceOver);
 
-    let fill = style.fill.clone().map(|paint| ResolvedFill { paint, alpha: opacity });
+    // computed fills resolve at decode time once a row is in scope (B3).
+    // until then they degrade to fully-transparent so a misconfigured pipeline
+    // is visually obvious without crashing the renderer.
+    let fill = style.fill.clone().map(|spec| {
+        let paint = match spec {
+            FillSpec::Literal(paint) => paint,
+            FillSpec::Computed(_) => FillPaint::Solid(Colour::rgba(0, 0, 0, 0)),
+        };
+        ResolvedFill { paint, alpha: opacity }
+    });
 
     let stroke = style.stroke.and_then(|colour| {
         let requested = style.stroke_width.unwrap_or(1.0);
