@@ -256,7 +256,13 @@ fn emit_leaf<W: std::io::Write>(
     }
     let bbox = layer_bboxes.get(&layer.name).copied().or(layer.bbox);
     if let Some(bb) = bbox {
-        write_bbox(w, super::layer_native_crs(cfg, layer), bb)?;
+        // wms 1.3.0 §7.2.4.6.6: one <BoundingBox> per advertised CRS.
+        // native first so naive single-bbox parsers see the canonical pair.
+        let native = super::layer_native_crs(cfg, layer);
+        let crses = super::layer_advertised_crses(cfg, layer);
+        for (crs, b) in super::multi_crs_bboxes(layer.name.as_str(), native, bb, &crses) {
+            write_bbox(w, crs, b)?;
+        }
     }
     if let Some(attr) = layer.ows.attribution.as_ref() {
         write_attribution(w, attr)?;

@@ -17,9 +17,11 @@ use std::collections::HashMap;
 
 use mars_config::{Config, ContactInfo};
 use mars_ows_common::{PublicUrl, text_element, xml_err};
-use mars_types::{Bbox, ImageFormat, LayerId, Manifest};
+use mars_proj::cached_transformer;
+use mars_types::{Bbox, CrsCode, ImageFormat, LayerId, Manifest};
 use quick_xml::Writer;
 use quick_xml::events::{BytesEnd, BytesStart, Event};
+use tracing::warn;
 
 use crate::{WmsError, WmsVersion};
 
@@ -91,6 +93,78 @@ pub(super) fn distinct_native_crses(cfg: &Config) -> Vec<&str> {
         let c = s.native_crs.as_str();
         if seen.insert(c) {
             out.push(c);
+        }
+    }
+    out
+}
+
+/// Effective advertised CRS list for a layer. Per-layer override wins
+/// outright; otherwise the layer inherits the root-layer set (distinct
+/// native CRSes plus `service.wms.advertised_crs`, dedup against natives).
+/// Order is preserved so the document remains deterministic; native CRSes
+/// come first.
+pub(super) fn layer_advertised_crses<'a>(cfg: &'a Config, layer: &'a mars_config::Layer) -> Vec<&'a str> {
+    if let Some(over) = layer.wms.advertised_crs.as_ref() {
+        let mut seen: std::collections::BTreeSet<&str> = std::collections::BTreeSet::new();
+        return over.iter().map(String::as_str).filter(|c| seen.insert(c)).collect();
+    }
+    let natives = distinct_native_crses(cfg);
+    let mut seen: std::collections::BTreeSet<&str> = natives.iter().copied().collect();
+    let mut out: Vec<&str> = natives.clone();
+    for c in &cfg.service.wms.advertised_crs {
+        let s = c.as_str();
+        if seen.insert(s) {
+            out.push(s);
+        }
+    }
+    out
+}
+
+/// Reproject `native_bbox` from `native_crs` to each advertised target CRS
+/// and yield ordered `(crs, bbox)` pairs. The native CRS pair is emitted
+/// first (no reprojection); subsequent CRSes are reprojected via the
+/// per-thread `Transformer` cache. Failures (PROJ rejection, validity
+/// envelope mismatch) are logged at `warn` and the CRS is skipped so the
+/// capabilities doc stays valid. A per-call HashMap dedupes by target CRS
+/// so a layer that advertises the native CRS plus aliases doesn't emit a
+/// duplicate bbox.
+pub(super) fn multi_crs_bboxes<'a>(
+    layer_name: &str,
+    native_crs: &'a str,
+    native_bbox: Bbox,
+    advertised: &[&'a str],
+) -> Vec<(&'a str, Bbox)> {
+    let mut out: Vec<(&'a str, Bbox)> = Vec::with_capacity(advertised.len().max(1));
+    let mut seen: std::collections::BTreeSet<&str> = std::collections::BTreeSet::new();
+    if !native_crs.is_empty() {
+        out.push((native_crs, native_bbox));
+        seen.insert(native_crs);
+    }
+    if native_crs.is_empty() {
+        return out;
+    }
+    let from = CrsCode::new(native_crs);
+    for &target in advertised {
+        if !seen.insert(target) {
+            continue;
+        }
+        let to = CrsCode::new(target);
+        match cached_transformer(&from, &to) {
+            Ok(t) => match t.transform_bbox(native_bbox) {
+                Ok(bb) => out.push((target, bb)),
+                Err(e) => warn!(
+                    layer = layer_name,
+                    target_crs = target,
+                    reason = %e,
+                    "capabilities: skipping bbox reprojection"
+                ),
+            },
+            Err(e) => warn!(
+                layer = layer_name,
+                target_crs = target,
+                reason = %e,
+                "capabilities: skipping bbox reprojection (transformer unavailable)"
+            ),
         }
     }
     out

@@ -611,6 +611,72 @@ fn class_title_falls_back_to_name() {
     assert!(xml.contains("<Title>main</Title>"));
 }
 
+fn count_empty<F: Fn(&[u8]) -> bool>(xml: &str, pred: F) -> usize {
+    let mut r = Reader::from_str(xml);
+    let mut buf = Vec::new();
+    let mut n = 0;
+    loop {
+        match r.read_event_into(&mut buf).unwrap() {
+            Event::Empty(e) if pred(e.name().as_ref()) => n += 1,
+            Event::Eof => break,
+            _ => {}
+        }
+        buf.clear();
+    }
+    n
+}
+
+#[test]
+fn emits_one_bounding_box_per_advertised_crs() {
+    let mut cfg = minimal_cfg();
+    cfg.service.wms.advertised_crs = vec!["EPSG:3857".into(), "EPSG:4326".into()];
+    cfg.layers[0].bbox = Some(mars_types::Bbox::new(440_000.0, 6_140_000.0, 900_000.0, 6_400_000.0));
+    let m = Manifest::empty(1, cfg.service.name.clone());
+    let xml = capabilities_xml(&cfg, &m, &PublicUrl::for_test()).unwrap();
+    // root layer emits one (native union) + leaf emits 3 (native + 2 reprojected)
+    assert_eq!(
+        count_empty(&xml, |n| n == b"BoundingBox"),
+        4,
+        "expected 4 BoundingBox empties total, got xml: {xml}"
+    );
+    let leaf_native = xml.find(r#"CRS="EPSG:25832""#).unwrap();
+    let leaf_3857 = xml.find(r#"CRS="EPSG:3857""#).unwrap();
+    let leaf_4326 = xml.find(r#"CRS="EPSG:4326""#).unwrap();
+    assert!(leaf_native < leaf_3857, "native must precede reprojected");
+    assert!(leaf_3857 < leaf_4326, "advertised order preserved");
+}
+
+#[test]
+fn skips_bbox_reprojection_for_unknown_target_crs() {
+    let mut cfg = minimal_cfg();
+    // EPSG:9999999 is not registered; PROJ refuses to construct a transformer
+    // and the capabilities builder must drop the CRS rather than abort.
+    cfg.service.wms.advertised_crs = vec!["EPSG:9999999".into(), "EPSG:4326".into()];
+    cfg.layers[0].bbox = Some(mars_types::Bbox::new(440_000.0, 6_140_000.0, 900_000.0, 6_400_000.0));
+    let m = Manifest::empty(1, cfg.service.name.clone());
+    let xml = capabilities_xml(&cfg, &m, &PublicUrl::for_test()).unwrap();
+    // native + 4326 emit; 9999999 silently dropped.
+    assert!(xml.contains(r#"CRS="EPSG:25832""#));
+    assert!(xml.contains(r#"CRS="EPSG:4326""#));
+    assert!(
+        !xml.contains(r#"CRS="EPSG:9999999""#),
+        "unknown crs bbox must be skipped on transformer failure"
+    );
+}
+
+#[test]
+fn per_layer_advertised_crs_drives_multi_bbox() {
+    let mut cfg = minimal_cfg();
+    cfg.layers[0].wms.advertised_crs = Some(vec!["EPSG:3857".into(), "EPSG:4326".into()]);
+    cfg.layers[0].bbox = Some(mars_types::Bbox::new(440_000.0, 6_140_000.0, 900_000.0, 6_400_000.0));
+    let m = Manifest::empty(1, cfg.service.name.clone());
+    let xml = capabilities_xml(&cfg, &m, &PublicUrl::for_test()).unwrap();
+    // native always emitted first even when overridden list omits it
+    assert!(xml.contains(r#"CRS="EPSG:25832""#));
+    assert!(xml.contains(r#"CRS="EPSG:3857""#));
+    assert!(xml.contains(r#"CRS="EPSG:4326""#));
+}
+
 #[test]
 fn empty_class_name_synthesises_stable_identifier() {
     let mut cfg = cfg_with_classes();
