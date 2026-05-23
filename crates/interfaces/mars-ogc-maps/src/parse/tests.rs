@@ -41,7 +41,13 @@ fn collections_kvp_empty_value_errors() {
 fn collections_kvp_empty_token_errors() {
     let kvp = parse_kvp("collections=foo,,bar");
     let err = parse_collections_kvp(&kvp).unwrap_err();
-    assert!(matches!(err, OgcMapsError::InvalidParam { name: "collections", .. }));
+    assert!(matches!(
+        err,
+        OgcMapsError::InvalidParam {
+            name: "collections",
+            ..
+        }
+    ));
 }
 
 #[test]

@@ -88,11 +88,7 @@ pub fn parse_collections_kvp(query: &Kvp) -> Result<Vec<String>, OgcMapsError> {
 /// 1 for the per-collection URL, N for the dataset-level URL) and `style`
 /// comes from the captured URL segment; everything else from the parsed KVP
 /// query.
-pub fn parse_get_map(
-    collections: &[&str],
-    style: Option<&str>,
-    query: &Kvp,
-) -> Result<ParsedGetMap, OgcMapsError> {
+pub fn parse_get_map(collections: &[&str], style: Option<&str>, query: &Kvp) -> Result<ParsedGetMap, OgcMapsError> {
     if collections.is_empty() {
         return Err(OgcMapsError::MissingParam("collections"));
     }
