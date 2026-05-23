@@ -1,0 +1,23 @@
+[package]
+name        = "mars-features"
+version.workspace = true
+edition.workspace     = true
+license.workspace     = true
+repository.workspace  = true
+authors.workspace     = true
+publish.workspace     = true
+rust-version.workspace = true
+description = "Port traits for live feature delivery (WFS / OGC API Features). Runtime-agnostic."
+
+[lints]
+workspace = true
+
+[dependencies]
+mars-types    = { workspace = true }
+mars-expr     = { workspace = true }
+mars-source   = { workspace = true }
+async-trait   = { workspace = true }
+thiserror     = { workspace = true }
+
+[dev-dependencies]
+tokio         = { workspace = true, features = ["macros", "rt"] }

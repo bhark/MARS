@@ -3004,6 +3004,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "mars-features"
+version = "0.0.0-dev"
+dependencies = [
+ "async-trait",
+ "mars-expr",
+ "mars-source",
+ "mars-types",
+ "thiserror 2.0.18",
+ "tokio",
+]
+
+[[package]]
 name = "mars-grid"
 version = "0.0.0-dev"
 dependencies = [
