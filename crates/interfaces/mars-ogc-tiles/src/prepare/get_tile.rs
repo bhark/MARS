@@ -71,6 +71,10 @@ pub fn resolve_get_tile(p: ParsedGetTile, cfg: &OgcTilesConfig) -> Result<Resolv
         });
     }
 
+    // axis-name validation against the manifest's dimension metadata happens
+    // at the runtime layer: this crate sits in `interfaces/` and the hex rules
+    // forbid a `mars-runtime` adapter coupling here. the runtime resolver
+    // surfaces unknown-axis hits as a typed error the http edge maps to 400.
     Ok(ResolvedGetTile {
         plan: RenderPlan {
             layers: vec![layer],
@@ -87,7 +91,7 @@ pub fn resolve_get_tile(p: ParsedGetTile, cfg: &OgcTilesConfig) -> Result<Resolv
             filter: None,
             buffer_px: 0,
             styles: Vec::new(),
-            dimensions: std::collections::BTreeMap::new(),
+            dimensions: p.dimensions,
         },
     })
 }

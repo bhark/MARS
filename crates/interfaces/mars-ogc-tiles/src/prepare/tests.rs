@@ -56,6 +56,7 @@ fn parsed(collection: &str, tms: &str, z: u32, col: u32, row: u32, fmt: Option<I
         tilecol: col,
         tilerow: row,
         format: fmt,
+        dimensions: std::collections::BTreeMap::new(),
     }
 }
 
@@ -201,4 +202,25 @@ layers: []
     assert_eq!(cfg.tile_cache_max_age_seconds, 3600);
     assert_eq!(cfg.metadata_cache_max_age_seconds, 300);
     assert!(cfg.formats.contains(&ImageFormat::Png));
+}
+
+#[test]
+fn dimensions_flow_into_render_plan() {
+    use mars_types::{DimensionName, DimensionValue};
+    let cfg = OgcTilesConfig::from_config(&cfg_yaml());
+    let mut p = parsed("roads", "WebMercatorQuad", 0, 0, 0, Some(ImageFormat::Png));
+    p.dimensions
+        .insert(DimensionName::Time, DimensionValue::Instant(1735_689_600_000));
+    p.dimensions
+        .insert(DimensionName::Elevation, DimensionValue::number(100.0).unwrap());
+    let r = resolve_get_tile(p, &cfg).unwrap();
+    assert_eq!(r.plan.dimensions.len(), 2);
+    assert!(matches!(
+        r.plan.dimensions.get(&DimensionName::Time),
+        Some(DimensionValue::Instant(_))
+    ));
+    assert!(matches!(
+        r.plan.dimensions.get(&DimensionName::Elevation),
+        Some(DimensionValue::Number(_))
+    ));
 }

@@ -4,10 +4,11 @@
 //! or image response. Errors map to RFC 7807 `application/problem+json` via
 //! `errors_ogc_tiles`.
 
-use axum::extract::{Extension, Path, Query, State};
+use axum::extract::{Extension, Path, RawQuery, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Redirect, Response};
 use mars_ogc_tiles as ogc;
+use mars_ows_common::parse::parse_kvp;
 use mars_runtime::RuntimeError;
 use serde::Deserialize;
 use tracing::Instrument;
@@ -21,12 +22,23 @@ use crate::state::AppState;
 
 const OPENAPI_JSON: &str = "application/vnd.oai.openapi+json;version=3.0";
 
-/// Optional `?f=` selector. Both extensions (`png`, `webp`) and full MIME
-/// strings (`image/png`) are accepted by the parser.
+/// utoipa-only documentation marker for the GetTile query surface. axum
+/// handlers extract the raw query string and lower it via `parse_kvp` to
+/// pick up `f` plus dimension axes (`datetime`, `elevation`, custom).
 #[derive(Debug, Deserialize)]
-pub struct GetTileQuery {
-    #[serde(default)]
+#[allow(dead_code)]
+pub struct OpenApiGetTileQuery {
     f: Option<String>,
+    datetime: Option<String>,
+    elevation: Option<String>,
+}
+
+/// utoipa-only documentation marker for the collections list pagination.
+#[derive(Debug, Deserialize)]
+#[allow(dead_code)]
+pub struct OpenApiCollectionsQuery {
+    limit: Option<u32>,
+    offset: Option<u32>,
 }
 
 /// 308 redirect from `/ogc/tiles` to `/ogc/tiles/`. RFC 9110 §15.4.9 requires
@@ -373,13 +385,14 @@ pub async fn handle_ogc_tiles_tilematrixset(
 pub async fn handle_ogc_tiles_get_tile(
     State(state): State<AppState>,
     Path((collection_id, tms_id, z, row, col)): Path<(String, String, String, String, String)>,
-    Query(q): Query<GetTileQuery>,
+    RawQuery(raw_query): RawQuery,
     headers: HeaderMap,
 ) -> Response {
     let req_id = request_id(&state, &headers);
     let span = tracing::info_span!("ogc_tiles_get_tile", req_id = %req_id);
     async move {
-        let parsed = match ogc::parse_get_tile_path(&collection_id, &tms_id, &z, &row, &col, q.f.as_deref()) {
+        let kvp = parse_kvp(raw_query.as_deref().unwrap_or(""));
+        let parsed = match ogc::parse_get_tile_path(&collection_id, &tms_id, &z, &row, &col, &kvp) {
             Ok(p) => p,
             Err(e) => return ogc_tiles_error_response(&e),
         };
