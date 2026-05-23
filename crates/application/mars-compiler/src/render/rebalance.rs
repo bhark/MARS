@@ -14,7 +14,8 @@ use crate::rebalance::RebalanceOp;
 use crate::sidecar::SidecarReader;
 use crate::{CompilerError, Deps};
 
-use super::flush::{emit_layer_sidecars, filter_unmatched_rows, flush_page};
+use super::flush::{filter_unmatched_rows, flush_page};
+use super::sidecars::emit_layer_sidecars;
 use super::{KeyedRow, RebuildOutcome, drain_pruned_through, enforce_page_budget, hydrate_keyed_rows};
 
 /// Apply a list of [`RebalanceOp`]s, fetching the affected feature ids via

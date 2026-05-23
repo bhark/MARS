@@ -11,7 +11,8 @@ use mars_types::{DecimationLevel, LayerSidecarEntry, PageId};
 use crate::plan::{BindingPlan, LayerPlan};
 use crate::{CompilerError, Deps};
 
-use super::super::flush::{emit_layer_sidecars, filter_unmatched_rows, flush_page};
+use super::super::flush::{filter_unmatched_rows, flush_page};
+use super::super::sidecars::emit_layer_sidecars;
 use super::super::{KeyedRow, RebuildOutcome, enforce_page_budget};
 use super::DirtyPagesByLevel;
 
