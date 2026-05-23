@@ -31,7 +31,8 @@
                   "stroke_offset_px": null,
                   "stroke_gap": {
                     "interval_px": 12.0,
-                    "initial_px": 0.0
+                    "initial_px": 0.0,
+                    "angle_mode": "tangent"
                   },
                   "geom_transform": null,
                   "min_feature_size_px": null,
