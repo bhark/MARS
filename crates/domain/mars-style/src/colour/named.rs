@@ -161,10 +161,10 @@ pub(super) const NAMED: &[(&str, Colour)] = &[
     ("yellowgreen",          c(154, 205, 50)),
 ];
 
-/// case-insensitive lookup. caller must pass an already-lowercased key for
-/// the binary search to be valid; this helper handles both ascii-folded and
-/// pre-lowered inputs by lowering on demand into a small stack buffer.
-pub(super) fn lookup(name: &str) -> Option<Colour> {
+/// case-insensitive css3 named-colour lookup. exposed publicly so adapters
+/// that need just the named-table (e.g. sld, which layers its own
+/// shorthand-hex quirk on top) can avoid duplicating the 147-entry table.
+pub fn lookup_css_named(name: &str) -> Option<Colour> {
     // longest css3 name is 20 chars (lightgoldenrodyellow). reject longer
     // inputs up front to keep the buffer small and avoid heap allocation.
     const MAX: usize = 24;

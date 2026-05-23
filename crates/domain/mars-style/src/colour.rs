@@ -2,6 +2,8 @@
 
 mod named;
 
+pub use named::lookup_css_named;
+
 use std::fmt;
 use std::str::FromStr;
 
@@ -60,7 +62,7 @@ impl FromStr for Colour {
         if let Some(rest) = strip_fn_ci(trimmed, "hsl") {
             return parse_hsl_fn(s, rest, false);
         }
-        named::lookup(trimmed).ok_or_else(|| StyleError::InvalidColour(s.to_owned()))
+        named::lookup_css_named(trimmed).ok_or_else(|| StyleError::InvalidColour(s.to_owned()))
     }
 }
 
