@@ -761,6 +761,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "color_quant"
+version = "2.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "00c1c79b421ca69d94677a49b2ccf389dab3409952aed790594de8fa03b07989"
+
+[[package]]
 name = "colorchoice"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3143,6 +3149,7 @@ name = "mars-render"
 version = "0.0.0-dev"
 dependencies = [
  "bytemuck",
+ "color_quant",
  "criterion",
  "image-webp",
  "jpeg-decoder",

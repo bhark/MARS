@@ -267,6 +267,21 @@ fn webp_accepted_when_configured() {
 }
 
 #[test]
+fn png8_accepted_when_configured_via_mode_param_and_legacy_alias() {
+    let mut c = cfg();
+    c.formats = vec![ImageFormat::Png, ImageFormat::Png8];
+    // wire format may use either mime: canonical with param, or legacy short
+    for raw in ["image/png;%20mode=8bit", "image/png8"] {
+        let q = format!(
+            "request=GetMap&version=1.3.0&layers=a&crs=EPSG:25832&\
+                 bbox=0,0,1,1&width=1&height=1&format={raw}"
+        );
+        let plan = parse_get_map(&q, &c).unwrap();
+        assert_eq!(plan.format, ImageFormat::Png8, "form {raw} should map to Png8");
+    }
+}
+
+#[test]
 fn wms_111_accepts_srs_parameter() {
     // 1.1.1 uses SRS= where 1.3.0 uses CRS=. Same axis order rule but the
     // key differs on the wire.

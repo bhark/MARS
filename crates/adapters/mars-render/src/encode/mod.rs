@@ -2,10 +2,12 @@
 
 mod jpeg;
 mod png;
+mod png8;
 mod webp;
 
 pub(crate) use jpeg::encode_jpeg;
 pub(crate) use png::encode_png;
+pub(crate) use png8::encode_png8;
 pub(crate) use webp::encode_webp;
 
 use wide::{CmpEq, CmpGt, f32x8, i32x8, u32x8};

@@ -196,6 +196,7 @@ impl Encoder for TinySkiaEncoder {
     fn encode(&self, pixmap: &Pixmap, format: ImageFormat) -> Result<Vec<u8>, EncodeError> {
         match format {
             ImageFormat::Png => encode::encode_png(pixmap, self.compression),
+            ImageFormat::Png8 => encode::encode_png8(pixmap),
             ImageFormat::Jpeg => encode::encode_jpeg(pixmap, self.jpeg_quality),
             ImageFormat::Webp => encode::encode_webp(pixmap),
         }

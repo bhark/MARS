@@ -308,6 +308,7 @@ fn write_layer<W: std::io::Write>(
 fn rest_ext_for(fmt: ImageFormat) -> &'static str {
     match fmt {
         ImageFormat::Png => "png",
+        ImageFormat::Png8 => "png8",
         ImageFormat::Jpeg => "jpg",
         ImageFormat::Webp => "webp",
     }
