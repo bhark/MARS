@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use mars_style::Colour;
+use mars_style::{Colour, ResolvedLabelStyle};
 
 use super::*;
 
@@ -33,7 +33,7 @@ fn measure_hello_advance_in_range() {
     );
     assert!(run.ascent > 0.0);
     assert!(run.descent > 0.0);
-    assert_eq!(run.glyphs.len(), 5);
+    assert_eq!(run.glyph_count(), 5);
 }
 
 #[test]
@@ -73,7 +73,7 @@ fn unknown_family_falls_back_to_dejavu() {
 fn empty_text_yields_zero_advance() {
     let fonts = Fonts::with_default();
     let run = measure("", &lbl("DejaVu Sans", 12.0), &fonts).unwrap();
-    assert_eq!(run.glyphs.len(), 0);
+    assert_eq!(run.glyph_count(), 0);
     assert_eq!(run.advance_x, 0.0);
 }
 
