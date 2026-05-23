@@ -538,7 +538,10 @@ fn cross_protocol_links_well_formed_for_both_base_shapes() {
     // public_root normalises trailing slashes; cross-protocol hrefs must
     // stay identical across base URL shapes and never grow double-slashes.
     let c = cfg_two_layers_with_interfaces(true, true);
-    let expected_data = ["https://x/ogc/tiles/collections/alpha", "https://x/ogc/tiles/collections/bravo"];
+    let expected_data = [
+        "https://x/ogc/tiles/collections/alpha",
+        "https://x/ogc/tiles/collections/bravo",
+    ];
     let expected_map = [
         "https://x/ogc/maps/collections/alpha/map",
         "https://x/ogc/maps/collections/bravo/map",

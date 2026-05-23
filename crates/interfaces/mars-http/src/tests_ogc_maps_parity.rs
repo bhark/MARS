@@ -592,8 +592,7 @@ async fn wms_layers_ab_matches_ogc_collections_ab() {
         "/wms?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=demo,extra&CRS={crs}&BBOX={bbox}\
          &WIDTH={w}&HEIGHT={h}&FORMAT=image%2Fpng&STYLES=,&TRANSPARENT=FALSE"
     );
-    let maps_uri =
-        format!("/ogc/maps/map?collections=demo,extra&bbox={bbox}&crs={crs}&width={w}&height={h}&f=png");
+    let maps_uri = format!("/ogc/maps/map?collections=demo,extra&bbox={bbox}&crs={crs}&width={w}&height={h}&f=png");
     let wms_body = fetch_ok(&app, &wms_uri).await;
     let maps_body = fetch_ok(&app, &maps_uri).await;
     assert_eq!(
@@ -619,9 +618,7 @@ async fn wms_layers_ba_matches_ogc_collections_ba() {
         "/wms?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=extra,demo&CRS={crs}&BBOX={bbox}\
          &WIDTH={w}&HEIGHT={h}&FORMAT=image%2Fpng&STYLES=,&TRANSPARENT=FALSE"
     );
-    let maps_uri = format!(
-        "/ogc/maps/map?collections=extra,demo&bbox={bbox}&crs={crs}&width={w}&height={h}&f=png"
-    );
+    let maps_uri = format!("/ogc/maps/map?collections=extra,demo&bbox={bbox}&crs={crs}&width={w}&height={h}&f=png");
     let wms_body = fetch_ok(&app, &wms_uri).await;
     let maps_body = fetch_ok(&app, &maps_uri).await;
     assert_eq!(wms_body, maps_body);

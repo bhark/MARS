@@ -359,10 +359,7 @@ fn build_dsn_env_matches_compiler_when_both_serve_live_db() {
         test_support::owner_ref(),
     )
     .unwrap();
-    let runtime_env = test_support::pod_spec(&runtime_dep).containers[0]
-        .env
-        .as_ref()
-        .unwrap();
+    let runtime_env = test_support::pod_spec(&runtime_dep).containers[0].env.as_ref().unwrap();
     let compiler_env = test_support::pod_spec(&compiler_kids.deployment).containers[0]
         .env
         .as_ref()

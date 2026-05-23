@@ -360,7 +360,12 @@ fn srid_derived_from_urn_form_crs() {
     push_u32_le(&mut b, 4326);
     push_f64_le(&mut b, 12.586);
     push_f64_le(&mut b, 55.676);
-    let out = transform_wkb(&b, &CrsCode::new("EPSG:4326"), &CrsCode::new("urn:ogc:def:crs:EPSG::3857")).unwrap();
+    let out = transform_wkb(
+        &b,
+        &CrsCode::new("EPSG:4326"),
+        &CrsCode::new("urn:ogc:def:crs:EPSG::3857"),
+    )
+    .unwrap();
     assert_eq!(read_u32_le(&out, 5), 3857);
 }
 

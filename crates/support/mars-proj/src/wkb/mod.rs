@@ -81,7 +81,11 @@ pub fn transform_wkb(wkb: &[u8], from: &CrsCode, to: &CrsCode) -> Result<Vec<u8>
     // protocol callers may pass a fresh buffer for each feature; pre-size to
     // input length since shape is preserved (srid-prefix on/off does not vary).
     let mut writer = Writer::with_capacity(wkb.len());
-    let target_srid = if has_top_level_srid(wkb)? { Some(srid_from_crs(to)?) } else { None };
+    let target_srid = if has_top_level_srid(wkb)? {
+        Some(srid_from_crs(to)?)
+    } else {
+        None
+    };
     transform_geom(&mut reader, &mut writer, &t, target_srid)?;
     if !reader.is_at_end() {
         return Err(ProjError::Transform("trailing bytes after WKB geometry".into()));
@@ -105,7 +109,11 @@ fn transform_geom(
 ) -> Result<(), ProjError> {
     let header = r.read_header()?;
     // pop the input srid (if any); we replace with target_srid below.
-    let _input_srid = if header.has_srid { Some(r.read_u32(header.order)?) } else { None };
+    let _input_srid = if header.has_srid {
+        Some(r.read_u32(header.order)?)
+    } else {
+        None
+    };
 
     write_header(w, header, target_srid);
 
@@ -327,7 +335,9 @@ struct Writer {
 
 impl Writer {
     fn with_capacity(cap: usize) -> Self {
-        Self { buf: Vec::with_capacity(cap) }
+        Self {
+            buf: Vec::with_capacity(cap),
+        }
     }
 
     fn push(&mut self, b: u8) {

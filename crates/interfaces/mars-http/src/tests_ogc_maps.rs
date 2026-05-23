@@ -784,14 +784,9 @@ async fn collections_pagination_honors_limit_and_offset() {
 
 fn router_two_layers() -> Router {
     let mut cfg = enabled_ogc_maps_cfg();
-    cfg.layer_styles
-        .insert(LayerId::new("a"), vec!["shared".into()]);
-    cfg.layer_styles
-        .insert(LayerId::new("b"), vec!["shared".into()]);
-    let layers = vec![
-        vector_layer("a", BTreeMap::new()),
-        vector_layer("b", BTreeMap::new()),
-    ];
+    cfg.layer_styles.insert(LayerId::new("a"), vec!["shared".into()]);
+    cfg.layer_styles.insert(LayerId::new("b"), vec!["shared".into()]);
+    let layers = vec![vector_layer("a", BTreeMap::new()), vector_layer("b", BTreeMap::new())];
     router_loaded(cfg, test_config(layers))
 }
 
@@ -840,10 +835,7 @@ async fn dataset_get_map_single_id_matches_per_collection_url() {
 #[tokio::test]
 async fn dataset_get_map_missing_collections_returns_400() {
     let app = router_default_loaded();
-    let resp = app
-        .oneshot(get(&format!("/ogc/maps/map?{MAP_QS}")))
-        .await
-        .unwrap();
+    let resp = app.oneshot(get(&format!("/ogc/maps/map?{MAP_QS}"))).await.unwrap();
     assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
     let body = body_json(resp).await;
     assert_eq!(body.get("title").and_then(Value::as_str), Some("Missing parameter"));
@@ -880,10 +872,7 @@ async fn dataset_get_map_denied_collection_returns_404_not_403() {
         .insert(LayerId::new("secret"), OgcMapsLayerPolicy { get_map: false });
     let layers = vec![
         vector_layer("demo", BTreeMap::new()),
-        vector_layer(
-            "secret",
-            BTreeMap::from([(ServiceOp::OgcMapsGetMap, false)]),
-        ),
+        vector_layer("secret", BTreeMap::from([(ServiceOp::OgcMapsGetMap, false)])),
     ];
     let app = router_loaded(cfg, test_config(layers));
     let resp = app
@@ -909,10 +898,7 @@ async fn dataset_get_map_too_many_collections_returns_400() {
         .unwrap();
     assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
     let body = body_json(resp).await;
-    assert_eq!(
-        body.get("title").and_then(Value::as_str),
-        Some("Too many collections"),
-    );
+    assert_eq!(body.get("title").and_then(Value::as_str), Some("Too many collections"),);
 }
 
 #[tokio::test]
@@ -928,10 +914,7 @@ async fn dataset_get_map_styled_missing_on_one_collection_returns_404() {
     // only `a` advertises the style; `b` does not.
     let mut cfg = enabled_ogc_maps_cfg();
     cfg.layer_styles.insert(LayerId::new("a"), vec!["only_a".into()]);
-    let layers = vec![
-        vector_layer("a", BTreeMap::new()),
-        vector_layer("b", BTreeMap::new()),
-    ];
+    let layers = vec![vector_layer("a", BTreeMap::new()), vector_layer("b", BTreeMap::new())];
     let app = router_loaded(cfg, test_config(layers));
     let resp = app
         .oneshot(get(&format!("/ogc/maps/styles/only_a/map?collections=a,b&{MAP_QS}")))

@@ -2,8 +2,7 @@
 
 use crate::cql2::parse_cql2_text;
 use crate::{
-    CmpOp, Expr, ExprError, GeometryLit, GeometryRef, Literal, LogicOp, SpatialOp, TemporalLit, TemporalOp,
-    TemporalRef,
+    CmpOp, Expr, ExprError, GeometryLit, GeometryRef, Literal, LogicOp, SpatialOp, TemporalLit, TemporalOp, TemporalRef,
 };
 
 fn parse(input: &str) -> Expr {
@@ -185,7 +184,10 @@ fn combined_and_with_property_eq() {
             assert!(matches!(args[0], Expr::SpatialPred { .. }));
             match &args[1] {
                 Expr::Cmp {
-                    op: CmpOp::Eq, lhs, rhs, ..
+                    op: CmpOp::Eq,
+                    lhs,
+                    rhs,
+                    ..
                 } => {
                     assert!(matches!(lhs.as_ref(), Expr::Ident(n) if n == "class"));
                     assert!(matches!(rhs.as_ref(), Expr::Literal(Literal::String(s)) if s == "motorway"));

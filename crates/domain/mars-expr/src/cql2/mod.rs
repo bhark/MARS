@@ -19,8 +19,7 @@
 //! - OGC 17-069r4 (API - Features Part 1)
 
 use crate::{
-    CmpOp, Expr, ExprError, GeometryLit, GeometryRef, Literal, LogicOp, SpatialOp, TemporalLit, TemporalOp,
-    TemporalRef,
+    CmpOp, Expr, ExprError, GeometryLit, GeometryRef, Literal, LogicOp, SpatialOp, TemporalLit, TemporalOp, TemporalRef,
 };
 
 mod lexer;

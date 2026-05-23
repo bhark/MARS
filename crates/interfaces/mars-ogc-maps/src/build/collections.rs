@@ -177,12 +177,9 @@ fn build_collection_dto(
     let root = PublicRoot::from_protocol_base(base_url, "/ogc/maps");
     if cfg.interfaces.ogc_tiles.as_ref().is_some_and(|c| c.enabled) {
         links.push(
-            Link::new(
-                format!("{}/collections/{id}/map/tiles", root.tiles()),
-                REL_TILESETS_MAP,
-            )
-            .with_type(MEDIA_JSON)
-            .with_title("Map tilesets"),
+            Link::new(format!("{}/collections/{id}/map/tiles", root.tiles()), REL_TILESETS_MAP)
+                .with_type(MEDIA_JSON)
+                .with_title("Map tilesets"),
         );
     }
     if cfg.interfaces.ogc_styles.as_ref().is_some_and(|c| c.enabled) {

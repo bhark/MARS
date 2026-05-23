@@ -17,8 +17,9 @@ use utoipa::OpenApi;
 use crate::errors_ogc_tiles::ProblemDetails;
 use crate::handlers_ogc_maps::{
     __path_handle_ogc_maps_collection, __path_handle_ogc_maps_collections, __path_handle_ogc_maps_conformance,
-    __path_handle_ogc_maps_dataset_get_map, __path_handle_ogc_maps_dataset_get_map_styled, __path_handle_ogc_maps_get_map,
-    __path_handle_ogc_maps_get_map_styled, __path_handle_ogc_maps_landing, __path_handle_ogc_maps_openapi,
+    __path_handle_ogc_maps_dataset_get_map, __path_handle_ogc_maps_dataset_get_map_styled,
+    __path_handle_ogc_maps_get_map, __path_handle_ogc_maps_get_map_styled, __path_handle_ogc_maps_landing,
+    __path_handle_ogc_maps_openapi,
 };
 use crate::handlers_ogc_styles::{
     __path_handle_ogc_styles_conformance, __path_handle_ogc_styles_landing, __path_handle_ogc_styles_list,
