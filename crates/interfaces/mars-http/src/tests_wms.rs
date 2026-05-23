@@ -33,6 +33,78 @@ async fn wms_capabilities_200() {
     let ct = resp.headers().get(header::CONTENT_TYPE).cloned();
     assert_eq!(ct.unwrap(), "application/xml");
     assert!(resp.headers().get(header::ETAG).is_some(), "etag header expected");
+    let cc = resp.headers().get(header::CACHE_CONTROL).cloned().unwrap();
+    assert_eq!(cc, "public, max-age=300");
+}
+
+#[tokio::test]
+async fn wms_capabilities_etag_stable_across_identical_requests() {
+    for version in WMS_VERSIONS {
+        let app = empty_router();
+        let uri = format!("/wms?service=WMS&version={version}&request=GetCapabilities");
+        let a = app
+            .clone()
+            .oneshot(Request::builder().uri(uri.as_str()).body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        let b = app
+            .oneshot(Request::builder().uri(uri.as_str()).body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        let ea = a.headers().get(header::ETAG).cloned().unwrap();
+        let eb = b.headers().get(header::ETAG).cloned().unwrap();
+        assert_eq!(ea, eb, "{version}");
+    }
+}
+
+#[tokio::test]
+async fn wms_capabilities_etag_changes_with_manifest_body() {
+    // proxy for `manifest_version` participating in the etag: swap the
+    // rendered body via the mutable cache + invalidate, and confirm the
+    // strong validator differs across versions.
+    let metrics = Metrics::new().unwrap();
+    let body = Arc::new(Mutex::new("<caps>v1</caps>".to_owned()));
+    let v130 = mutable_cache(body.clone());
+    let app = router(
+        empty_runtime(&metrics),
+        CapabilitiesBundle {
+            wms: WmsCapabilitiesCache {
+                v111: fixed_cache("<caps111>v1</caps111>"),
+                v130: v130.clone(),
+            },
+            wmts: fixed_cache("<wmtscaps/>"),
+            wfs: None,
+        },
+        InterfacesConfig {
+            wms: test_wms_cfg(),
+            wmts: test_wmts_cfg_with("dk_25832"),
+            ogc_tiles: test_ogc_tiles_cfg_disabled(),
+            ogc_maps: test_ogc_maps_cfg_disabled(),
+            ogc_styles: test_ogc_styles_cfg_disabled(),
+            ogc_features: test_ogc_features_cfg_disabled(),
+            wfs: test_wfs_cfg_disabled(),
+            feature_source: None,
+            cors: None,
+            gfi_templates: GfiTemplates::default(),
+            resolver: test_resolver(),
+        },
+        metrics,
+    );
+    let uri = "/wms?service=WMS&version=1.3.0&request=GetCapabilities";
+    let r1 = app
+        .clone()
+        .oneshot(Request::builder().uri(uri).body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    let e1 = r1.headers().get(header::ETAG).cloned().unwrap();
+    *body.lock() = "<caps>v2</caps>".to_owned();
+    v130.invalidate(test_manifest());
+    let r2 = app
+        .oneshot(Request::builder().uri(uri).body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    let e2 = r2.headers().get(header::ETAG).cloned().unwrap();
+    assert_ne!(e1, e2, "etag must change when capabilities body changes");
 }
 
 #[tokio::test]
@@ -58,6 +130,8 @@ async fn wms_capabilities_304_on_matching_etag_per_version() {
             .unwrap();
         assert_eq!(resp.status(), StatusCode::NOT_MODIFIED, "{version}");
         assert_eq!(resp.headers().get(header::ETAG).cloned().unwrap(), etag, "{version}");
+        let cc = resp.headers().get(header::CACHE_CONTROL).cloned().unwrap();
+        assert_eq!(cc, "public, max-age=300", "{version}");
         assert!(body_str(resp).await.is_empty(), "{version}");
     }
 }

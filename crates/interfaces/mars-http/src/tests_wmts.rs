@@ -42,6 +42,8 @@ async fn wmts_get_capabilities_200() {
     let ct = resp.headers().get(header::CONTENT_TYPE).cloned().unwrap();
     assert_eq!(ct, "application/xml");
     assert!(resp.headers().get(header::ETAG).is_some(), "etag header expected");
+    let cc = resp.headers().get(header::CACHE_CONTROL).cloned().unwrap();
+    assert_eq!(cc, "public, max-age=300");
     let body = body_str(resp).await;
     // empty_router seeds with literal "<wmtscaps/>"; the WMS handle holds
     // a different body so this confirms the right handle was selected.
@@ -75,7 +77,82 @@ async fn wmts_capabilities_304_on_matching_etag() {
         .unwrap();
     assert_eq!(resp.status(), StatusCode::NOT_MODIFIED);
     assert_eq!(resp.headers().get(header::ETAG).cloned().unwrap(), etag);
+    let cc = resp.headers().get(header::CACHE_CONTROL).cloned().unwrap();
+    assert_eq!(cc, "public, max-age=300");
     assert!(body_str(resp).await.is_empty());
+}
+
+#[tokio::test]
+async fn wmts_capabilities_etag_stable_across_identical_requests() {
+    let app = empty_router();
+    let uri = "/wmts?service=WMTS&version=1.0.0&request=GetCapabilities";
+    let a = app
+        .clone()
+        .oneshot(Request::builder().uri(uri).body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    let b = app
+        .oneshot(Request::builder().uri(uri).body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    let ea = a.headers().get(header::ETAG).cloned().unwrap();
+    let eb = b.headers().get(header::ETAG).cloned().unwrap();
+    assert_eq!(ea, eb);
+}
+
+#[tokio::test]
+async fn wmts_capabilities_etag_changes_with_manifest_body() {
+    use std::sync::Arc;
+
+    use mars_observability::Metrics;
+    use mars_wms::GfiTemplates;
+    use parking_lot::Mutex;
+
+    use crate::{CapabilitiesBundle, InterfacesConfig, WmsCapabilitiesCache, router};
+
+    let metrics = Metrics::new().unwrap();
+    let body = Arc::new(Mutex::new("<wmtscaps>v1</wmtscaps>".to_owned()));
+    let wmts = mutable_cache(body.clone());
+    let app = router(
+        empty_runtime(&metrics),
+        CapabilitiesBundle {
+            wms: WmsCapabilitiesCache {
+                v111: fixed_cache("<wmscaps111/>"),
+                v130: fixed_cache("<wmscaps/>"),
+            },
+            wmts: wmts.clone(),
+            wfs: None,
+        },
+        InterfacesConfig {
+            wms: test_wms_cfg(),
+            wmts: test_wmts_cfg_with("dk_25832"),
+            ogc_tiles: test_ogc_tiles_cfg_disabled(),
+            ogc_maps: test_ogc_maps_cfg_disabled(),
+            ogc_styles: test_ogc_styles_cfg_disabled(),
+            ogc_features: test_ogc_features_cfg_disabled(),
+            wfs: test_wfs_cfg_disabled(),
+            feature_source: None,
+            cors: None,
+            gfi_templates: GfiTemplates::default(),
+            resolver: test_resolver(),
+        },
+        metrics,
+    );
+    let uri = "/wmts?service=WMTS&version=1.0.0&request=GetCapabilities";
+    let r1 = app
+        .clone()
+        .oneshot(Request::builder().uri(uri).body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    let e1 = r1.headers().get(header::ETAG).cloned().unwrap();
+    *body.lock() = "<wmtscaps>v2</wmtscaps>".to_owned();
+    wmts.invalidate(test_manifest());
+    let r2 = app
+        .oneshot(Request::builder().uri(uri).body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    let e2 = r2.headers().get(header::ETAG).cloned().unwrap();
+    assert_ne!(e1, e2);
 }
 
 #[tokio::test]
