@@ -1,0 +1,134 @@
+//! Per-CR child-object plan: builds every owned resource in one pure pass
+//! and applies them in one async pass. The reconcile loop only sees
+//! `build` + `apply`; the per-toggle decisions (fs-store artifact PVC,
+//! optional ServiceMonitor siblings, optional PDB) live here as data on
+//! the plan struct.
+
+use k8s_openapi::api::apps::v1::Deployment;
+use k8s_openapi::api::core::v1::{ConfigMap, PersistentVolumeClaim, Service};
+use k8s_openapi::api::policy::v1::PodDisruptionBudget;
+use k8s_openapi::apimachinery::pkg::apis::meta::v1::OwnerReference;
+use serde_json::Value as JsonValue;
+
+use crate::apply;
+use crate::children::compiler::{self, CompilerChildren};
+use crate::children::labels::{self, artifact_store_pvc_name};
+use crate::children::pvc::{self, PvcSpec};
+use crate::children::runtime_credentials::RuntimeCredential;
+use crate::children::{compiler_service, configmap, pdb, runtime, service, service_monitor};
+use crate::crd::external::service_monitor::ServiceMonitor;
+use crate::crd::spec::MarsService;
+use crate::error::Result;
+use crate::reconcile::Ctx;
+
+/// PVC defaults for the fs-store artifact volume. Per-service overrides
+/// belong on the cluster catalog when the need surfaces; until then the
+/// operator picks one shape that works for single-replica deployments and
+/// surfaces a Degraded condition for multi-replica + RWO.
+const ARTIFACT_STORE_PVC_SIZE: &str = "5Gi";
+const ARTIFACT_STORE_PVC_ACCESS_MODE: &str = "ReadWriteOnce";
+
+pub(crate) struct ChildrenPlan {
+    configmap: ConfigMap,
+    artifact_store_pvc: Option<PersistentVolumeClaim>,
+    compiler: CompilerChildren,
+    compiler_service: Service,
+    compiler_service_monitor: Option<ServiceMonitor>,
+    runtime_deployment: Deployment,
+    runtime_service: Service,
+    runtime_service_monitor: Option<ServiceMonitor>,
+    runtime_pdb: Option<PodDisruptionBudget>,
+}
+
+impl ChildrenPlan {
+    pub(crate) fn build(
+        cr: &MarsService,
+        config: &JsonValue,
+        fs_store: bool,
+        runtime_image: &str,
+        credentials: &[RuntimeCredential],
+        owner_ref: OwnerReference,
+    ) -> Result<Self> {
+        let svc_name = cr
+            .metadata
+            .name
+            .as_deref()
+            .ok_or_else(|| crate::error::OperatorError::MissingField("metadata.name".into()))?;
+        let ns = cr.metadata.namespace.as_deref();
+
+        let (configmap, checksum) = configmap::build(cr, config, owner_ref.clone())?;
+
+        let artifact_store_pvc = fs_store.then(|| build_artifact_store_pvc(svc_name, ns, owner_ref.clone()));
+
+        let compiler = compiler::build(cr, &checksum, fs_store, runtime_image, credentials, owner_ref.clone())?;
+        let compiler_service = compiler_service::build(cr, owner_ref.clone())?;
+        let compiler_service_monitor = service_monitor::build_compiler(cr, owner_ref.clone())?;
+
+        let runtime_deployment =
+            runtime::build(cr, &checksum, fs_store, runtime_image, credentials, owner_ref.clone())?;
+        let runtime_service = service::build(cr, owner_ref.clone())?;
+        let runtime_service_monitor = service_monitor::build_runtime(cr, owner_ref.clone())?;
+        let runtime_pdb = pdb::build(cr, owner_ref)?;
+
+        Ok(Self {
+            configmap,
+            artifact_store_pvc,
+            compiler,
+            compiler_service,
+            compiler_service_monitor,
+            runtime_deployment,
+            runtime_service,
+            runtime_service_monitor,
+            runtime_pdb,
+        })
+    }
+
+    pub(crate) async fn apply(&self, ctx: &Ctx, ns: &str, svc_name: &str) -> Result<()> {
+        apply::configmap(ctx, ns, &self.configmap).await?;
+
+        if let Some(art_pvc) = self.artifact_store_pvc.as_ref() {
+            apply::pvc(ctx, ns, art_pvc).await?;
+        }
+
+        apply::pvc(ctx, ns, &self.compiler.cache_pvc).await?;
+        apply::pvc(ctx, ns, &self.compiler.work_pvc).await?;
+        apply::deployment(ctx, ns, &self.compiler.deployment).await?;
+        apply::service(ctx, ns, &self.compiler_service).await?;
+        apply::service_monitor(
+            ctx,
+            ns,
+            &labels::compiler_service_name(svc_name),
+            self.compiler_service_monitor.as_ref(),
+        )
+        .await?;
+
+        apply::deployment(ctx, ns, &self.runtime_deployment).await?;
+        apply::service(ctx, ns, &self.runtime_service).await?;
+        apply::service_monitor(
+            ctx,
+            ns,
+            &labels::runtime_service_name(svc_name),
+            self.runtime_service_monitor.as_ref(),
+        )
+        .await?;
+
+        apply::runtime_pdb(ctx, ns, svc_name, self.runtime_pdb.as_ref()).await?;
+
+        Ok(())
+    }
+}
+
+fn build_artifact_store_pvc(svc_name: &str, ns: Option<&str>, owner_ref: OwnerReference) -> PersistentVolumeClaim {
+    let access_modes = [ARTIFACT_STORE_PVC_ACCESS_MODE.to_string()];
+    pvc::build(
+        PvcSpec {
+            name: &artifact_store_pvc_name(svc_name),
+            namespace: ns,
+            labels: labels::labels(svc_name, "artifact-store"),
+            size: ARTIFACT_STORE_PVC_SIZE,
+            storage_class: "",
+            access_modes: &access_modes,
+        },
+        owner_ref,
+    )
+}

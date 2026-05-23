@@ -2,6 +2,8 @@
 //! refresh status. Pure of side-effects beyond the kube client and the
 //! metrics facade.
 
+mod children_plan;
+
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -13,10 +15,8 @@ use tracing::{error, info, warn};
 
 use crate::apply;
 use crate::bootstrap_gate::{self, Gate, PendingReason};
-use crate::children::labels::{self, artifact_store_pvc_name};
-use crate::children::pvc::{self, PvcSpec};
+use crate::children::labels;
 use crate::children::runtime_credentials;
-use crate::children::{compiler, compiler_service, configmap, pdb, runtime, service, service_monitor};
 use crate::compose::ComposeError;
 use crate::crd::spec::{MarsService, SpecValidationError, validate_spec};
 use crate::effective_config::{self, ResolvedDefinition};
@@ -24,6 +24,7 @@ use crate::error::{OperatorError, Result};
 use crate::metrics::Metrics;
 use crate::owner::owner_reference;
 use crate::poller::PollerManager;
+use crate::reconcile::children_plan::ChildrenPlan;
 use crate::status::{self, ObservedDefinition, Resolution, ResolutionReason, StatusInputs};
 
 pub(crate) struct Ctx {
@@ -177,67 +178,15 @@ async fn reconcile_inner(cr: Arc<MarsService>, ctx: Arc<Ctx>) -> Result<Action> 
     )
     .await?;
 
-    let (cm, checksum) = configmap::build(&cr, &resolved.config, owner_ref.clone())?;
-    apply::configmap(&ctx, &ns, &cm).await?;
-
-    if fs_store {
-        let access_modes = [ARTIFACT_STORE_PVC_ACCESS_MODE.to_string()];
-        let art_pvc = pvc::build(
-            PvcSpec {
-                name: &artifact_store_pvc_name(&svc_name),
-                namespace: Some(&ns),
-                labels: labels::labels(&svc_name, "artifact-store"),
-                size: ARTIFACT_STORE_PVC_SIZE,
-                storage_class: "",
-                access_modes: &access_modes,
-            },
-            owner_ref.clone(),
-        );
-        apply::pvc(&ctx, &ns, &art_pvc).await?;
-    }
-
-    let compiler_children = compiler::build(
+    let plan = ChildrenPlan::build(
         &cr,
-        &checksum,
+        &resolved.config,
         fs_store,
         &ctx.runtime_image,
         &credentials,
-        owner_ref.clone(),
+        owner_ref,
     )?;
-    apply::pvc(&ctx, &ns, &compiler_children.cache_pvc).await?;
-    apply::pvc(&ctx, &ns, &compiler_children.work_pvc).await?;
-    apply::deployment(&ctx, &ns, &compiler_children.deployment).await?;
-
-    let compiler_svc = compiler_service::build(&cr, owner_ref.clone())?;
-    apply::service(&ctx, &ns, &compiler_svc).await?;
-
-    let compiler_sm = service_monitor::build_compiler(&cr, owner_ref.clone())?;
-    apply::service_monitor(
-        &ctx,
-        &ns,
-        &labels::compiler_service_name(&svc_name),
-        compiler_sm.as_ref(),
-    )
-    .await?;
-
-    let runtime_deployment = runtime::build(
-        &cr,
-        &checksum,
-        fs_store,
-        &ctx.runtime_image,
-        &credentials,
-        owner_ref.clone(),
-    )?;
-    apply::deployment(&ctx, &ns, &runtime_deployment).await?;
-
-    let runtime_service = service::build(&cr, owner_ref.clone())?;
-    apply::service(&ctx, &ns, &runtime_service).await?;
-
-    let runtime_sm = service_monitor::build_runtime(&cr, owner_ref.clone())?;
-    apply::service_monitor(&ctx, &ns, &labels::runtime_service_name(&svc_name), runtime_sm.as_ref()).await?;
-
-    let runtime_pdb = pdb::build(&cr, owner_ref)?;
-    apply::runtime_pdb(&ctx, &ns, &svc_name, runtime_pdb.as_ref()).await?;
+    plan.apply(&ctx, &ns, &svc_name).await?;
 
     let dep_api: Api<Deployment> = Api::namespaced(ctx.client.clone(), &ns);
     let compiler_dep = dep_api.get_opt(&labels::compiler_deployment_name(&svc_name)).await?;
@@ -299,13 +248,6 @@ fn cr_coords(cr: &MarsService) -> Result<(String, String, i64)> {
     let generation = cr.metadata.generation.unwrap_or(0);
     Ok((name, ns, generation))
 }
-
-/// PVC defaults for the fs-store artifact volume. Per-service overrides
-/// belong on the cluster catalog when the need surfaces; until then the
-/// operator picks one shape that works for single-replica deployments and
-/// surfaces a Degraded condition for multi-replica + RWO.
-const ARTIFACT_STORE_PVC_SIZE: &str = "5Gi";
-const ARTIFACT_STORE_PVC_ACCESS_MODE: &str = "ReadWriteOnce";
 
 fn detect_fs_store(effective_cfg: &JsonValue) -> bool {
     effective_cfg
