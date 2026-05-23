@@ -4,7 +4,7 @@ use std::io::Cursor;
 
 use mars_config::Config;
 use mars_ows_common::{PublicUrl, text_element, xml_err};
-use mars_types::{Bbox, ImageFormat, Manifest};
+use mars_types::{Bbox, DimensionName, DimensionValue, ImageFormat, LayerDimensionMetadata, Manifest, ResolveMode};
 use quick_xml::Writer;
 use quick_xml::events::{BytesDecl, BytesEnd, BytesStart, Event};
 
@@ -126,7 +126,14 @@ pub(super) fn capabilities_xml(cfg: &Config, manifest: &Manifest, public: &Publi
     // child layers: walk the path-derived tree so configured `group` values
     // surface as nested <Layer> elements with shared root CRS/BoundingBox.
     let tree = build_layer_tree(&cfg.layers);
-    emit_children(&mut w, &tree, cfg, &layer_bboxes, &advertised_formats)?;
+    emit_children(
+        &mut w,
+        &tree,
+        cfg,
+        &layer_bboxes,
+        &advertised_formats,
+        &manifest.dimension_metadata,
+    )?;
 
     w.write_event(Event::End(BytesEnd::new("Layer"))).map_err(xml_err)?;
     w.write_event(Event::End(BytesEnd::new("Capability")))
@@ -191,9 +198,10 @@ fn emit_children<W: std::io::Write>(
     cfg: &Config,
     layer_bboxes: &std::collections::HashMap<mars_types::LayerId, Bbox>,
     formats: &[ImageFormat],
+    dim_meta: &std::collections::BTreeMap<mars_types::LayerId, LayerDimensionMetadata>,
 ) -> Result<(), WmsError> {
     for child in node.group_children.values() {
-        emit_group(w, child, cfg, layer_bboxes, formats)?;
+        emit_group(w, child, cfg, layer_bboxes, formats, dim_meta)?;
     }
     for child in &node.layer_children {
         if let Some(layer) = child.leaf {
@@ -202,7 +210,7 @@ fn emit_children<W: std::io::Write>(
             if !layer.permits_op(mars_config::ServiceOp::WmsGetCapabilities) {
                 continue;
             }
-            emit_leaf(w, layer, cfg, layer_bboxes, formats)?;
+            emit_leaf(w, layer, cfg, layer_bboxes, formats, dim_meta)?;
         }
     }
     Ok(())
@@ -214,10 +222,11 @@ fn emit_group<W: std::io::Write>(
     cfg: &Config,
     layer_bboxes: &std::collections::HashMap<mars_types::LayerId, Bbox>,
     formats: &[ImageFormat],
+    dim_meta: &std::collections::BTreeMap<mars_types::LayerId, LayerDimensionMetadata>,
 ) -> Result<(), WmsError> {
     w.write_event(Event::Start(BytesStart::new("Layer"))).map_err(xml_err)?;
     text_element(w, "Title", &node.title)?;
-    emit_children(w, node, cfg, layer_bboxes, formats)?;
+    emit_children(w, node, cfg, layer_bboxes, formats, dim_meta)?;
     w.write_event(Event::End(BytesEnd::new("Layer"))).map_err(xml_err)?;
     Ok(())
 }
@@ -228,6 +237,7 @@ fn emit_leaf<W: std::io::Write>(
     cfg: &Config,
     layer_bboxes: &std::collections::HashMap<mars_types::LayerId, Bbox>,
     formats: &[ImageFormat],
+    dim_meta: &std::collections::BTreeMap<mars_types::LayerId, LayerDimensionMetadata>,
 ) -> Result<(), WmsError> {
     let mut layer_tag = BytesStart::new("Layer");
     if layer.permits_op(mars_config::ServiceOp::WmsGetFeatureInfo) {
@@ -264,6 +274,9 @@ fn emit_leaf<W: std::io::Write>(
             write_bbox(w, crs, b)?;
         }
     }
+    if let Some(meta) = dim_meta.get(&layer.name) {
+        write_dimensions(w, meta)?;
+    }
     if let Some(attr) = layer.ows.attribution.as_ref() {
         write_attribution(w, attr)?;
     }
@@ -287,6 +300,69 @@ fn emit_leaf<W: std::io::Write>(
     write_styles_with_legend_urls(w, layer, formats)?;
     w.write_event(Event::End(BytesEnd::new("Layer"))).map_err(xml_err)?;
     Ok(())
+}
+
+/// Emit `<Dimension>` elements for the layer's declared dimensions. spec
+/// shape: `name`, `units`, `default`, plus `multipleValues`/`nearestValue`/
+/// `current` flags. value list comes from the manifest's observed bucket
+/// set; an empty set (fresh deploy / no rows yet) collapses to the default
+/// alone so clients still see the axis.
+fn write_dimensions<W: std::io::Write>(w: &mut Writer<W>, meta: &LayerDimensionMetadata) -> Result<(), WmsError> {
+    for decl in &meta.dimensions {
+        let units = default_units_for(&decl.name, &decl.unit);
+        let default_str = format_dimension_value(&decl.default);
+        let nearest = matches!(decl.resolve, ResolveMode::Nearest);
+        let nearest_attr = if nearest { "1" } else { "0" };
+
+        let mut tag = BytesStart::new("Dimension");
+        tag.push_attribute(("name", decl.name.wire_name()));
+        tag.push_attribute(("units", units));
+        tag.push_attribute(("default", default_str.as_str()));
+        // single-value requests only; range/interval support is deferred.
+        tag.push_attribute(("multipleValues", "0"));
+        tag.push_attribute(("nearestValue", nearest_attr));
+        tag.push_attribute(("current", "0"));
+        w.write_event(Event::Start(tag)).map_err(xml_err)?;
+
+        // value list: comma-separated observed buckets per spec §C.2; when
+        // the compiler has not yet produced any buckets (fresh deploy)
+        // collapse to the default alone so clients still see the axis.
+        let body = match meta.available_buckets.get(&decl.name) {
+            Some(set) if !set.is_empty() => set.iter().map(format_dimension_value).collect::<Vec<_>>().join(","),
+            _ => default_str.clone(),
+        };
+        w.write_event(Event::Text(quick_xml::events::BytesText::new(&body)))
+            .map_err(xml_err)?;
+
+        w.write_event(Event::End(BytesEnd::new("Dimension"))).map_err(xml_err)?;
+    }
+    Ok(())
+}
+
+/// resolve the `units=` string for a `<Dimension>` element. honours the
+/// declaration's explicit unit when non-empty; otherwise falls back to the
+/// well-known defaults wms clients expect (`ISO8601` for time, `m` for
+/// elevation, empty for custom).
+fn default_units_for<'a>(name: &DimensionName, configured: &'a str) -> &'a str {
+    if !configured.is_empty() {
+        return configured;
+    }
+    match name {
+        DimensionName::Time => "ISO8601",
+        DimensionName::Elevation => "m",
+        DimensionName::Custom(_) => "",
+    }
+}
+
+/// canonical wire form for one `DimensionValue` inside the capabilities
+/// value list. instants emit as ISO 8601 UTC; numbers and text pass through
+/// their `Display` form.
+fn format_dimension_value(v: &DimensionValue) -> String {
+    match v {
+        DimensionValue::Instant(ms) => mars_config::format_ms_as_iso8601(*ms),
+        DimensionValue::Number(n) => n.to_string(),
+        DimensionValue::Text(s) => s.clone(),
+    }
 }
 
 fn write_attribution<W: std::io::Write>(w: &mut Writer<W>, attr: &mars_config::Attribution) -> Result<(), WmsError> {

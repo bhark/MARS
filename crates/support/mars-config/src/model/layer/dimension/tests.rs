@@ -37,6 +37,28 @@ fn parse_iso8601_unix_epoch_zero() {
 }
 
 #[test]
+fn format_ms_as_iso8601_round_trips_parse() {
+    for s in [
+        "1970-01-01T00:00:00Z",
+        "2026-05-23T14:00:00Z",
+        "2026-05-23T14:00:00.500Z",
+        "1969-12-31T23:59:59Z",
+        "0001-01-01T00:00:00Z",
+    ] {
+        let ms = parse_iso8601_to_ms(s).unwrap();
+        let back = format_ms_as_iso8601(ms);
+        assert_eq!(parse_iso8601_to_ms(&back).unwrap(), ms, "{s} -> {back}");
+    }
+}
+
+#[test]
+fn format_ms_as_iso8601_omits_fractional_zero() {
+    assert_eq!(format_ms_as_iso8601(0), "1970-01-01T00:00:00Z");
+    assert_eq!(format_ms_as_iso8601(1_779_544_800_000), "2026-05-23T14:00:00Z");
+    assert_eq!(format_ms_as_iso8601(1_779_544_800_500), "2026-05-23T14:00:00.500Z");
+}
+
+#[test]
 fn bucket_iso8601_validates() {
     BucketSpec::Iso8601 {
         duration: "PT1H".into(),

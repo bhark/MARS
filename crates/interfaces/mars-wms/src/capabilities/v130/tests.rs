@@ -686,3 +686,82 @@ fn empty_class_name_synthesises_stable_identifier() {
     assert!(xml.contains("<Name>class-0</Name>"));
     assert!(xml.contains("rule=class-0"));
 }
+
+fn time_dimension_metadata(buckets: &[i64]) -> LayerDimensionMetadata {
+    let mut available = std::collections::BTreeMap::new();
+    if !buckets.is_empty() {
+        available.insert(
+            DimensionName::Time,
+            buckets.iter().map(|ms| DimensionValue::Instant(*ms)).collect(),
+        );
+    }
+    LayerDimensionMetadata {
+        dimensions: vec![mars_types::DimensionDeclaration {
+            name: DimensionName::Time,
+            unit: String::new(),
+            default: DimensionValue::Instant(1_779_544_800_000),
+            resolve: ResolveMode::Floor,
+        }],
+        available_buckets: available,
+    }
+}
+
+#[test]
+fn dimension_emitted_with_default_only_when_buckets_empty() {
+    let cfg = minimal_cfg();
+    let mut m = Manifest::empty(1, cfg.service.name.clone());
+    m.dimension_metadata
+        .insert(cfg.layers[0].name.clone(), time_dimension_metadata(&[]));
+    let xml = capabilities_xml(&cfg, &m, &PublicUrl::for_test()).unwrap();
+
+    // axis surfaces with canonical default and ISO8601 units fallback.
+    assert!(
+        xml.contains(r#"name="time""#),
+        "missing time dimension attribute: {xml}"
+    );
+    assert!(xml.contains(r#"units="ISO8601""#), "missing ISO8601 units: {xml}");
+    assert!(
+        xml.contains(r#"default="2026-05-23T14:00:00Z""#),
+        "default not formatted: {xml}"
+    );
+    // no buckets - value list collapses to the default alone (one entry).
+    assert!(
+        xml.contains(">2026-05-23T14:00:00Z</Dimension>"),
+        "expected default-only body: {xml}"
+    );
+}
+
+#[test]
+fn dimension_emitted_with_comma_separated_bucket_list() {
+    let cfg = minimal_cfg();
+    let mut m = Manifest::empty(1, cfg.service.name.clone());
+    // three buckets at 12:00, 13:00, 14:00 UTC on 2026-05-23.
+    let buckets = [1_779_537_600_000, 1_779_541_200_000, 1_779_544_800_000];
+    m.dimension_metadata
+        .insert(cfg.layers[0].name.clone(), time_dimension_metadata(&buckets));
+    let xml = capabilities_xml(&cfg, &m, &PublicUrl::for_test()).unwrap();
+
+    let expected_body = ">2026-05-23T12:00:00Z,2026-05-23T13:00:00Z,2026-05-23T14:00:00Z</Dimension>";
+    assert!(xml.contains(expected_body), "value list mismatch:\n{xml}");
+}
+
+#[test]
+fn dimension_nearest_resolve_sets_nearest_value_flag() {
+    let cfg = minimal_cfg();
+    let mut m = Manifest::empty(1, cfg.service.name.clone());
+    let mut meta = time_dimension_metadata(&[]);
+    meta.dimensions[0].resolve = ResolveMode::Nearest;
+    m.dimension_metadata.insert(cfg.layers[0].name.clone(), meta);
+    let xml = capabilities_xml(&cfg, &m, &PublicUrl::for_test()).unwrap();
+    assert!(xml.contains(r#"nearestValue="1""#), "nearestValue flag not set: {xml}");
+}
+
+#[test]
+fn no_dimension_element_emitted_when_layer_has_no_metadata() {
+    // regression guard: dim-free layers must NOT carry a <Dimension>
+    // element even when the manifest carries metadata for other layers.
+    let cfg = minimal_cfg();
+    let m = Manifest::empty(1, cfg.service.name.clone());
+    let xml = capabilities_xml(&cfg, &m, &PublicUrl::for_test()).unwrap();
+    assert!(!xml.contains("<Dimension"), "expected zero dimension elements: {xml}");
+}

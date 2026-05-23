@@ -62,6 +62,14 @@ pub fn wms_error_response(version: WmsVersion, e: WmsError) -> Response {
             locator: Some("styles"),
             message: format!("Style '{style}' not defined for layer '{layer}'"),
         },
+        WmsError::InvalidDimensionValue { name, value, reason } => EdgeException {
+            status: StatusCode::BAD_REQUEST,
+            code: Some("InvalidDimensionValue"),
+            // locator carries the wms wire name (TIME/ELEVATION/DIM); pin to
+            // the 'static set the EdgeException type accepts.
+            locator: Some(static_dim_locator(&name)),
+            message: format!("Invalid dimension value for '{name}': '{value}' ({reason})"),
+        },
     };
     wms_exception_response(version, exc)
 }
@@ -233,6 +241,18 @@ fn dimension_locator(name: &mars_types::DimensionName) -> &'static str {
         mars_types::DimensionName::Time => "TIME",
         mars_types::DimensionName::Elevation => "ELEVATION",
         mars_types::DimensionName::Custom(_) => "DIM",
+    }
+}
+
+/// 'static-locator dispatch from the WmsError-side dim string ("TIME" /
+/// "ELEVATION" / anything starting with "DIM_"). collapses to the same set
+/// the runtime path uses so the wire surface stays consistent regardless of
+/// where the error originates.
+fn static_dim_locator(name: &str) -> &'static str {
+    match name {
+        "TIME" => "TIME",
+        "ELEVATION" => "ELEVATION",
+        _ => "DIM",
     }
 }
 

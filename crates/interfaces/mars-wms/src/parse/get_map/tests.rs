@@ -550,3 +550,101 @@ fn styles_length_must_match_layers() {
     let err = parse_get_map(q, &c).unwrap_err();
     assert!(matches!(err, WmsError::InvalidParam { name: "styles", .. }));
 }
+
+#[test]
+fn dimensions_absent_yields_empty_map() {
+    let plan = parse_get_map(&base_query(), &cfg()).unwrap();
+    assert!(plan.dimensions.is_empty());
+}
+
+#[test]
+fn dimension_time_iso8601_parsed_to_instant() {
+    let q = format!("{}&time=2026-05-23T14:00:00Z", base_query());
+    let plan = parse_get_map(&q, &cfg()).unwrap();
+    assert_eq!(plan.dimensions.len(), 1);
+    assert_eq!(
+        plan.dimensions.get(&mars_types::DimensionName::Time),
+        Some(&mars_types::DimensionValue::Instant(1_779_544_800_000))
+    );
+}
+
+#[test]
+fn dimension_time_invalid_rejected_as_typed_error() {
+    let q = format!("{}&time=foo", base_query());
+    let err = parse_get_map(&q, &cfg()).unwrap_err();
+    match err {
+        WmsError::InvalidDimensionValue { name, value, .. } => {
+            assert_eq!(name, "TIME");
+            assert_eq!(value, "foo");
+        }
+        other => panic!("expected InvalidDimensionValue, got {other:?}"),
+    }
+}
+
+#[test]
+fn dimension_elevation_number_parsed() {
+    let q = format!("{}&elevation=100", base_query());
+    let plan = parse_get_map(&q, &cfg()).unwrap();
+    assert_eq!(
+        plan.dimensions.get(&mars_types::DimensionName::Elevation),
+        Some(&mars_types::DimensionValue::number(100.0).unwrap())
+    );
+}
+
+#[test]
+fn dimension_elevation_nan_rejected() {
+    let q = format!("{}&elevation=nan", base_query());
+    let err = parse_get_map(&q, &cfg()).unwrap_err();
+    assert!(matches!(
+        err,
+        WmsError::InvalidDimensionValue { ref name, .. } if name == "ELEVATION"
+    ));
+}
+
+#[test]
+fn dimension_elevation_non_numeric_rejected() {
+    let q = format!("{}&elevation=high", base_query());
+    let err = parse_get_map(&q, &cfg()).unwrap_err();
+    assert!(matches!(
+        err,
+        WmsError::InvalidDimensionValue { ref name, .. } if name == "ELEVATION"
+    ));
+}
+
+#[test]
+fn dimension_custom_dim_underscore_text() {
+    let q = format!("{}&dim_band=red", base_query());
+    let plan = parse_get_map(&q, &cfg()).unwrap();
+    assert_eq!(
+        plan.dimensions.get(&mars_types::DimensionName::Custom("band".into())),
+        Some(&mars_types::DimensionValue::Text("red".into()))
+    );
+}
+
+#[test]
+fn dimension_mixed_case_keys_normalised() {
+    // KVPs lowercase before reaching parse, so Time= and dim_BAND= both
+    // resolve via the same lowercased key surface.
+    let q = format!("{}&Time=2026-05-23T14:00:00Z&dim_BAND=blue", base_query());
+    let plan = parse_get_map(&q, &cfg()).unwrap();
+    assert_eq!(plan.dimensions.len(), 2);
+    assert!(plan.dimensions.contains_key(&mars_types::DimensionName::Time));
+    assert!(
+        plan.dimensions
+            .contains_key(&mars_types::DimensionName::Custom("band".into()))
+    );
+}
+
+#[test]
+fn dimension_empty_value_skipped() {
+    let q = format!("{}&time=", base_query());
+    let plan = parse_get_map(&q, &cfg()).unwrap();
+    assert!(plan.dimensions.is_empty());
+}
+
+#[test]
+fn dimension_dim_with_empty_suffix_rejected() {
+    let q = format!("{}&dim_=x", base_query());
+    let err = parse_get_map(&q, &cfg()).unwrap_err();
+    assert!(matches!(err, WmsError::InvalidDimensionValue { .. }));
+}

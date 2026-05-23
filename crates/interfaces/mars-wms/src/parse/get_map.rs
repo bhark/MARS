@@ -3,10 +3,12 @@
 //! tokenisation and shape parsing (u32, f64) - all semantic validation
 //! (allowlists, bounds, axis-aware bbox, defaults) lives in prepare.
 
+use std::collections::BTreeMap;
+
 use mars_expr::Expr;
 use mars_ows_common::viewport::{parse_bgcolor_hex, parse_transparent_bool};
 use mars_style::Colour;
-use mars_types::LayerId;
+use mars_types::{DimensionName, DimensionValue, LayerId};
 
 use super::common::{Kvp, nonempty, parse_kvp, parse_optional_u32};
 use crate::prepare::viewport::ParsedViewport;
@@ -62,6 +64,7 @@ pub(crate) fn parse_viewport(kvp: &Kvp, version: WmsVersion) -> Result<ParsedVie
         filter: parse_filter(kvp)?,
         buffer_px: parse_optional_u32(kvp, "buffer")?.unwrap_or(0),
         styles: parse_styles(kvp),
+        dimensions: parse_dimensions(kvp)?,
     })
 }
 
@@ -136,6 +139,68 @@ fn parse_filter(kvp: &Kvp) -> Result<Option<Expr>, WmsError> {
         name: "filter",
         reason: e.to_string(),
     })
+}
+
+/// WMS `TIME=`, `ELEVATION=`, `DIM_<name>=` KVPs into a typed map. Keys
+/// arrive lowercased from [`super::common::parse_kvp`] so this scan stays
+/// case-insensitive per WMS convention. Empty values are skipped (treated
+/// as absent). Time accepts a single ISO 8601 instant only - range and
+/// interval forms are deferred and surface as `InvalidDimensionValue`
+/// only when supplied with an unparseable shape.
+fn parse_dimensions(kvp: &Kvp) -> Result<BTreeMap<DimensionName, DimensionValue>, WmsError> {
+    let mut out = BTreeMap::new();
+    for (key, raw) in kvp {
+        let raw = raw.trim();
+        if raw.is_empty() {
+            continue;
+        }
+        let (name, locator) = if key == "time" {
+            (DimensionName::Time, "TIME")
+        } else if key == "elevation" {
+            (DimensionName::Elevation, "ELEVATION")
+        } else if let Some(suffix) = key.strip_prefix("dim_") {
+            if suffix.is_empty() {
+                return Err(WmsError::InvalidDimensionValue {
+                    name: "DIM_".into(),
+                    value: raw.into(),
+                    reason: "DIM_ prefix requires a non-empty name".into(),
+                });
+            }
+            (DimensionName::Custom(suffix.to_owned()), "DIM")
+        } else {
+            continue;
+        };
+        let value = parse_dimension_value(&name, raw, locator)?;
+        out.insert(name, value);
+    }
+    Ok(out)
+}
+
+fn parse_dimension_value(name: &DimensionName, raw: &str, locator: &'static str) -> Result<DimensionValue, WmsError> {
+    match name {
+        DimensionName::Time => mars_config::parse_iso8601_to_ms(raw)
+            .map(DimensionValue::Instant)
+            .map_err(|e| WmsError::InvalidDimensionValue {
+                name: locator.into(),
+                value: raw.into(),
+                reason: e.to_string(),
+            }),
+        DimensionName::Elevation => {
+            let v: f64 = raw
+                .parse()
+                .map_err(|e: std::num::ParseFloatError| WmsError::InvalidDimensionValue {
+                    name: locator.into(),
+                    value: raw.into(),
+                    reason: e.to_string(),
+                })?;
+            DimensionValue::number(v).map_err(|e| WmsError::InvalidDimensionValue {
+                name: locator.into(),
+                value: raw.into(),
+                reason: e.to_string(),
+            })
+        }
+        DimensionName::Custom(_) => Ok(DimensionValue::Text(raw.to_owned())),
+    }
 }
 
 /// WMS 1.3.0 `TRANSPARENT`: case-insensitive `TRUE`/`FALSE`. Empty/absent

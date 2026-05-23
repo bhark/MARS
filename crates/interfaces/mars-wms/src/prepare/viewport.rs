@@ -8,12 +8,14 @@
 //! where allowlist, bound, axis-order, and bbox-shape checks live so
 //! downstream consumers never re-validate.
 
+use std::collections::BTreeMap;
+
 use mars_expr::Expr;
 use mars_ows_common::viewport::parse_bbox_4tuple;
 use mars_proj::{AxisOrder, axis_order};
 use mars_runtime::RenderPlan;
 use mars_style::Colour;
-use mars_types::{Bbox, CrsCode, ImageFormat, LayerId};
+use mars_types::{Bbox, CrsCode, DimensionName, DimensionValue, ImageFormat, LayerId};
 
 use mars_config::ServiceOp;
 
@@ -51,6 +53,11 @@ pub(crate) struct ParsedViewport {
     /// `None` outer = no `STYLES=` on the wire; resolve treats this as the
     /// all-default case.
     pub styles: Option<Vec<Option<String>>>,
+    /// Parsed WMS dimension KVPs: `TIME=`, `ELEVATION=`, `DIM_<name>=`.
+    /// Empty when the wire carried no dimension KVPs. Threaded into
+    /// `RenderPlan.dimensions` unchanged; the runtime owns availability
+    /// validation against the manifest's `available_buckets`.
+    pub dimensions: BTreeMap<DimensionName, DimensionValue>,
 }
 
 pub(crate) fn resolve_viewport(
@@ -159,9 +166,7 @@ pub(crate) fn resolve_viewport(
         filter: p.filter.clone(),
         buffer_px: p.buffer_px,
         styles,
-        // A4 will populate this from TIME / ELEVATION / DIM_*; until then
-        // every wms request is dim-free.
-        dimensions: std::collections::BTreeMap::new(),
+        dimensions: p.dimensions.clone(),
     })
 }
 

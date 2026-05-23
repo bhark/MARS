@@ -36,6 +36,12 @@ pub enum WmsError {
     OperationNotPermitted { layer: LayerId, op: ServiceOp },
     #[error("style `{style}` not defined for layer `{layer}`")]
     StyleNotDefined { layer: LayerId, style: String },
+    #[error("invalid dimension value for `{name}`: '{value}' ({reason})")]
+    InvalidDimensionValue {
+        name: String,
+        value: String,
+        reason: String,
+    },
 }
 
 impl mars_ows_common::OwsParseError for WmsError {

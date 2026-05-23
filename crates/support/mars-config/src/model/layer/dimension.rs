@@ -421,6 +421,46 @@ fn civil_to_unix_secs(y: i32, m: i32, d: i32, hh: i32, mm: i32, ss: i32) -> i64 
     days * 86_400 + i64::from(hh) * 3_600 + i64::from(mm) * 60 + i64::from(ss)
 }
 
+/// inverse of [`civil_to_unix_secs`]: proleptic-gregorian unix seconds ->
+/// `(year, month, day, hour, minute, second)`. mirrors the same Hinnant
+/// algorithm. handles negative inputs via euclid-style division so the
+/// time-of-day fields stay non-negative for pre-1970 instants.
+fn unix_secs_to_civil(secs: i64) -> (i32, u32, u32, u32, u32, u32) {
+    let days = secs.div_euclid(86_400);
+    let tod = secs.rem_euclid(86_400);
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    let y = if m <= 2 { y + 1 } else { y } as i32;
+    let hh = (tod / 3_600) as u32;
+    let mm = ((tod % 3_600) / 60) as u32;
+    let ss = (tod % 60) as u32;
+    (y, m, d, hh, mm, ss)
+}
+
+/// format a unix-epoch milliseconds value as a canonical ISO 8601 UTC
+/// instant (`YYYY-MM-DDThh:mm:ssZ` or `YYYY-MM-DDThh:mm:ss.sssZ` when the
+/// sub-second part is non-zero). round-trips [`parse_iso8601_to_ms`] for
+/// inputs that fit the WMS subset; pre-1970 instants stay valid via euclid
+/// time-of-day math.
+#[must_use]
+pub fn format_ms_as_iso8601(ms: i64) -> String {
+    let secs = ms.div_euclid(1000);
+    let frac = ms.rem_euclid(1000) as u32;
+    let (y, mo, d, hh, mm, ss) = unix_secs_to_civil(secs);
+    if frac == 0 {
+        format!("{y:04}-{mo:02}-{d:02}T{hh:02}:{mm:02}:{ss:02}Z")
+    } else {
+        format!("{y:04}-{mo:02}-{d:02}T{hh:02}:{mm:02}:{ss:02}.{frac:03}Z")
+    }
+}
+
 /// build a typed `DimensionTuple` from a sequence of resolved
 /// `(LayerDimensionName, DimensionValue)` pairs. surfaces duplicate names
 /// as `ConfigError::Invalid`.
