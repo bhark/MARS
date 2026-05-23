@@ -34,6 +34,7 @@ mod capabilities_cache;
 mod config;
 mod errors;
 mod handlers;
+mod metrics_only;
 mod middleware;
 mod state;
 mod status;
@@ -46,6 +47,7 @@ pub use capabilities_cache::{CapabilitiesBundle, CapabilitiesCache, RenderError,
 pub use config::{InterfacesConfig, ServerConfig};
 pub use errors::*;
 pub use handlers::*;
+pub use metrics_only::serve_metrics_only;
 pub use middleware::*;
 pub use state::{AppState, CapabilitiesDoc};
 pub use trust::TrustPolicy;

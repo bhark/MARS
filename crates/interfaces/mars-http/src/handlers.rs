@@ -192,7 +192,14 @@ pub async fn handle_ready(State(state): State<AppState>) -> Response {
 }
 
 pub async fn handle_metrics(State(state): State<AppState>) -> Response {
-    match state.metrics.encode_text() {
+    encode_metrics_response(&state.metrics)
+}
+
+/// Encode the prometheus registry into a `text/plain; version=0.0.4` response.
+/// Shared between the full router's `/metrics` handler and the slim
+/// metrics-only listener used by sidecar-style binaries (e.g. the compiler).
+pub(crate) fn encode_metrics_response(metrics: &mars_observability::Metrics) -> Response {
+    match metrics.encode_text() {
         Ok(body) => {
             let mut h = HeaderMap::new();
             h.insert(
