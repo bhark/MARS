@@ -21,6 +21,7 @@ members = [
     "crates/adapters/mars-store-mbtiles",
     "crates/adapters/mars-store-pmtiles",
     "crates/adapters/mars-store-gcs",
+    "crates/adapters/mars-store-azure",
     "crates/adapters/mars-render",
     "crates/adapters/mars-definition-source-inline",
     "crates/adapters/mars-definition-source-configmap",
@@ -106,6 +107,7 @@ mars-store-fs        = { path = "crates/adapters/mars-store-fs" }
 mars-store-mbtiles   = { path = "crates/adapters/mars-store-mbtiles" }
 mars-store-pmtiles   = { path = "crates/adapters/mars-store-pmtiles" }
 mars-store-gcs       = { path = "crates/adapters/mars-store-gcs" }
+mars-store-azure     = { path = "crates/adapters/mars-store-azure" }
 mars-render          = { path = "crates/adapters/mars-render" }
 mars-definition-source-inline = { path = "crates/adapters/mars-definition-source-inline" }
 mars-definition-source-configmap = { path = "crates/adapters/mars-definition-source-configmap" }
