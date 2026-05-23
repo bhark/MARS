@@ -1,6 +1,8 @@
 # MARS: Map Artifact Rendering Service
 
-MARS is a fast, cloud-first and Kubernetes-friendly single binary for serving WMS and WMTS. It takes a novel approach to self-organizing caching on several tiers, to make scalable WMS/WMTS cheaper, faster and considerably less painful. 
+MARS is a fast, cloud-first and Kubernetes-friendly single binary for serving WMS, WMTS, and OGC API - Tiles. It takes a novel approach to self-organizing caching on several tiers, to make scalable map tile serving cheaper, faster and considerably less painful.
+
+OGC API - Tiles 1.0 (Map Tiles) is served from `/ogc/tiles/` alongside the WMS and WMTS surfaces. See [`docs/ogc-tiles.md`](docs/ogc-tiles.md) for the endpoint reference, config, conformance classes, ETag formula, and per-layer gating semantics.
 
 > [!WARNING]
 > This is a WIP. It is NOT suitable for production use. 

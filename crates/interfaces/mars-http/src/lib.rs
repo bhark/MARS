@@ -6,10 +6,24 @@
 //! /wms                                                     WMS 1.3.0
 //! /wmts                                                    WMTS 1.0.0 KVP
 //! /wmts/{Layer}/{Style}/{TMS}/{z}/{y}/{x}.{ext}            WMTS 1.0.0 REST
+//! /ogc/tiles/                                              OGC API - Tiles 1.0 landing
+//! /ogc/tiles/conformance                                   conformance declaration
+//! /ogc/tiles/api                                           OpenAPI 3.0 document
+//! /ogc/tiles/collections                                   collections list
+//! /ogc/tiles/collections/{id}                              collection metadata
+//! /ogc/tiles/collections/{id}/map/tiles                    tilesets list
+//! /ogc/tiles/collections/{id}/map/tiles/{tms}              tileset metadata
+//! /ogc/tiles/collections/{id}/map/tiles/{tms}/{z}/{r}/{c}  rendered tile
+//! /ogc/tiles/tileMatrixSets                                TMS catalog
+//! /ogc/tiles/tileMatrixSets/{tms}                          TMS document (TMS 2.0)
 //! /healthz                                                 liveness
 //! /readyz                                                  readiness (gated on a usable manifest)
 //! /metrics                                                 Prometheus scrape
 //! ```
+//!
+//! WMS, WMTS, and OGC API - Tiles share the same render pipeline; only the
+//! wire shape differs. See `docs/ogc-tiles.md` for the OGC API - Tiles
+//! surface (config, conformance, ETag formula, gating semantics).
 
 #![forbid(unsafe_code)]
 
