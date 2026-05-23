@@ -214,13 +214,13 @@ fn dimensions_flow_into_render_plan() {
     p.dimensions
         .insert(DimensionName::Elevation, DimensionValue::number(100.0).unwrap());
     let r = resolve_get_tile(p, &cfg).unwrap();
-    assert_eq!(r.plan.dimensions.len(), 2);
+    assert_eq!(r.plan.overrides.dimensions.len(), 2);
     assert!(matches!(
-        r.plan.dimensions.get(&DimensionName::Time),
+        r.plan.overrides.dimensions.get(&DimensionName::Time),
         Some(DimensionValue::Instant(_))
     ));
     assert!(matches!(
-        r.plan.dimensions.get(&DimensionName::Elevation),
+        r.plan.overrides.dimensions.get(&DimensionName::Elevation),
         Some(DimensionValue::Number(_))
     ));
 }
