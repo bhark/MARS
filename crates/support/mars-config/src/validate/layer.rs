@@ -37,9 +37,13 @@ fn validate_layer(layer: &Layer, styles: &BTreeMap<String, StyleEntry>, bands: &
     Ok(())
 }
 
-/// dimension-list validation: bucket parses, default parses, field is
-/// referenced in every binding's attribute set (so the source can project
-/// it), names are unique within the layer.
+/// dimension-list validation: bucket parses, default parses, names are
+/// unique within the layer. the dimension `field` is projected by the
+/// source adapter as a dedicated bucket column independent of the binding's
+/// `attributes` list (which only controls per-feature attribute decode), so
+/// we deliberately do not require it to appear there - that would force an
+/// otherwise-unwanted attribute decode and rule out pg types the attribute
+/// decoder doesn't (yet) handle (e.g. `timestamptz`).
 fn validate_dimensions(layer: &Layer) -> Result<(), ConfigError> {
     if layer.dimensions.is_empty() {
         return Ok(());
@@ -55,21 +59,6 @@ fn validate_dimensions(layer: &Layer) -> Result<(), ConfigError> {
         }
         dim.bucket.validate()?;
         dim.default.to_runtime()?;
-        // field must be in every binding's attributes (or be the id_column).
-        // omit the check entirely for layers with no vector bindings - this
-        // is enforced elsewhere for the kind=raster case.
-        for binding in &layer.sources {
-            let has_attr = binding.attributes.iter().any(|a| a == &dim.field)
-                || binding.id_column.as_deref() == Some(dim.field.as_str());
-            if !has_attr {
-                return Err(ConfigError::Invalid(format!(
-                    "layer {} dimension {canonical:?} field {field:?} not in binding {desc} attributes",
-                    layer.name,
-                    field = dim.field,
-                    desc = binding.source_descriptor()
-                )));
-            }
-        }
     }
     Ok(())
 }
