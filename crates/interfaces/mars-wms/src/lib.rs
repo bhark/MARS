@@ -158,21 +158,7 @@ impl WmsConfig {
         let layer_styles = cfg
             .layers
             .iter()
-            .map(|l| {
-                let names = l
-                    .classes
-                    .iter()
-                    .enumerate()
-                    .map(|(idx, c)| {
-                        if c.name.is_empty() {
-                            format!("class-{idx}")
-                        } else {
-                            c.name.clone()
-                        }
-                    })
-                    .collect();
-                (l.name.clone(), names)
-            })
+            .map(|l| (l.name.clone(), capabilities::derive_class_names(l)))
             .collect();
         let default_format = wms
             .and_then(|w| w.default_format.as_deref())

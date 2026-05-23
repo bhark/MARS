@@ -319,6 +319,25 @@ pub(super) struct StyleAd {
     pub rule: Option<String>,
 }
 
+/// Derive the advertised class-name list for a layer. Empty class names get
+/// a stable `class-{idx}` fallback so capabilities, `STYLES=` validation,
+/// and LegendURL all reference the same identifier. Single source of truth
+/// shared by [`WmsConfig::from_config`] and [`style_advertisements`].
+pub(crate) fn derive_class_names(layer: &mars_config::Layer) -> Vec<String> {
+    layer
+        .classes
+        .iter()
+        .enumerate()
+        .map(|(idx, c)| {
+            if c.name.is_empty() {
+                format!("class-{idx}")
+            } else {
+                c.name.clone()
+            }
+        })
+        .collect()
+}
+
 pub(super) fn style_advertisements(layer: &mars_config::Layer) -> Vec<StyleAd> {
     if layer.classes.is_empty() {
         return vec![StyleAd {
@@ -327,16 +346,10 @@ pub(super) fn style_advertisements(layer: &mars_config::Layer) -> Vec<StyleAd> {
             rule: None,
         }];
     }
-    layer
-        .classes
-        .iter()
-        .enumerate()
-        .map(|(idx, c)| {
-            let name = if c.name.is_empty() {
-                format!("class-{idx}")
-            } else {
-                c.name.clone()
-            };
+    derive_class_names(layer)
+        .into_iter()
+        .zip(layer.classes.iter())
+        .map(|(name, c)| {
             let title = if c.title.is_empty() {
                 name.clone()
             } else {
