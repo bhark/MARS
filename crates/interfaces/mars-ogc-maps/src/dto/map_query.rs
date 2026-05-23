@@ -13,8 +13,6 @@ pub struct GetMapQuery {
     /// CRSes and CRS84 use `east,north`.
     pub bbox: String,
     /// CRS the `bbox` coordinates are in. Defaults to `crs` when omitted.
-    /// Reprojection across CRSes is deferred; for now `bbox-crs` must equal
-    /// `crs` when both are set.
     pub bbox_crs: Option<String>,
     /// Output CRS. Defaults to OGC CRS84 (`-180..180, -90..90`).
     pub crs: Option<String>,
