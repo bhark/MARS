@@ -35,6 +35,7 @@ members = [
     "crates/testing/mars-test-support",
     "bin/mars",
     "bin/mars-import-mapfile",
+    "bin/mars-import-sld",
     "bin/mars-compile",
     "bin/mars-bin-shared",
     "bin/mars-operator",

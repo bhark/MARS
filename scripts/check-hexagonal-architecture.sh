@@ -42,7 +42,7 @@ is_interface(){ [[ "$1" == "mars-ows-common" || "$1" == "mars-wms" || "$1" == "m
 is_support()  { [[ "$1" == "mars-config" || "$1" == "mars-observability" || "$1" == "mars-proj" || "$1" == "mars-text" ]]; }
 is_testing()  { [[ "$1" == "mars-test-support" ]]; }
 
-is_bin() { [[ "$1" == "mars" || "$1" == "mars-import-mapfile" || "$1" == "mars-compile" || "$1" == "mars-bin-shared" || "$1" == "mars-operator" ]]; }
+is_bin() { [[ "$1" == "mars" || "$1" == "mars-import-mapfile" || "$1" == "mars-import-sld" || "$1" == "mars-compile" || "$1" == "mars-bin-shared" || "$1" == "mars-operator" ]]; }
 
 is_workspace_crate() {
     is_domain "$1" || is_port "$1" || is_adapter "$1" || is_app "$1" || is_interface "$1" || is_support "$1" || is_testing "$1" || is_bin "$1"

@@ -3055,6 +3055,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "mars-import-sld"
+version = "0.0.0-dev"
+dependencies = [
+ "anyhow",
+ "clap",
+ "mars-config",
+ "mars-style",
+ "mars-style-sld",
+ "mars-types",
+ "serde_json",
+ "tempfile",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "mars-observability"
 version = "0.0.0-dev"
 dependencies = [
