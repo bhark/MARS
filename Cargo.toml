@@ -25,6 +25,7 @@ members = [
     "crates/application/mars-compiler",
     "crates/application/mars-runtime",
     "crates/interfaces/mars-ows-common",
+    "crates/interfaces/mars-ogc-common",
     "crates/interfaces/mars-wms",
     "crates/interfaces/mars-wmts",
     "crates/interfaces/mars-ogc-tiles",
@@ -99,6 +100,7 @@ mars-compiler       = { path = "crates/application/mars-compiler" }
 mars-runtime        = { path = "crates/application/mars-runtime" }
 # interfaces
 mars-ows-common     = { path = "crates/interfaces/mars-ows-common" }
+mars-ogc-common     = { path = "crates/interfaces/mars-ogc-common" }
 mars-wms            = { path = "crates/interfaces/mars-wms" }
 mars-wmts           = { path = "crates/interfaces/mars-wmts" }
 mars-ogc-tiles      = { path = "crates/interfaces/mars-ogc-tiles" }

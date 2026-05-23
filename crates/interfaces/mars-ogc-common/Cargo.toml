@@ -1,0 +1,20 @@
+[package]
+name        = "mars-ogc-common"
+version.workspace      = true
+edition.workspace      = true
+license.workspace      = true
+repository.workspace   = true
+authors.workspace      = true
+publish.workspace      = true
+rust-version.workspace = true
+description = "OGC API - Common 1.0 / 2.0 shared DTOs, link relations, and media types. Substrate for every OGC API family crate."
+
+[lints]
+workspace = true
+
+[dependencies]
+serde  = { workspace = true, features = ["derive"] }
+utoipa = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

@@ -3090,6 +3090,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "mars-ogc-common"
+version = "0.0.0-dev"
+dependencies = [
+ "serde",
+ "serde_json",
+ "utoipa",
+]
+
+[[package]]
 name = "mars-ogc-tiles"
 version = "0.0.0-dev"
 dependencies = [

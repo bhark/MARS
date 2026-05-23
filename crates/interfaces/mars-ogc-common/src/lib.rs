@@ -1,0 +1,10 @@
+//! OGC API - Common 1.0 / 2.0 shared substrate. Pure DTOs + link-relation
+//! constants + media-type constants reused by every OGC API family crate
+//! (Tiles, Maps, Styles, ...). No HTTP, no parsing, no JSON building - those
+//! live in the per-protocol interface crates.
+
+#![forbid(unsafe_code)]
+
+pub mod dto;
+pub mod media;
+pub mod rels;
