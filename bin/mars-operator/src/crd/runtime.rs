@@ -61,6 +61,80 @@ pub(crate) struct RuntimeSpec {
     /// spec; clearing it restores the default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) pod_disruption_budget: Option<PodDisruptionBudgetSpec>,
+
+    /// Pod lifecycle / drain knobs. `preStopSleepSeconds` gives the kubelet
+    /// time to depopulate Service endpoints before the container sees
+    /// SIGTERM (so in-flight tile requests are not steered into a draining
+    /// pod). `terminationGracePeriodSeconds` is the cap on the whole
+    /// SIGTERM->SIGKILL window and must be strictly greater than the
+    /// preStop sleep so the binary actually gets a chance to drain.
+    #[serde(default)]
+    pub(crate) lifecycle: LifecycleSpec,
+
+    /// Startup probe gates readiness past cold-fetch. The runtime can take
+    /// noticeable time on the first manifest pull + cache warm; without a
+    /// startup probe the kubelet would either restart the pod (if
+    /// liveness's failure budget is too small) or hold readiness flapping.
+    /// Defaults give a generous (5 min) window for cold start.
+    #[serde(default)]
+    pub(crate) startup_probe: StartupProbeSpec,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct LifecycleSpec {
+    #[serde(default = "default_pre_stop_sleep_seconds")]
+    pub(crate) pre_stop_sleep_seconds: i64,
+    #[serde(default = "default_termination_grace_period_seconds")]
+    pub(crate) termination_grace_period_seconds: i64,
+}
+
+impl Default for LifecycleSpec {
+    fn default() -> Self {
+        Self {
+            pre_stop_sleep_seconds: default_pre_stop_sleep_seconds(),
+            termination_grace_period_seconds: default_termination_grace_period_seconds(),
+        }
+    }
+}
+
+fn default_pre_stop_sleep_seconds() -> i64 {
+    // long enough for the slowest Service-endpoints reconcile + iptables
+    // sync on a busy node; short enough that rolling deploys stay snappy.
+    10
+}
+
+fn default_termination_grace_period_seconds() -> i64 {
+    // pre-stop sleep + a conservative drain budget for in-flight tile
+    // renders (heavy raster + many features can run several seconds each).
+    60
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct StartupProbeSpec {
+    #[serde(default = "default_startup_period_seconds")]
+    pub(crate) period_seconds: i32,
+    #[serde(default = "default_startup_failure_threshold")]
+    pub(crate) failure_threshold: i32,
+}
+
+impl Default for StartupProbeSpec {
+    fn default() -> Self {
+        Self {
+            period_seconds: default_startup_period_seconds(),
+            failure_threshold: default_startup_failure_threshold(),
+        }
+    }
+}
+
+fn default_startup_period_seconds() -> i32 {
+    5
+}
+
+fn default_startup_failure_threshold() -> i32 {
+    // 5s * 60 = 300s cold-start budget (cache warm + first manifest fetch).
+    60
 }
 
 /// Schema-friendly mirror of the relevant subset of upstream

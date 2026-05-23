@@ -333,6 +333,124 @@ fn build_projects_dsn_env_when_live_db_needed() {
 }
 
 #[test]
+fn build_emits_startup_probe_with_default_budget() {
+    let cr = test_support::cr("demo", "svc-ns");
+    let dep = build(
+        &cr,
+        "abc",
+        false,
+        false,
+        test_support::TEST_IMAGE,
+        &[],
+        test_support::owner_ref(),
+    )
+    .unwrap();
+    let container = &test_support::pod_spec(&dep).containers[0];
+    let probe = container.startup_probe.as_ref().unwrap();
+    let http_get = probe.http_get.as_ref().unwrap();
+    assert_eq!(http_get.path.as_deref(), Some("/readyz"));
+    assert_eq!(probe.period_seconds, Some(5));
+    assert_eq!(probe.failure_threshold, Some(60));
+}
+
+#[test]
+fn build_readiness_probe_uses_tight_failure_threshold() {
+    // startup absorbs cold-fetch so readiness must page quickly when a
+    // running pod stops being ready.
+    let cr = test_support::cr("demo", "svc-ns");
+    let dep = build(
+        &cr,
+        "abc",
+        false,
+        false,
+        test_support::TEST_IMAGE,
+        &[],
+        test_support::owner_ref(),
+    )
+    .unwrap();
+    let container = &test_support::pod_spec(&dep).containers[0];
+    let probe = container.readiness_probe.as_ref().unwrap();
+    assert_eq!(probe.period_seconds, Some(5));
+    assert_eq!(probe.failure_threshold, Some(3));
+}
+
+#[test]
+fn build_emits_prestop_sleep_and_termination_grace() {
+    let cr = test_support::cr("demo", "svc-ns");
+    let dep = build(
+        &cr,
+        "abc",
+        false,
+        false,
+        test_support::TEST_IMAGE,
+        &[],
+        test_support::owner_ref(),
+    )
+    .unwrap();
+    let pod = test_support::pod_spec(&dep);
+    assert_eq!(pod.termination_grace_period_seconds, Some(60));
+    let lifecycle = pod.containers[0].lifecycle.as_ref().unwrap();
+    let pre_stop = lifecycle.pre_stop.as_ref().unwrap();
+    let sleep = pre_stop.sleep.as_ref().unwrap();
+    assert_eq!(sleep.seconds, 10);
+    assert!(pre_stop.exec.is_none());
+}
+
+#[test]
+fn build_omits_lifecycle_when_pre_stop_sleep_zero() {
+    let mut cr = test_support::cr("demo", "svc-ns");
+    cr.spec.runtime.lifecycle.pre_stop_sleep_seconds = 0;
+    let dep = build(
+        &cr,
+        "abc",
+        false,
+        false,
+        test_support::TEST_IMAGE,
+        &[],
+        test_support::owner_ref(),
+    )
+    .unwrap();
+    let container = &test_support::pod_spec(&dep).containers[0];
+    assert!(container.lifecycle.is_none());
+}
+
+#[test]
+fn build_honours_overridden_startup_and_lifecycle_knobs() {
+    let mut cr = test_support::cr("demo", "svc-ns");
+    cr.spec.runtime.startup_probe.period_seconds = 2;
+    cr.spec.runtime.startup_probe.failure_threshold = 150;
+    cr.spec.runtime.lifecycle.pre_stop_sleep_seconds = 25;
+    cr.spec.runtime.lifecycle.termination_grace_period_seconds = 120;
+    let dep = build(
+        &cr,
+        "abc",
+        false,
+        false,
+        test_support::TEST_IMAGE,
+        &[],
+        test_support::owner_ref(),
+    )
+    .unwrap();
+    let pod = test_support::pod_spec(&dep);
+    let container = &pod.containers[0];
+    let probe = container.startup_probe.as_ref().unwrap();
+    assert_eq!(probe.period_seconds, Some(2));
+    assert_eq!(probe.failure_threshold, Some(150));
+    assert_eq!(pod.termination_grace_period_seconds, Some(120));
+    let sleep = container
+        .lifecycle
+        .as_ref()
+        .unwrap()
+        .pre_stop
+        .as_ref()
+        .unwrap()
+        .sleep
+        .as_ref()
+        .unwrap();
+    assert_eq!(sleep.seconds, 25);
+}
+
+#[test]
 fn build_dsn_env_matches_compiler_when_both_serve_live_db() {
     use crate::children::compiler;
     let cr = test_support::cr("demo", "svc-ns");

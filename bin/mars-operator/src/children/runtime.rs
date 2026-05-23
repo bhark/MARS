@@ -5,9 +5,9 @@ use std::collections::BTreeMap;
 
 use k8s_openapi::api::apps::v1::{Deployment, DeploymentSpec};
 use k8s_openapi::api::core::v1::{
-    ConfigMapVolumeSource, Container, ContainerPort, EphemeralVolumeSource, HTTPGetAction, PersistentVolumeClaimSpec,
-    PersistentVolumeClaimTemplate, PersistentVolumeClaimVolumeSource, PodSpec, PodTemplateSpec, Probe, Volume,
-    VolumeMount, VolumeResourceRequirements,
+    ConfigMapVolumeSource, Container, ContainerPort, EphemeralVolumeSource, HTTPGetAction, Lifecycle,
+    LifecycleHandler, PersistentVolumeClaimSpec, PersistentVolumeClaimTemplate, PersistentVolumeClaimVolumeSource,
+    PodSpec, PodTemplateSpec, Probe, SleepAction, Volume, VolumeMount, VolumeResourceRequirements,
 };
 use k8s_openapi::apimachinery::pkg::api::resource::Quantity;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::{LabelSelector, ObjectMeta, OwnerReference};
@@ -119,6 +119,19 @@ pub(crate) fn build(
     volumes.extend(extra_volumes(&cr.spec.runtime.extra_volumes)?);
     mounts.extend(extra_volume_mounts(&cr.spec.runtime.extra_volume_mounts)?);
 
+    // startup gates cold-fetch (first manifest pull + cache warm). once it
+    // succeeds, readiness uses tight thresholds so a wedged pod is yanked
+    // from Service endpoints quickly.
+    let probe_startup = Probe {
+        http_get: Some(HTTPGetAction {
+            path: Some("/readyz".into()),
+            port: IntOrString::String("http".into()),
+            ..Default::default()
+        }),
+        period_seconds: Some(cr.spec.runtime.startup_probe.period_seconds),
+        failure_threshold: Some(cr.spec.runtime.startup_probe.failure_threshold),
+        ..Default::default()
+    };
     let probe_readiness = Probe {
         http_get: Some(HTTPGetAction {
             path: Some("/readyz".into()),
@@ -126,7 +139,7 @@ pub(crate) fn build(
             ..Default::default()
         }),
         period_seconds: Some(5),
-        failure_threshold: Some(24),
+        failure_threshold: Some(3),
         ..Default::default()
     };
     let probe_liveness = Probe {
@@ -139,6 +152,19 @@ pub(crate) fn build(
         failure_threshold: Some(6),
         ..Default::default()
     };
+
+    // preStop sleeps before SIGTERM so kube-proxy / ingress controllers
+    // have time to drop the pod from Service endpoints. native SleepAction
+    // is required because the runtime image is distroless (no /bin/sh).
+    // requires kube 1.30+ for the PodLifecycleSleepAction feature gate.
+    let pre_stop_sleep = cr.spec.runtime.lifecycle.pre_stop_sleep_seconds;
+    let lifecycle = (pre_stop_sleep > 0).then(|| Lifecycle {
+        pre_stop: Some(LifecycleHandler {
+            sleep: Some(SleepAction { seconds: pre_stop_sleep }),
+            ..Default::default()
+        }),
+        ..Default::default()
+    });
 
     let container = Container {
         name: "runtime".into(),
@@ -160,8 +186,10 @@ pub(crate) fn build(
             protocol: Some("TCP".into()),
             ..Default::default()
         }]),
+        startup_probe: Some(probe_startup),
         readiness_probe: Some(probe_readiness),
         liveness_probe: Some(probe_liveness),
+        lifecycle,
         resources: cr.spec.runtime.resources.as_ref().map(resource_requirements),
         security_context: Some(container_security_context()),
         volume_mounts: Some(mounts),
@@ -198,6 +226,9 @@ pub(crate) fn build(
                     node_selector: optional_btree_map(&cr.spec.runtime.node_selector),
                     tolerations: optional_tolerations(&cr.spec.runtime.tolerations),
                     affinity: optional_affinity(cr.spec.runtime.affinity.as_ref())?,
+                    termination_grace_period_seconds: Some(
+                        cr.spec.runtime.lifecycle.termination_grace_period_seconds,
+                    ),
                     ..Default::default()
                 }),
             },
