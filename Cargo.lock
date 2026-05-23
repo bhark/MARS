@@ -3350,6 +3350,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "mars-style-sld"
+version = "0.0.0-dev"
+dependencies = [
+ "mars-expr",
+ "mars-style",
+ "quick-xml 0.40.1",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.18",
+ "tracing",
+]
+
+[[package]]
 name = "mars-test-support"
 version = "0.0.0-dev"
 dependencies = [
@@ -4378,6 +4391,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2474bd2e5029e7ccb6abb2ba48cf2383a333851dedf495901544281590c7da7f"
 dependencies = [
  "memchr",
+ "serde",
 ]
 
 [[package]]

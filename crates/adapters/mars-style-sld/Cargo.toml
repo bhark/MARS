@@ -1,0 +1,24 @@
+[package]
+name        = "mars-style-sld"
+version.workspace = true
+edition.workspace     = true
+license.workspace     = true
+repository.workspace  = true
+authors.workspace     = true
+publish.workspace     = true
+rust-version.workspace = true
+description = "SLD 1.0.0 / 1.1.0 and SE 1.1.0 import adapter. Transpiles SLD XML to mars-style."
+
+[lints]
+workspace = true
+
+[dependencies]
+mars-style = { workspace = true }
+mars-expr  = { workspace = true }
+quick-xml  = { workspace = true, features = ["serialize"] }
+serde      = { workspace = true }
+thiserror  = { workspace = true }
+tracing    = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }
