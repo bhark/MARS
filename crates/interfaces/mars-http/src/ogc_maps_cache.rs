@@ -5,9 +5,11 @@
 //! style, bbox, crs, dimensions, format, transparency). Metadata ETags hash
 //! the rendered JSON body directly.
 
+use std::collections::BTreeMap;
+
 use mars_ogc_maps::OgcMapsConfig;
 use mars_style::Colour;
-use mars_types::{Bbox, CrsCode, ImageFormat};
+use mars_types::{Bbox, CrsCode, DimensionName, DimensionValue, ImageFormat};
 
 use crate::state::AppState;
 
@@ -15,6 +17,11 @@ use crate::state::AppState;
 /// manifest version and every input that affects the rendered bytes. Two
 /// requests with identical inputs produce identical validators across
 /// replicas. Truncated to 16 hex digits = 64 bits.
+///
+/// Dimensions are folded in deterministically (BTreeMap iteration order =
+/// sorted by canonical name) AFTER the existing fields so prior validators
+/// stay backward-compatible for dimension-free requests via the
+/// dimension-block sentinel.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn map_etag(
     state: &AppState,
@@ -28,6 +35,7 @@ pub(crate) fn map_etag(
     fmt: ImageFormat,
     transparent: bool,
     bgcolor: Option<Colour>,
+    dimensions: &BTreeMap<DimensionName, DimensionValue>,
 ) -> String {
     let manifest_version = state.runtime.current_manifest_version().unwrap_or(0);
     let mut h = blake3::Hasher::new();
@@ -52,6 +60,26 @@ pub(crate) fn map_etag(
     h.update(&[u8::from(transparent)]);
     if let Some(c) = bgcolor {
         h.update(&[c.r, c.g, c.b, c.a]);
+    }
+    h.update(b"|DIMS|");
+    for (name, value) in dimensions {
+        h.update(name.wire_name().as_bytes());
+        h.update(b"=");
+        match value {
+            DimensionValue::Instant(ms) => {
+                h.update(b"i");
+                h.update(&ms.to_le_bytes());
+            }
+            DimensionValue::Number(n) => {
+                h.update(b"n");
+                h.update(&n.to_le_bytes());
+            }
+            DimensionValue::Text(s) => {
+                h.update(b"t");
+                h.update(s.as_bytes());
+            }
+        }
+        h.update(b"|");
     }
     format!("\"{}\"", &h.finalize().to_hex().as_str()[..16])
 }

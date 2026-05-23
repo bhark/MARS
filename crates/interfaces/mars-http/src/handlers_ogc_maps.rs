@@ -354,6 +354,7 @@ async fn render_map(
         fmt,
         transparent,
         bgcolor,
+        &plan.overrides.dimensions,
     );
     let max_age = state.ogc_maps_cfg.map_cache_max_age_seconds;
     if if_none_match_hits(headers, &etag) {
