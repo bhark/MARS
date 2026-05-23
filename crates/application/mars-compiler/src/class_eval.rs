@@ -12,7 +12,7 @@
 //! path against fetched rows.
 
 use mars_artifact::{FeatureGeom, GeomKind, LabelCandidate, LabelShape};
-use mars_expr::{AttributeAccess, Expr, Literal, Segment, Template, eval};
+use mars_expr::{AttributeAccess, Expr, Literal, Template, eval, eval_template};
 use mars_source::AttrValue;
 use mars_style::{LabelSurvival, Placement, PolygonStrategy};
 
@@ -108,7 +108,7 @@ pub fn emit_label_candidate<A: AttributeAccess>(
     if u32::from(spec.priority) < min_priority {
         return None;
     }
-    let text = expand_template(spec.text, attrs).ok()?;
+    let text = expand_template(spec.text, attrs)?;
     let shape = label_shape_from_geom(feature, spec.placement)?;
     Some(LabelCandidate {
         feature_idx,
@@ -120,23 +120,16 @@ pub fn emit_label_candidate<A: AttributeAccess>(
     })
 }
 
-fn expand_template<A: AttributeAccess>(t: &Template, attrs: &A) -> Result<String, ()> {
-    // mars_expr::eval_template returns ExprError on missing idents; we treat
-    // any failure as "drop this candidate" rather than abort the page.
-    let mut out = String::new();
-    for seg in &t.segments {
-        match seg {
-            Segment::Literal(s) => out.push_str(s),
-            Segment::Ident(name) => match attrs.get(name) {
-                Some(Literal::Null) | None => return Err(()),
-                Some(Literal::Bool(b)) => out.push_str(if b { "true" } else { "false" }),
-                Some(Literal::Int(i)) => out.push_str(&i.to_string()),
-                Some(Literal::Float(f)) => out.push_str(&f.to_string()),
-                Some(Literal::String(s)) => out.push_str(&s),
-            },
-        }
+// forgiving: missing/null idents render as empty (matches `eval_template`
+// semantics, allowing multi-component templates like `{name} ({pop})` to
+// survive sparse rows). drop only when the entire expansion is whitespace
+// since a blank label is never worth emitting.
+fn expand_template<A: AttributeAccess>(t: &Template, attrs: &A) -> Option<String> {
+    let out = eval_template(t, attrs).ok()?;
+    if out.chars().all(char::is_whitespace) {
+        return None;
     }
-    Ok(out)
+    Some(out)
 }
 
 fn label_shape_from_geom(feature: &FeatureGeom, placement: &Placement) -> Option<LabelShape> {

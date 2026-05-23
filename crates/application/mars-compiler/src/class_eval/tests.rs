@@ -142,3 +142,77 @@ fn line_with_line_placement_emits_polyline() {
         _ => panic!("expected polyline"),
     }
 }
+
+#[test]
+fn multi_component_template_substitutes_each_field() {
+    let f = feature(1, GeomKind::Point((0.0, 0.0)), [0.0, 0.0, 0.0, 0.0]);
+    let row = vec![
+        ("name".into(), AttrValue::String("Vaduz".into())),
+        ("population".into(), AttrValue::Int(5400)),
+    ];
+    let attrs = RowAttrs::new(&row);
+    let template = parse_template("{name} ({population})").unwrap();
+    let placement = Placement::Point;
+    let spec = LabelSpec {
+        priority: 0,
+        text: &template,
+        placement: &placement,
+        style_ref_idx: 0,
+    };
+    let cand = emit_label_candidate(&f, Some(0), &attrs, &spec, LabelSurvival::Independent, 0).unwrap();
+    assert_eq!(cand.text, "Vaduz (5400)");
+}
+
+#[test]
+fn multi_component_template_renders_missing_idents_as_empty() {
+    let f = feature(1, GeomKind::Point((0.0, 0.0)), [0.0, 0.0, 0.0, 0.0]);
+    let row = vec![("name".into(), AttrValue::String("Schaan".into()))];
+    let attrs = RowAttrs::new(&row);
+    let template = parse_template("{name} ({population})").unwrap();
+    let placement = Placement::Point;
+    let spec = LabelSpec {
+        priority: 0,
+        text: &template,
+        placement: &placement,
+        style_ref_idx: 0,
+    };
+    let cand = emit_label_candidate(&f, Some(0), &attrs, &spec, LabelSurvival::Independent, 0).unwrap();
+    assert_eq!(cand.text, "Schaan ()");
+}
+
+#[test]
+fn template_with_all_idents_blank_drops_candidate() {
+    let f = feature(1, GeomKind::Point((0.0, 0.0)), [0.0, 0.0, 0.0, 0.0]);
+    let row = vec![("name".into(), AttrValue::Null)];
+    let attrs = RowAttrs::new(&row);
+    let template = parse_template("  {name}  ").unwrap();
+    let placement = Placement::Point;
+    let spec = LabelSpec {
+        priority: 0,
+        text: &template,
+        placement: &placement,
+        style_ref_idx: 0,
+    };
+    let cand = emit_label_candidate(&f, Some(0), &attrs, &spec, LabelSurvival::Independent, 0);
+    assert!(cand.is_none());
+}
+
+#[test]
+fn template_preserves_explicit_newline() {
+    let f = feature(1, GeomKind::Point((0.0, 0.0)), [0.0, 0.0, 0.0, 0.0]);
+    let row = vec![
+        ("name".into(), AttrValue::String("Vaduz".into())),
+        ("population".into(), AttrValue::Int(5400)),
+    ];
+    let attrs = RowAttrs::new(&row);
+    let template = parse_template("{name}\n{population}").unwrap();
+    let placement = Placement::Point;
+    let spec = LabelSpec {
+        priority: 0,
+        text: &template,
+        placement: &placement,
+        style_ref_idx: 0,
+    };
+    let cand = emit_label_candidate(&f, Some(0), &attrs, &spec, LabelSurvival::Independent, 0).unwrap();
+    assert_eq!(cand.text, "Vaduz\n5400");
+}
