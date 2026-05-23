@@ -3076,6 +3076,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "mars-definition-source-oci"
+version = "0.0.0-dev"
+dependencies = [
+ "async-trait",
+ "bytes",
+ "flate2",
+ "futures-core",
+ "futures-util",
+ "mars-definition-source",
+ "reqwest 0.13.3",
+ "serde",
+ "serde_json",
+ "sha2 0.11.0",
+ "tar",
+ "thiserror 2.0.18",
+ "tokio",
+ "tokio-stream",
+ "tracing",
+]
+
+[[package]]
 name = "mars-definition-source-s3"
 version = "0.0.0-dev"
 dependencies = [
@@ -5087,6 +5108,9 @@ dependencies = [
  "rustls",
  "rustls-pki-types",
  "rustls-platform-verifier",
+ "serde",
+ "serde_json",
+ "serde_urlencoded",
  "sync_wrapper",
  "tokio",
  "tokio-rustls",
