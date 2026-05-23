@@ -3,9 +3,10 @@
 //! plus a list-level `self` link.
 
 use mars_config::Config;
+use mars_ogc_common::PublicRoot;
 use mars_ogc_common::dto::links::Link;
-use mars_ogc_common::media::MEDIA_JSON;
-use mars_ogc_common::rels::{REL_DATA, REL_MAP, REL_SELF, REL_STYLESHEET};
+use mars_ogc_common::media::{MEDIA_GEOJSON, MEDIA_GML32, MEDIA_JSON};
+use mars_ogc_common::rels::{REL_ALTERNATE, REL_DATA, REL_ITEMS, REL_MAP, REL_SELF, REL_STYLESHEET};
 use serde_json::Value;
 
 use crate::OgcStylesConfig;
@@ -14,12 +15,16 @@ use crate::parse::get_style::NATIVE_STYLE_MIME;
 use crate::prepare::get_style::layers_using_style;
 
 const MIME_PNG: &str = "image/png";
+// wfs gml output format requested by the cross-protocol link
+const WFS_GML32_OUTPUT_FORMAT: &str = "application/gml+xml;version=3.2";
 
 #[must_use]
 pub fn build_styles_list_json(cfg: &Config, ogc_cfg: &OgcStylesConfig, base_url: &str) -> Value {
-    let root = sibling_root(base_url);
+    let root = PublicRoot::from_protocol_base(base_url, "/ogc/styles");
     let tiles_enabled = cfg.interfaces.ogc_tiles.as_ref().is_some_and(|c| c.enabled);
     let maps_enabled = cfg.interfaces.ogc_maps.as_ref().is_some_and(|c| c.enabled);
+    let features_enabled = cfg.interfaces.ogc_features.enabled;
+    let wfs_enabled = cfg.interfaces.wfs.enabled;
     let mut styles: Vec<StyleSummary> = Vec::new();
     for id in cfg.styles.keys() {
         if !ogc_cfg.is_exposed(id) {
@@ -35,20 +40,43 @@ pub fn build_styles_list_json(cfg: &Config, ogc_cfg: &OgcStylesConfig, base_url:
                 .with_type(NATIVE_STYLE_MIME)
                 .with_title("Style document"),
         ];
-        if tiles_enabled || maps_enabled {
+        if tiles_enabled || maps_enabled || features_enabled || wfs_enabled {
             for layer in layers_using_style(cfg, id) {
                 if tiles_enabled {
                     links.push(
-                        Link::new(format!("{root}/ogc/tiles/collections/{layer}"), REL_DATA)
+                        Link::new(format!("{}/collections/{layer}", root.tiles()), REL_DATA)
                             .with_type(MEDIA_JSON)
                             .with_title(format!("Tiled layer using this style: {layer}")),
                     );
                 }
                 if maps_enabled {
                     links.push(
-                        Link::new(format!("{root}/ogc/maps/collections/{layer}/map"), REL_MAP)
+                        Link::new(format!("{}/collections/{layer}/map", root.maps()), REL_MAP)
                             .with_type(MIME_PNG)
                             .with_title(format!("Rendered map for layer: {layer}")),
+                    );
+                }
+                if features_enabled {
+                    links.push(
+                        Link::new(
+                            format!("{}/ogc/features/collections/{layer}/items", root.as_str()),
+                            REL_ITEMS,
+                        )
+                        .with_type(MEDIA_GEOJSON)
+                        .with_title(format!("Features for layer: {layer}")),
+                    );
+                }
+                if wfs_enabled {
+                    links.push(
+                        Link::new(
+                            format!(
+                                "{}/wfs?service=WFS&version=2.0.0&request=GetFeature&typeNames={layer}&outputFormat={WFS_GML32_OUTPUT_FORMAT}",
+                                root.as_str()
+                            ),
+                            REL_ALTERNATE,
+                        )
+                        .with_type(MEDIA_GML32)
+                        .with_title(format!("GML 3.2 features via WFS for layer: {layer}")),
                     );
                 }
             }
@@ -68,10 +96,4 @@ pub fn build_styles_list_json(cfg: &Config, ogc_cfg: &OgcStylesConfig, base_url:
         ],
     };
     serde_json::to_value(list).unwrap_or(Value::Null)
-}
-
-/// strip the known `/ogc/styles` suffix so cross-protocol links can target
-/// sibling endpoints under the same public root.
-fn sibling_root(base_url: &str) -> &str {
-    base_url.strip_suffix("/ogc/styles").unwrap_or(base_url)
 }

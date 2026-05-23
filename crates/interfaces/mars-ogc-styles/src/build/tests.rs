@@ -351,6 +351,160 @@ fn styles_list_no_cross_links_when_targets_disabled() {
     assert!(!rels.contains(&"http://www.opengis.net/def/rel/ogc/1.0/map"));
 }
 
+fn cfg_two_layers_with_feature_siblings(features_enabled: bool, wfs_enabled: bool) -> mars_config::Config {
+    let parts = [
+        features_enabled.then_some("ogc_features: { enabled: true }"),
+        wfs_enabled.then_some("wfs: { enabled: true }"),
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>()
+    .join(", ");
+    let interfaces = if parts.is_empty() {
+        "{}".to_owned()
+    } else {
+        format!("{{ {parts} }}")
+    };
+    let yaml = format!(
+        r##"
+service: {{ name: t, title: "T", abstract: "", contact_email: ops@x }}
+sources:
+  - {{ id: default, type: postgis, dsn: "postgres://x", native_crs: EPSG:25832 }}
+artifacts:
+  store: {{ type: fs, path: /tmp }}
+  cache: {{ path: /tmp/c, max_size: 1GiB }}
+scales:
+  bands: [{{ name: hi, max_denom_exclusive: 25000 }}]
+interfaces: {interfaces}
+reprojection:
+  allowlist: [EPSG:25832]
+styles:
+  road_red: {{ type: polygon, fill: "#ff0000" }}
+layers:
+  - name: alpha
+    title: "Alpha"
+    type: polygon
+    sources:
+      - {{ kind: postgis_table, from: t, geometry_column: g }}
+    classes:
+      - {{ name: c, style: {{ type: ref, name: road_red }} }}
+  - name: bravo
+    title: "Bravo"
+    type: polygon
+    sources:
+      - {{ kind: postgis_table, from: t, geometry_column: g }}
+    classes:
+      - {{ name: c, style: {{ type: ref, name: road_red }} }}
+"##
+    );
+    serde_yaml_ng::from_str(&yaml).unwrap()
+}
+
+#[test]
+fn style_metadata_no_feature_protocol_links_when_disabled() {
+    let c = cfg_two_layers_with_feature_siblings(false, false);
+    let v = build_style_metadata_json(&c, "road_red", "https://x/ogc/styles").unwrap();
+    let rels: Vec<&str> = v["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|l| l["rel"].as_str())
+        .collect();
+    assert!(!rels.contains(&"items"));
+    let has_gml_alt = v["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|l| l["rel"] == "alternate" && l["type"] == "application/gml+xml;version=3.2");
+    assert!(!has_gml_alt);
+}
+
+#[test]
+fn style_metadata_emits_items_link_per_layer_when_features_enabled() {
+    let c = cfg_two_layers_with_feature_siblings(true, false);
+    let v = build_style_metadata_json(&c, "road_red", "https://x/ogc/styles").unwrap();
+    let hrefs: Vec<&str> = v["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|l| l["rel"] == "items")
+        .filter_map(|l| l["href"].as_str())
+        .collect();
+    assert_eq!(
+        hrefs,
+        vec![
+            "https://x/ogc/features/collections/alpha/items",
+            "https://x/ogc/features/collections/bravo/items",
+        ]
+    );
+}
+
+#[test]
+fn style_metadata_emits_wfs_alternate_link_per_layer_when_wfs_enabled() {
+    let c = cfg_two_layers_with_feature_siblings(false, true);
+    let v = build_style_metadata_json(&c, "road_red", "https://x/ogc/styles").unwrap();
+    let hrefs: Vec<&str> = v["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|l| l["rel"] == "alternate" && l["type"] == "application/gml+xml;version=3.2")
+        .filter_map(|l| l["href"].as_str())
+        .collect();
+    assert_eq!(hrefs.len(), 2);
+    assert!(hrefs.iter().any(|h| h.contains("typeNames=alpha")));
+    assert!(hrefs.iter().any(|h| h.contains("typeNames=bravo")));
+    for h in &hrefs {
+        assert!(h.starts_with("https://x/wfs?"));
+        assert!(h.contains("outputFormat=application/gml+xml;version=3.2"));
+    }
+}
+
+#[test]
+fn styles_list_no_feature_protocol_links_when_disabled() {
+    let c = cfg_two_layers_with_feature_siblings(false, false);
+    let v = build_styles_list_json(&c, &open_ogc_cfg(), "https://x/ogc/styles");
+    let style = v["styles"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["id"] == "road_red")
+        .unwrap();
+    let rels: Vec<&str> = style["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|l| l["rel"].as_str())
+        .collect();
+    assert!(!rels.contains(&"items"));
+}
+
+#[test]
+fn styles_list_emits_features_and_wfs_cross_links_when_both_enabled() {
+    let c = cfg_two_layers_with_feature_siblings(true, true);
+    let v = build_styles_list_json(&c, &open_ogc_cfg(), "https://x/ogc/styles");
+    let style = v["styles"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["id"] == "road_red")
+        .unwrap();
+    let rels: Vec<&str> = style["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|l| l["rel"].as_str())
+        .collect();
+    let n_items = rels.iter().filter(|r| **r == "items").count();
+    let n_alt_gml = style["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|l| l["rel"] == "alternate" && l["type"] == "application/gml+xml;version=3.2")
+        .count();
+    assert_eq!(n_items, 2);
+    assert_eq!(n_alt_gml, 2);
+}
+
 #[test]
 fn styles_list_emits_per_layer_cross_links_when_targets_enabled() {
     let c = cfg_two_layers_with_interfaces(true, true);
@@ -377,4 +531,45 @@ fn styles_list_emits_per_layer_cross_links_when_targets_enabled() {
         .count();
     assert_eq!(n_data, 2);
     assert_eq!(n_map, 2);
+}
+
+#[test]
+fn cross_protocol_links_well_formed_for_both_base_shapes() {
+    // public_root normalises trailing slashes; cross-protocol hrefs must
+    // stay identical across base URL shapes and never grow double-slashes.
+    let c = cfg_two_layers_with_interfaces(true, true);
+    let expected_data = ["https://x/ogc/tiles/collections/alpha", "https://x/ogc/tiles/collections/bravo"];
+    let expected_map = [
+        "https://x/ogc/maps/collections/alpha/map",
+        "https://x/ogc/maps/collections/bravo/map",
+    ];
+    let cross_rels = [
+        "http://www.opengis.net/def/rel/ogc/1.0/data",
+        "http://www.opengis.net/def/rel/ogc/1.0/map",
+    ];
+    for base in ["https://x/ogc/styles", "https://x/ogc/styles/"] {
+        let v = build_style_metadata_json(&c, "road_red", base).unwrap();
+        let links = v["links"].as_array().unwrap();
+        for link in links {
+            let rel = link["rel"].as_str().unwrap_or("");
+            if !cross_rels.contains(&rel) {
+                continue;
+            }
+            let href = link["href"].as_str().unwrap();
+            let scheme_split = href.split_once("://").map_or(href, |(_, rest)| rest);
+            assert!(!scheme_split.contains("//"), "double-slash in {href} for base {base}");
+        }
+        let data_hrefs: Vec<&str> = links
+            .iter()
+            .filter(|l| l["rel"] == cross_rels[0])
+            .filter_map(|l| l["href"].as_str())
+            .collect();
+        let map_hrefs: Vec<&str> = links
+            .iter()
+            .filter(|l| l["rel"] == cross_rels[1])
+            .filter_map(|l| l["href"].as_str())
+            .collect();
+        assert_eq!(data_hrefs, expected_data, "data hrefs differ for base {base}");
+        assert_eq!(map_hrefs, expected_map, "map hrefs differ for base {base}");
+    }
 }
