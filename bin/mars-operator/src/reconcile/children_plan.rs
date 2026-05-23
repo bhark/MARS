@@ -60,12 +60,21 @@ impl ChildrenPlan {
 
         let artifact_store_pvc = fs_store.then(|| build_artifact_store_pvc(svc_name, ns, owner_ref.clone()));
 
+        let runtime_needs_live_db = runtime_needs_live_db(config);
+
         let compiler = compiler::build(cr, &checksum, fs_store, runtime_image, credentials, owner_ref.clone())?;
         let compiler_service = compiler_service::build(cr, owner_ref.clone())?;
         let compiler_service_monitor = service_monitor::build_compiler(cr, owner_ref.clone())?;
 
-        let runtime_deployment =
-            runtime::build(cr, &checksum, fs_store, runtime_image, credentials, owner_ref.clone())?;
+        let runtime_deployment = runtime::build(
+            cr,
+            &checksum,
+            fs_store,
+            runtime_needs_live_db,
+            runtime_image,
+            credentials,
+            owner_ref.clone(),
+        )?;
         let runtime_service = service::build(cr, owner_ref.clone())?;
         let runtime_service_monitor = service_monitor::build_runtime(cr, owner_ref.clone())?;
         let runtime_pdb = pdb::build(cr, owner_ref)?;
@@ -132,3 +141,26 @@ fn build_artifact_store_pvc(svc_name: &str, ns: Option<&str>, owner_ref: OwnerRe
         owner_ref,
     )
 }
+
+/// runtime is artifact-only by default; wfs / ogc-features promote it to also
+/// query live postgres, which requires the same DSN secrets the compiler gets.
+/// inspecting the composed `Config` (already serialised to JSON for the
+/// ConfigMap) keeps the decision in one place without re-parsing typed config.
+fn runtime_needs_live_db(config: &JsonValue) -> bool {
+    let interfaces = match config.get("interfaces") {
+        Some(v) => v,
+        None => return false,
+    };
+    interface_enabled(interfaces, "wfs") || interface_enabled(interfaces, "ogc_features")
+}
+
+fn interface_enabled(interfaces: &JsonValue, key: &str) -> bool {
+    interfaces
+        .get(key)
+        .and_then(|v| v.get("enabled"))
+        .and_then(JsonValue::as_bool)
+        .unwrap_or(false)
+}
+
+#[cfg(test)]
+mod tests;

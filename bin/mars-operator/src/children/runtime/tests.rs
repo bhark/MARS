@@ -10,6 +10,7 @@ fn build_sets_replicas_and_selector() {
         &cr,
         "abc123",
         false,
+        false,
         test_support::TEST_IMAGE,
         &[],
         test_support::owner_ref(),
@@ -36,6 +37,7 @@ fn build_propagates_config_checksum_to_pod_template_annotation() {
     let dep = build(
         &cr,
         "deadbeef",
+        false,
         false,
         test_support::TEST_IMAGE,
         &[],
@@ -65,6 +67,7 @@ fn build_appends_extra_volumes_and_mounts_after_managed_entries() {
     let dep = build(
         &cr,
         "deadbeef",
+        false,
         false,
         test_support::TEST_IMAGE,
         &[],
@@ -99,6 +102,7 @@ fn build_projects_runtime_password_env_for_single_source() {
         &cr,
         "abc",
         false,
+        true,
         test_support::TEST_IMAGE,
         &creds,
         test_support::owner_ref(),
@@ -126,6 +130,7 @@ fn build_projects_only_suffixed_env_for_multiple_sources() {
         &cr,
         "abc",
         false,
+        true,
         test_support::TEST_IMAGE,
         &creds,
         test_support::owner_ref(),
@@ -153,6 +158,7 @@ fn build_projects_artifact_store_credentials_envfrom_when_set() {
         &cr,
         "deadbeef",
         false,
+        false,
         test_support::TEST_IMAGE,
         &[],
         test_support::owner_ref(),
@@ -171,6 +177,7 @@ fn build_omits_artifact_store_credentials_envfrom_when_unset() {
     let dep = build(
         &cr,
         "deadbeef",
+        false,
         false,
         test_support::TEST_IMAGE,
         &[],
@@ -200,6 +207,7 @@ fn build_artifact_store_credentials_envfrom_precedes_user_envfrom() {
     let dep = build(
         &cr,
         "deadbeef",
+        false,
         false,
         test_support::TEST_IMAGE,
         &[],
@@ -242,6 +250,7 @@ fn build_propagates_scheduling_fields_into_pod_spec() {
         &cr,
         "deadbeef",
         false,
+        false,
         test_support::TEST_IMAGE,
         &[],
         test_support::owner_ref(),
@@ -265,4 +274,104 @@ fn build_propagates_scheduling_fields_into_pod_spec() {
         .unwrap();
     assert_eq!(pref.len(), 1);
     assert_eq!(pref[0].weight, 100);
+}
+
+#[test]
+fn build_omits_dsn_env_when_runtime_is_artifact_only() {
+    let cr = test_support::cr("demo", "svc-ns");
+    let creds = vec![test_support::runtime_credential(
+        "pg",
+        "demo-cluster-pg-runtime-credentials",
+    )];
+    let dep = build(
+        &cr,
+        "abc",
+        false,
+        false,
+        test_support::TEST_IMAGE,
+        &creds,
+        test_support::owner_ref(),
+    )
+    .unwrap();
+    let env = test_support::pod_spec(&dep).containers[0].env.as_ref().unwrap();
+    let names: Vec<&str> = env.iter().map(|e| e.name.as_str()).collect();
+    assert!(
+        !names.contains(&"MARS_RUNTIME_PASSWORD"),
+        "runtime without wfs/ogc_features must not project DSN env: {names:?}"
+    );
+    assert!(
+        !names.contains(&"MARS_RUNTIME_PASSWORD_PG"),
+        "runtime without wfs/ogc_features must not project DSN env: {names:?}"
+    );
+}
+
+#[test]
+fn build_projects_dsn_env_when_live_db_needed() {
+    let cr = test_support::cr("demo", "svc-ns");
+    let creds = vec![test_support::runtime_credential(
+        "pg",
+        "demo-cluster-pg-runtime-credentials",
+    )];
+    let dep = build(
+        &cr,
+        "abc",
+        false,
+        true,
+        test_support::TEST_IMAGE,
+        &creds,
+        test_support::owner_ref(),
+    )
+    .unwrap();
+    let env = test_support::pod_spec(&dep).containers[0].env.as_ref().unwrap();
+    let names: Vec<&str> = env.iter().map(|e| e.name.as_str()).collect();
+    assert!(names.contains(&"MARS_RUNTIME_PASSWORD"), "got {names:?}");
+    assert!(names.contains(&"MARS_RUNTIME_PASSWORD_PG"), "got {names:?}");
+    let entry = env.iter().find(|e| e.name == "MARS_RUNTIME_PASSWORD").unwrap();
+    let secret_ref = entry.value_from.as_ref().unwrap().secret_key_ref.as_ref().unwrap();
+    assert_eq!(secret_ref.name, "demo-cluster-pg-runtime-credentials");
+    assert_eq!(secret_ref.key, "password");
+}
+
+#[test]
+fn build_dsn_env_matches_compiler_when_both_serve_live_db() {
+    use crate::children::compiler;
+    let cr = test_support::cr("demo", "svc-ns");
+    let creds = vec![
+        test_support::runtime_credential("pg-main", "demo-cluster-pg-main-runtime-credentials"),
+        test_support::runtime_credential("pg-warm", "demo-cluster-pg-warm-runtime-credentials"),
+    ];
+    let runtime_dep = build(
+        &cr,
+        "abc",
+        false,
+        true,
+        test_support::TEST_IMAGE,
+        &creds,
+        test_support::owner_ref(),
+    )
+    .unwrap();
+    let compiler_kids = compiler::build(
+        &cr,
+        "abc",
+        false,
+        test_support::TEST_IMAGE,
+        &creds,
+        test_support::owner_ref(),
+    )
+    .unwrap();
+    let runtime_env = test_support::pod_spec(&runtime_dep).containers[0]
+        .env
+        .as_ref()
+        .unwrap();
+    let compiler_env = test_support::pod_spec(&compiler_kids.deployment).containers[0]
+        .env
+        .as_ref()
+        .unwrap();
+    let dsn_names = |env: &[k8s_openapi::api::core::v1::EnvVar]| -> Vec<String> {
+        env.iter()
+            .filter(|e| e.name.starts_with("MARS_RUNTIME_PASSWORD"))
+            .map(|e| e.name.clone())
+            .collect()
+    };
+    assert_eq!(dsn_names(runtime_env), dsn_names(compiler_env));
 }

@@ -29,6 +29,7 @@ pub(crate) fn build(
     cr: &MarsService,
     config_checksum: &str,
     fs_store: bool,
+    needs_live_db: bool,
     image: &str,
     runtime_credentials: &[RuntimeCredential],
     owner_ref: OwnerReference,
@@ -148,7 +149,7 @@ pub(crate) fn build(
             "--config".into(),
             "/etc/mars/mars.json".into(),
         ]),
-        env: Some(merge_env(runtime_credentials, &cr.spec.runtime.env)),
+        env: Some(merge_env(needs_live_db, runtime_credentials, &cr.spec.runtime.env)),
         env_from: Some(merge_env_from(
             cr.spec.artifact_store_credentials_ref.as_ref(),
             &cr.spec.runtime.env_from,
@@ -208,13 +209,21 @@ pub(crate) fn build(
     Ok(deployment)
 }
 
-/// projected runtime password env first, then user-supplied env (which wins on
-/// duplicate names per kubernetes' last-entry semantics).
+/// runtime gets DSN secrets only when it serves live-PG endpoints (wfs / ogc
+/// features). otherwise runtime is artifact-only and never touches a source
+/// password, so we elide the projection entirely. compiler always needs them.
+/// user-supplied env appended last so it wins on name collision per
+/// kubernetes' last-entry semantics.
 fn merge_env(
+    needs_live_db: bool,
     runtime_credentials: &[RuntimeCredential],
     user: &[crate::crd::k8s::EnvVarSpec],
 ) -> Vec<k8s_openapi::api::core::v1::EnvVar> {
-    let mut out = runtime_password_env_vars(runtime_credentials);
+    let mut out = if needs_live_db {
+        runtime_password_env_vars(runtime_credentials)
+    } else {
+        Vec::new()
+    };
     out.extend(env_vars(user));
     out
 }
