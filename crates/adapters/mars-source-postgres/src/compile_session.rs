@@ -31,7 +31,7 @@ use futures_util::StreamExt;
 use mars_source::{CompileSession, RowBytes, RowSummary, SourceBinding, SourceError, SourceRowKey};
 
 use crate::SqlParam;
-use crate::fetch::{append_binding_filter, decode_row_pub};
+use crate::fetch::{append_binding_filter, append_dim_select, decode_row_pub};
 use crate::quote::{quote_ident, render_from_target};
 
 /// Per-session temp table that materialises a `sql:` binding's inline SELECT
@@ -310,6 +310,11 @@ fn build_full_table_query(binding: &SourceBinding) -> Result<(String, Vec<SqlPar
         select.push_str(", ");
         select.push_str(&q);
     }
+    // dim bucket projections sit between attrs and the tableoid/ctid trailer
+    // so the column layout matches the non-snapshot fetch path: decode_row
+    // already locates dims at `2 + attrs.len()` and decode_compile_row reads
+    // the key columns from the post-dim offset.
+    append_dim_select(&mut select, &binding.dimensions)?;
     // tableoid + ctid land at fixed trailing offsets so decode_compile_row
     // can locate them without re-deriving the attribute count.
     select.push_str(", tableoid::oid, ctid::text");
@@ -320,12 +325,12 @@ fn build_full_table_query(binding: &SourceBinding) -> Result<(String, Vec<SqlPar
 }
 
 /// Decode a pass-2 row produced by `build_full_table_query`. The first
-/// `2 + binding.attributes.len()` columns are the standard `[id, geom,
-/// attrs...]` shape that `decode_row_pub` already understands; tableoid +
+/// `2 + attrs + dims` columns are the standard `[id, geom, attrs..., dim
+/// buckets...]` shape that `decode_row_pub` already understands; tableoid +
 /// ctid sit at the trailing offsets and become the [`SourceRowKey`].
 fn decode_compile_row(row: &tokio_postgres::Row, binding: &SourceBinding) -> Result<RowBytes, SourceError> {
     let mut decoded = decode_row_pub(row, binding)?;
-    let key_offset = 2 + binding.attributes.len();
+    let key_offset = 2 + binding.attributes.len() + binding.dimensions.len();
     let tableoid: u32 = row
         .try_get::<_, u32>(key_offset)
         .map_err(|e| SourceError::backend("decode_compile_row tableoid", e))?;

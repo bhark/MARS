@@ -256,7 +256,7 @@ fn build_feature_ids_query(binding: &SourceBinding) -> Result<(String, Vec<SqlPa
 /// time buckets project an `int8` of unix milliseconds (`EXTRACT(EPOCH ...)`
 /// stays on the server so the adapter has no chrono / time dep); numeric
 /// steps project `float8`.
-fn append_dim_select(select: &mut String, dims: &[DimensionSpec]) -> Result<(), SourceError> {
+pub(crate) fn append_dim_select(select: &mut String, dims: &[DimensionSpec]) -> Result<(), SourceError> {
     for d in dims {
         let field_q = quote_ident(&d.field)?;
         let frag = match &d.bucket {
