@@ -200,6 +200,8 @@ fn webmercator_plan() -> RenderPlan {
         crs: mars_types::CrsCode::new("EPSG:3857"),
         format: ImageFormat::Png,
         scale_pixel_size_m: 0.000_28,
+        background: None,
+        filter: None,
     }
 }
 
@@ -340,6 +342,8 @@ fn plan_origin_maps_world_tile_to_full_canvas() {
         crs: mars_types::CrsCode::new("EPSG:3857"),
         format: mars_types::ImageFormat::Png,
         scale_pixel_size_m: 0.000_28,
+        background: None,
+        filter: None,
     };
     let origin = MercatorPlanOrigin::for_plan(&plan);
     let dst = origin.tile_dst(tile_bbox_3857(0, 0, 0, 256));

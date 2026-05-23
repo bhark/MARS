@@ -85,6 +85,8 @@ fn bench_feature_density(c: &mut Criterion) {
             crs: CrsCode::new(REQUEST_CRS),
             format: ImageFormat::Png,
             scale_pixel_size_m: OGC_STANDARDIZED_PIXEL_SIZE_M,
+            background: None,
+            filter: None,
         };
 
         let id = BenchmarkId::from_parameter(format!("features_{feature_count}"));
@@ -118,6 +120,8 @@ fn bench_crs(c: &mut Criterion) {
         crs: CrsCode::new(REQUEST_CRS),
         format: ImageFormat::Png,
         scale_pixel_size_m: OGC_STANDARDIZED_PIXEL_SIZE_M,
+        background: None,
+        filter: None,
     };
 
     // cross-crs: request EPSG:3857; binding still EPSG:25832. forces a
@@ -142,6 +146,8 @@ fn bench_crs(c: &mut Criterion) {
         crs: CrsCode::new("EPSG:3857"),
         format: ImageFormat::Png,
         scale_pixel_size_m: OGC_STANDARDIZED_PIXEL_SIZE_M,
+        background: None,
+        filter: None,
     };
 
     for (label, plan) in [("same_crs", plan_same), ("cross_crs", plan_cross)] {

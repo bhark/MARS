@@ -1,7 +1,10 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use super::*;
-use mars_artifact::{ArtifactKind, ArtifactWriter, FeatureGeom, GeomKind, SpatialIndexBuilder, compute_content_hash};
+use mars_artifact::{
+    ArtifactKind, ArtifactWriter, AttrValue, FeatureGeom, GeomKind, SpatialIndexBuilder, compute_content_hash,
+    encode_row,
+};
 use mars_render_port::DrawOp;
 use mars_style::{Colour, FillPaint, Style, Stylesheet};
 use mars_types::{
@@ -60,6 +63,8 @@ fn render_plan_for(bbox: Bbox) -> crate::RenderPlan {
         crs: CrsCode::new("EPSG:25832"),
         format: ImageFormat::Png,
         scale_pixel_size_m: crate::OGC_STANDARDIZED_PIXEL_SIZE_M,
+        background: None,
+        filter: None,
     }
 }
 
@@ -203,6 +208,114 @@ fn min_feature_size_gate_drops_pass_below_threshold() {
     .unwrap();
     // gated pass dropped; unconditional pass survives.
     assert_eq!(decoded.ops.len(), 1);
+}
+
+// build a page with N small polygons placed on a 100x100 grid and an
+// attributes section binding each feature to a numeric `kind` column. paired
+// with a class sidecar pointing every feature at the same style ref so the
+// only thing FILTER touches is the slot list.
+fn build_multi_attr_page(style_ref: &str, n: u32) -> (Bytes, Bytes, Bbox) {
+    let mut feats = Vec::with_capacity(n as usize);
+    let mut spatial = SpatialIndexBuilder::new(mars_artifact::DEFAULT_NODE_SIZE).unwrap();
+    for i in 0..n {
+        let x0 = f32::from(i as u16) * 10.0;
+        let bbox = [x0, 0.0, x0 + 5.0, 5.0];
+        spatial.add(i, bbox);
+        feats.push(FeatureGeom {
+            user_id: u64::from(i + 1),
+            bbox,
+            geom: GeomKind::Polygon(vec![vec![
+                (x0.into(), 0.0),
+                ((x0 + 5.0).into(), 0.0),
+                ((x0 + 5.0).into(), 5.0),
+                (x0.into(), 5.0),
+                (x0.into(), 0.0),
+            ]]),
+        });
+    }
+    let spatial_bytes = spatial.finish().unwrap();
+    let attr_rows: Vec<(u32, Vec<u8>)> = (0..n)
+        .map(|i| {
+            let bytes = encode_row(&[("kind".to_string(), AttrValue::Int(i64::from(i)))]).unwrap();
+            (i, bytes.to_vec())
+        })
+        .collect();
+    let mut writer = ArtifactWriter::new(ArtifactKind::Source);
+    let page_bbox = Bbox::new(0.0, 0.0, f64::from(n) * 10.0, 10.0);
+    writer
+        .add_spatial_index(spatial_bytes)
+        .add_geometry_payload(feats)
+        .add_attributes(attr_rows)
+        .set_bbox(page_bbox)
+        .set_feature_count(n as u64);
+    let page_bytes = writer.finish().unwrap();
+
+    let mut class_writer = ArtifactWriter::new(ArtifactKind::Layer);
+    let assignments: Vec<(u32, u16)> = (0..n).map(|i| (i, 0u16)).collect();
+    class_writer
+        .add_class_assignment(&assignments)
+        .add_style_refs(&[style_ref.to_string()])
+        .set_bbox(page_bbox);
+    let class_bytes = class_writer.finish().unwrap();
+    (page_bytes, class_bytes, page_bbox)
+}
+
+fn decode_with_filter(filter: Option<mars_expr::Expr>, n: u32) -> DecodedPage {
+    let (page_bytes, class_bytes, bbox) = build_multi_attr_page("f", n);
+    let mut ss = Stylesheet::default();
+    ss.geometry.insert("f".into(), Arc::from(vec![solid(0x10, 0x20, 0x30)]));
+    let mut plan = render_plan_for(bbox);
+    plan.filter = filter;
+    let meta = binding_meta(bbox);
+    let pe = page_entry(bbox, &page_bytes);
+    decode_page_to_ops(
+        page_bytes,
+        Some(class_bytes),
+        &pe,
+        &plan,
+        &meta,
+        &LayerId::new("L"),
+        &ss,
+        true,
+        &[true],
+        0,
+    )
+    .unwrap()
+}
+
+#[test]
+fn filter_none_emits_all_features() {
+    let decoded = decode_with_filter(None, 4);
+    assert_eq!(decoded.ops.len(), 4);
+    assert_eq!(decoded.rendered_slots, vec![true; 4]);
+}
+
+#[test]
+fn filter_drops_non_matching_features() {
+    // kind = 1 keeps slot 1, drops 0/2/3.
+    let expr = mars_expr::parse("kind = 1").unwrap();
+    let decoded = decode_with_filter(Some(expr), 4);
+    assert_eq!(decoded.ops.len(), 1);
+    assert_eq!(decoded.rendered_slots, vec![false, true, false, false]);
+}
+
+#[test]
+fn filter_logical_combination_evaluates() {
+    // kind >= 1 AND kind < 3 keeps slots 1 and 2.
+    let expr = mars_expr::parse("kind >= 1 AND kind < 3").unwrap();
+    let decoded = decode_with_filter(Some(expr), 4);
+    assert_eq!(decoded.ops.len(), 2);
+    assert_eq!(decoded.rendered_slots, vec![false, true, true, false]);
+}
+
+#[test]
+fn filter_unknown_ident_drops_all_features() {
+    // unknown ident under three-valued logic is null; the predicate is
+    // never `Bool(true)`, so every slot is dropped.
+    let expr = mars_expr::parse("missing_col = 1").unwrap();
+    let decoded = decode_with_filter(Some(expr), 4);
+    assert!(decoded.ops.is_empty());
+    assert_eq!(decoded.rendered_slots, vec![false; 4]);
 }
 
 #[test]

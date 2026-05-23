@@ -181,11 +181,13 @@ pub(super) fn decode_page_to_ops(
     // attribute-driven style fields: open the attributes section once per page
     // when any pass on any class this layer routes through references a
     // column. mistakes here are cheap (we just skip the lookup); the gating
-    // saves a section-open on the common static-only path.
-    let needs_attrs = stylesheet
+    // saves a section-open on the common static-only path. a per-request
+    // FILTER also forces the section open: filter eval reads the row.
+    let needs_attrs_style = stylesheet
         .geometry
         .values()
         .any(|passes| passes.iter().any(mars_style::Style::needs_attributes));
+    let needs_attrs = needs_attrs_style || plan.filter.is_some();
     // Bytes -> &[u8] re-open: ArtifactReader is cheap and the bytes are mmap.
     let attrs_reader = if needs_attrs {
         Some(reader)
@@ -193,6 +195,47 @@ pub(super) fn decode_page_to_ops(
         drop(reader);
         None
     };
+
+    // per-request FILTER: drop slots whose attribute row does not satisfy
+    // the predicate. runs pre-projection so we never pay reproj for features
+    // we're about to discard. branch outside the loop on filter presence so
+    // the static-style hot path pays nothing.
+    if let Some(expr) = plan.filter.as_ref() {
+        let reader_ref = attrs_reader.as_ref();
+        paired.retain(|(slot, _)| {
+            let pairs = match reader_ref.and_then(|r| r.attributes_by_slot(*slot).ok().flatten()) {
+                Some(b) => decode_row(b).unwrap_or_default(),
+                None => Vec::new(),
+            };
+            let row = AttrRow::new(pairs);
+            // 3vl: only an explicit `Bool(true)` keeps the slot; null /
+            // unknown ident / type error all drop. matches sql `WHERE`
+            // semantics under three-valued logic.
+            matches!(mars_expr::eval(expr, &row), Ok(Literal::Bool(true)))
+        });
+        // sync rendered_slots: features filtered out must not satisfy the
+        // FollowGeometry survival mask the label pass consults.
+        let mut keep: Vec<bool> = vec![false; rendered_slots.len()];
+        for (slot, _) in &paired {
+            let i = *slot as usize;
+            if i < keep.len() {
+                keep[i] = true;
+            }
+        }
+        for (i, k) in keep.iter().enumerate() {
+            if !k && i < rendered_slots.len() {
+                rendered_slots[i] = false;
+            }
+        }
+        if paired.is_empty() {
+            return Ok(DecodedPage {
+                ops: Vec::new(),
+                rendered_slots,
+                class,
+                unstyled_count: 0,
+            });
+        }
+    }
 
     let projected = if same_crs {
         paired

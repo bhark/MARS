@@ -142,6 +142,8 @@ fn cases() -> Vec<Case> {
                 crs: crs_3857(),
                 format: ImageFormat::Png,
                 scale_pixel_size_m: scale_m,
+                background: None,
+                filter: None,
             },
         },
         // overview all-layers. closest analogue to continental-dk: wide bbox,
@@ -156,6 +158,8 @@ fn cases() -> Vec<Case> {
                 crs: crs_3857(),
                 format: ImageFormat::Png,
                 scale_pixel_size_m: scale_m,
+                background: None,
+                filter: None,
             },
         },
         // single-layer detail. isolates layers with heavy line geometry.
@@ -169,6 +173,8 @@ fn cases() -> Vec<Case> {
                 crs: crs_3857(),
                 format: ImageFormat::Png,
                 scale_pixel_size_m: scale_m,
+                background: None,
+                filter: None,
             },
         },
     ]

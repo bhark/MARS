@@ -193,6 +193,15 @@ pub struct RenderPlan {
     /// it to the OGC reference [`OGC_STANDARDIZED_PIXEL_SIZE_M`] because
     /// TileMatrixSet scale denominators are spec-fixed at that value.
     pub scale_pixel_size_m: f64,
+    /// Canvas background fill. `Some(c)` paints a solid background before
+    /// any draw op; `None` leaves the canvas fully transparent. WMS adapters
+    /// resolve this from `BGCOLOR` + `TRANSPARENT` per the 1.3.0 spec.
+    pub background: Option<mars_style::Colour>,
+    /// Per-request feature filter parsed from WMS `FILTER=` / `CQL_FILTER=`.
+    /// Applied post-spatial-index, pre-class-resolution against each
+    /// surviving slot's decoded attribute row; features that do not satisfy
+    /// the predicate are dropped. `None` skips the pass entirely.
+    pub filter: Option<mars_expr::Expr>,
 }
 
 /// OGC reference standardised pixel size: 0.28 mm = 90.7142857 dpi. WMTS

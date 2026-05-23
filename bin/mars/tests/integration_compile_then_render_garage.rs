@@ -134,6 +134,8 @@ async fn garage_compile_then_runtime_renders_decodable_png() -> Result<()> {
         crs: CrsCode::new("EPSG:25832"),
         format: ImageFormat::Png,
         scale_pixel_size_m: cfg.service.scale_pixel_size_m(),
+        background: None,
+        filter: None,
     };
     let bytes = runtime.render(&plan).await.context("runtime render")?;
     assert!(!bytes.is_empty());
