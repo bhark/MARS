@@ -26,9 +26,9 @@ use mars_wfs::{
 use tracing::Instrument;
 
 use crate::capabilities::serve_capabilities;
-use crate::errors_wfs::{wfs_error_response, wfs_service_unavailable};
 use crate::middleware::{ResolvedPublicUrl, request_id};
 use crate::state::AppState;
+use crate::wfs::errors::{wfs_error_response, wfs_service_unavailable};
 
 const XML: &str = "application/xml; charset=utf-8";
 

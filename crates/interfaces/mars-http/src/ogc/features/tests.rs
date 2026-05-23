@@ -307,4 +307,3 @@ async fn items_etag_roundtrip_to_304() {
         .unwrap();
     assert_eq!(resp.status(), StatusCode::NOT_MODIFIED);
 }
-

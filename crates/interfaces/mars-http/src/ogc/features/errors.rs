@@ -1,5 +1,5 @@
 //! RFC 7807 `application/problem+json` error responder for OGC API -
-//! Features. Mirrors `errors_ogc_tiles` / `errors_ogc_styles`: per-variant
+//! Features. Mirrors `ogc::tiles::errors` / `ogc::styles::errors`: per-variant
 //! stable `type` URIs, existence-leak-free 404 for denied-vs-absent
 //! collections.
 

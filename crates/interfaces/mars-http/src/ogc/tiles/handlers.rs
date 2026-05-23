@@ -2,7 +2,7 @@
 //! to the pure builder / resolver in `mars-ogc-tiles` and wraps the result
 //! in the appropriate `application/json`, `application/vnd.oai.openapi+json`
 //! or image response. Errors map to RFC 7807 `application/problem+json` via
-//! `errors_ogc_tiles`.
+//! `ogc::tiles::errors`.
 
 use axum::extract::{Extension, Path, RawQuery, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
@@ -13,11 +13,11 @@ use mars_runtime::RuntimeError;
 use serde::Deserialize;
 use tracing::Instrument;
 
-use crate::errors_ogc_tiles::{
+use crate::middleware::{ResolvedPublicUrl, request_id};
+use crate::ogc::tiles::cache::{apply_validators, if_none_match_hits, metadata_etag, not_modified_response, tile_etag};
+use crate::ogc::tiles::errors::{
     ogc_tiles_collection_not_found, ogc_tiles_error_response, ogc_tiles_runtime_error_response, ogc_tiles_tms_not_found,
 };
-use crate::middleware::{ResolvedPublicUrl, request_id};
-use crate::ogc_tiles_cache::{apply_validators, if_none_match_hits, metadata_etag, not_modified_response, tile_etag};
 use crate::state::AppState;
 
 const OPENAPI_JSON: &str = "application/vnd.oai.openapi+json;version=3.0";
@@ -54,7 +54,7 @@ pub async fn handle_ogc_tiles_landing_redirect() -> Redirect {
     tag = "tiles",
     responses(
         (status = 200, description = "Landing page", body = mars_ogc_tiles::dto::landing::LandingPage),
-        (status = 503, description = "Service not ready", body = crate::errors_ogc_tiles::ProblemDetails),
+        (status = 503, description = "Service not ready", body = crate::ogc::tiles::errors::ProblemDetails),
     ),
 )]
 pub async fn handle_ogc_tiles_landing(
@@ -147,7 +147,7 @@ pub async fn handle_ogc_tiles_openapi(State(state): State<AppState>, headers: He
     ),
     responses(
         (status = 200, description = "Collections list", body = mars_ogc_tiles::dto::collections::Collections),
-        (status = 503, description = "Service not ready", body = crate::errors_ogc_tiles::ProblemDetails),
+        (status = 503, description = "Service not ready", body = crate::ogc::tiles::errors::ProblemDetails),
     ),
 )]
 pub async fn handle_ogc_tiles_collections(
@@ -189,8 +189,8 @@ pub async fn handle_ogc_tiles_collections(
     ),
     responses(
         (status = 200, description = "Collection metadata", body = mars_ogc_tiles::dto::collections::Collection),
-        (status = 404, description = "Collection not found", body = crate::errors_ogc_tiles::ProblemDetails),
-        (status = 503, description = "Service not ready", body = crate::errors_ogc_tiles::ProblemDetails),
+        (status = 404, description = "Collection not found", body = crate::ogc::tiles::errors::ProblemDetails),
+        (status = 503, description = "Service not ready", body = crate::ogc::tiles::errors::ProblemDetails),
     ),
 )]
 pub async fn handle_ogc_tiles_collection(
@@ -231,8 +231,8 @@ pub async fn handle_ogc_tiles_collection(
     ),
     responses(
         (status = 200, description = "Tilesets list", body = mars_ogc_tiles::dto::tilesets::TilesetsList),
-        (status = 404, description = "Collection not found", body = crate::errors_ogc_tiles::ProblemDetails),
-        (status = 503, description = "Service not ready", body = crate::errors_ogc_tiles::ProblemDetails),
+        (status = 404, description = "Collection not found", body = crate::ogc::tiles::errors::ProblemDetails),
+        (status = 503, description = "Service not ready", body = crate::ogc::tiles::errors::ProblemDetails),
     ),
 )]
 pub async fn handle_ogc_tiles_tilesets(
@@ -274,8 +274,8 @@ pub async fn handle_ogc_tiles_tilesets(
     ),
     responses(
         (status = 200, description = "Tileset metadata", body = mars_ogc_tiles::dto::tilesets::Tileset),
-        (status = 404, description = "Collection or TMS not found", body = crate::errors_ogc_tiles::ProblemDetails),
-        (status = 503, description = "Service not ready", body = crate::errors_ogc_tiles::ProblemDetails),
+        (status = 404, description = "Collection or TMS not found", body = crate::ogc::tiles::errors::ProblemDetails),
+        (status = 503, description = "Service not ready", body = crate::ogc::tiles::errors::ProblemDetails),
     ),
 )]
 pub async fn handle_ogc_tiles_tileset(
@@ -325,7 +325,7 @@ pub async fn handle_ogc_tiles_tileset(
     tag = "tiles",
     responses(
         (status = 200, description = "TileMatrixSets catalog"),
-        (status = 503, description = "Service not ready", body = crate::errors_ogc_tiles::ProblemDetails),
+        (status = 503, description = "Service not ready", body = crate::ogc::tiles::errors::ProblemDetails),
     ),
 )]
 pub async fn handle_ogc_tiles_tilematrixsets(
@@ -363,8 +363,8 @@ pub async fn handle_ogc_tiles_tilematrixsets(
     ),
     responses(
         (status = 200, description = "TileMatrixSet 2.0 JSON", body = mars_ogc_tiles::dto::tilematrixsets::TileMatrixSetDoc),
-        (status = 404, description = "TMS not found", body = crate::errors_ogc_tiles::ProblemDetails),
-        (status = 503, description = "Service not ready", body = crate::errors_ogc_tiles::ProblemDetails),
+        (status = 404, description = "TMS not found", body = crate::ogc::tiles::errors::ProblemDetails),
+        (status = 503, description = "Service not ready", body = crate::ogc::tiles::errors::ProblemDetails),
     ),
 )]
 pub async fn handle_ogc_tiles_tilematrixset(
@@ -410,11 +410,11 @@ pub async fn handle_ogc_tiles_tilematrixset(
     ),
     responses(
         (status = 200, description = "Rendered tile bytes", content_type = "image/png"),
-        (status = 400, description = "Invalid parameter", body = crate::errors_ogc_tiles::ProblemDetails),
-        (status = 403, description = "Operation not permitted", body = crate::errors_ogc_tiles::ProblemDetails),
-        (status = 404, description = "Collection or TMS not found", body = crate::errors_ogc_tiles::ProblemDetails),
-        (status = 406, description = "Unsupported media type", body = crate::errors_ogc_tiles::ProblemDetails),
-        (status = 503, description = "Service not ready", body = crate::errors_ogc_tiles::ProblemDetails),
+        (status = 400, description = "Invalid parameter", body = crate::ogc::tiles::errors::ProblemDetails),
+        (status = 403, description = "Operation not permitted", body = crate::ogc::tiles::errors::ProblemDetails),
+        (status = 404, description = "Collection or TMS not found", body = crate::ogc::tiles::errors::ProblemDetails),
+        (status = 406, description = "Unsupported media type", body = crate::ogc::tiles::errors::ProblemDetails),
+        (status = 503, description = "Service not ready", body = crate::ogc::tiles::errors::ProblemDetails),
     ),
 )]
 pub async fn handle_ogc_tiles_get_tile(

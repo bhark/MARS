@@ -2,7 +2,7 @@
 //! the pure builder / resolver in `mars-ogc-maps` and wraps the result in the
 //! appropriate `application/json`, `application/vnd.oai.openapi+json` or
 //! image response. Errors map to RFC 7807 `application/problem+json` via
-//! `errors_ogc_maps`.
+//! `ogc::maps::errors`.
 
 use axum::extract::{Extension, Path, Query, RawQuery, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
@@ -13,10 +13,12 @@ use mars_runtime::RuntimeError;
 use serde::Deserialize;
 use tracing::Instrument;
 
-use crate::errors_ogc_maps::{ogc_maps_collection_not_found, ogc_maps_error_response, ogc_maps_runtime_error_response};
 use crate::middleware::{ResolvedPublicUrl, request_id};
-use crate::ogc_maps_cache::map_etag;
-use crate::ogc_tiles_cache::{apply_validators, if_none_match_hits, metadata_etag, not_modified_response};
+use crate::ogc::maps::cache::map_etag;
+use crate::ogc::maps::errors::{
+    ogc_maps_collection_not_found, ogc_maps_error_response, ogc_maps_runtime_error_response,
+};
+use crate::ogc::tiles::cache::{apply_validators, if_none_match_hits, metadata_etag, not_modified_response};
 use crate::state::AppState;
 
 const OPENAPI_JSON: &str = "application/vnd.oai.openapi+json;version=3.0";
@@ -50,7 +52,7 @@ pub async fn handle_ogc_maps_landing_redirect() -> Redirect {
     tag = "maps",
     responses(
         (status = 200, description = "Landing page", body = mars_ogc_maps::dto::landing::LandingPage),
-        (status = 503, description = "Service not ready", body = crate::errors_ogc_maps::ProblemDetails),
+        (status = 503, description = "Service not ready", body = crate::ogc::maps::errors::ProblemDetails),
     ),
 )]
 pub async fn handle_ogc_maps_landing(
@@ -143,7 +145,7 @@ pub async fn handle_ogc_maps_openapi(State(state): State<AppState>, headers: Hea
     ),
     responses(
         (status = 200, description = "Collections list", body = mars_ogc_maps::dto::collections::Collections),
-        (status = 503, description = "Service not ready", body = crate::errors_ogc_maps::ProblemDetails),
+        (status = 503, description = "Service not ready", body = crate::ogc::maps::errors::ProblemDetails),
     ),
 )]
 pub async fn handle_ogc_maps_collections(
@@ -183,8 +185,8 @@ pub async fn handle_ogc_maps_collections(
     ),
     responses(
         (status = 200, description = "Collection metadata", body = mars_ogc_maps::dto::collections::Collection),
-        (status = 404, description = "Collection not found", body = crate::errors_ogc_maps::ProblemDetails),
-        (status = 503, description = "Service not ready", body = crate::errors_ogc_maps::ProblemDetails),
+        (status = 404, description = "Collection not found", body = crate::ogc::maps::errors::ProblemDetails),
+        (status = 503, description = "Service not ready", body = crate::ogc::maps::errors::ProblemDetails),
     ),
 )]
 pub async fn handle_ogc_maps_collection(
@@ -233,11 +235,11 @@ pub async fn handle_ogc_maps_collection(
     ),
     responses(
         (status = 200, description = "Rendered map bytes", content_type = "image/png"),
-        (status = 400, description = "Invalid parameter", body = crate::errors_ogc_maps::ProblemDetails),
-        (status = 403, description = "Operation not permitted", body = crate::errors_ogc_maps::ProblemDetails),
-        (status = 404, description = "Collection not found", body = crate::errors_ogc_maps::ProblemDetails),
-        (status = 406, description = "Unsupported media type", body = crate::errors_ogc_maps::ProblemDetails),
-        (status = 503, description = "Service not ready", body = crate::errors_ogc_maps::ProblemDetails),
+        (status = 400, description = "Invalid parameter", body = crate::ogc::maps::errors::ProblemDetails),
+        (status = 403, description = "Operation not permitted", body = crate::ogc::maps::errors::ProblemDetails),
+        (status = 404, description = "Collection not found", body = crate::ogc::maps::errors::ProblemDetails),
+        (status = 406, description = "Unsupported media type", body = crate::ogc::maps::errors::ProblemDetails),
+        (status = 503, description = "Service not ready", body = crate::ogc::maps::errors::ProblemDetails),
     ),
 )]
 pub async fn handle_ogc_maps_get_map(
@@ -280,11 +282,11 @@ pub async fn handle_ogc_maps_get_map(
     ),
     responses(
         (status = 200, description = "Rendered map bytes", content_type = "image/png"),
-        (status = 400, description = "Invalid parameter", body = crate::errors_ogc_maps::ProblemDetails),
-        (status = 403, description = "Operation not permitted", body = crate::errors_ogc_maps::ProblemDetails),
-        (status = 404, description = "Collection or style not found", body = crate::errors_ogc_maps::ProblemDetails),
-        (status = 406, description = "Unsupported media type", body = crate::errors_ogc_maps::ProblemDetails),
-        (status = 503, description = "Service not ready", body = crate::errors_ogc_maps::ProblemDetails),
+        (status = 400, description = "Invalid parameter", body = crate::ogc::maps::errors::ProblemDetails),
+        (status = 403, description = "Operation not permitted", body = crate::ogc::maps::errors::ProblemDetails),
+        (status = 404, description = "Collection or style not found", body = crate::ogc::maps::errors::ProblemDetails),
+        (status = 406, description = "Unsupported media type", body = crate::ogc::maps::errors::ProblemDetails),
+        (status = 503, description = "Service not ready", body = crate::ogc::maps::errors::ProblemDetails),
     ),
 )]
 pub async fn handle_ogc_maps_get_map_styled(
@@ -326,10 +328,10 @@ pub async fn handle_ogc_maps_get_map_styled(
     ),
     responses(
         (status = 200, description = "Rendered dataset map bytes", content_type = "image/png"),
-        (status = 400, description = "Invalid parameter / too many collections", body = crate::errors_ogc_maps::ProblemDetails),
-        (status = 404, description = "Collection not found", body = crate::errors_ogc_maps::ProblemDetails),
-        (status = 406, description = "Unsupported media type", body = crate::errors_ogc_maps::ProblemDetails),
-        (status = 503, description = "Service not ready", body = crate::errors_ogc_maps::ProblemDetails),
+        (status = 400, description = "Invalid parameter / too many collections", body = crate::ogc::maps::errors::ProblemDetails),
+        (status = 404, description = "Collection not found", body = crate::ogc::maps::errors::ProblemDetails),
+        (status = 406, description = "Unsupported media type", body = crate::ogc::maps::errors::ProblemDetails),
+        (status = 503, description = "Service not ready", body = crate::ogc::maps::errors::ProblemDetails),
     ),
 )]
 pub async fn handle_ogc_maps_dataset_get_map(
@@ -362,10 +364,10 @@ pub async fn handle_ogc_maps_dataset_get_map(
     ),
     responses(
         (status = 200, description = "Rendered dataset map bytes", content_type = "image/png"),
-        (status = 400, description = "Invalid parameter / too many collections", body = crate::errors_ogc_maps::ProblemDetails),
-        (status = 404, description = "Collection or style not found", body = crate::errors_ogc_maps::ProblemDetails),
-        (status = 406, description = "Unsupported media type", body = crate::errors_ogc_maps::ProblemDetails),
-        (status = 503, description = "Service not ready", body = crate::errors_ogc_maps::ProblemDetails),
+        (status = 400, description = "Invalid parameter / too many collections", body = crate::ogc::maps::errors::ProblemDetails),
+        (status = 404, description = "Collection or style not found", body = crate::ogc::maps::errors::ProblemDetails),
+        (status = 406, description = "Unsupported media type", body = crate::ogc::maps::errors::ProblemDetails),
+        (status = 503, description = "Service not ready", body = crate::ogc::maps::errors::ProblemDetails),
     ),
 )]
 pub async fn handle_ogc_maps_dataset_get_map_styled(

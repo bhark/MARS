@@ -14,18 +14,18 @@ use mars_ogc_tiles::dto::tilematrixsets::{TileMatrixDoc, TileMatrixSetDoc};
 use mars_ogc_tiles::dto::tilesets::{TileMatrixLimits, Tileset, TilesetSummary, TilesetsList};
 use utoipa::OpenApi;
 
-use crate::errors_ogc_tiles::ProblemDetails;
-use crate::handlers_ogc_maps::{
+use crate::ogc::maps::handlers::{
     __path_handle_ogc_maps_collection, __path_handle_ogc_maps_collections, __path_handle_ogc_maps_conformance,
     __path_handle_ogc_maps_dataset_get_map, __path_handle_ogc_maps_dataset_get_map_styled,
     __path_handle_ogc_maps_get_map, __path_handle_ogc_maps_get_map_styled, __path_handle_ogc_maps_landing,
     __path_handle_ogc_maps_openapi,
 };
-use crate::handlers_ogc_styles::{
+use crate::ogc::styles::handlers::{
     __path_handle_ogc_styles_conformance, __path_handle_ogc_styles_landing, __path_handle_ogc_styles_list,
     __path_handle_ogc_styles_openapi, __path_handle_ogc_styles_style_doc, __path_handle_ogc_styles_style_metadata,
 };
-use crate::handlers_ogc_tiles::{
+use crate::ogc::tiles::errors::ProblemDetails;
+use crate::ogc::tiles::handlers::{
     __path_handle_ogc_tiles_collection, __path_handle_ogc_tiles_collections, __path_handle_ogc_tiles_conformance,
     __path_handle_ogc_tiles_get_tile, __path_handle_ogc_tiles_landing, __path_handle_ogc_tiles_openapi,
     __path_handle_ogc_tiles_tilematrixset, __path_handle_ogc_tiles_tilematrixsets, __path_handle_ogc_tiles_tileset,
@@ -96,7 +96,7 @@ pub(crate) struct OgcTilesApiDoc;
         StyleMetadata,
         StyleLayerRef,
         Link,
-        crate::errors_ogc_styles::ProblemDetails,
+        crate::ogc::styles::errors::ProblemDetails,
     )),
     tags(
         (name = "styles", description = "OGC API - Styles endpoints"),
@@ -131,7 +131,7 @@ pub(crate) struct OgcStylesApiDoc;
         SpatialExtent,
         GetMapQuery,
         Link,
-        crate::errors_ogc_maps::ProblemDetails,
+        crate::ogc::maps::errors::ProblemDetails,
     )),
     tags(
         (name = "maps", description = "OGC API - Maps endpoints"),

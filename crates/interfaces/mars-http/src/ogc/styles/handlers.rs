@@ -2,7 +2,7 @@
 //! to the pure builder / resolver in `mars-ogc-styles` and wraps the result
 //! in the appropriate `application/json`, `application/vnd.oai.openapi+json`
 //! or `application/vnd.mars.style+json` response. Errors map to RFC 7807
-//! `application/problem+json` via `errors_ogc_styles`.
+//! `application/problem+json` via `ogc::styles::errors`.
 
 use axum::extract::{Extension, Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
@@ -12,11 +12,11 @@ use mars_runtime::RuntimeError;
 use serde::Deserialize;
 use tracing::Instrument;
 
-use crate::errors_ogc_styles::{
+use crate::middleware::{ResolvedPublicUrl, request_id};
+use crate::ogc::styles::cache::{apply_validators, if_none_match_hits, metadata_etag, not_modified_response};
+use crate::ogc::styles::errors::{
     ogc_styles_error_response, ogc_styles_runtime_error_response, ogc_styles_style_not_found,
 };
-use crate::middleware::{ResolvedPublicUrl, request_id};
-use crate::ogc_styles_cache::{apply_validators, if_none_match_hits, metadata_etag, not_modified_response};
 use crate::state::AppState;
 
 const OPENAPI_JSON: &str = "application/vnd.oai.openapi+json;version=3.0";
@@ -41,7 +41,7 @@ pub async fn handle_ogc_styles_landing_redirect() -> Redirect {
     tag = "styles",
     responses(
         (status = 200, description = "Landing page", body = mars_ogc_styles::dto::LandingPage),
-        (status = 503, description = "Service not ready", body = crate::errors_ogc_styles::ProblemDetails),
+        (status = 503, description = "Service not ready", body = crate::ogc::styles::errors::ProblemDetails),
     ),
 )]
 pub async fn handle_ogc_styles_landing(
@@ -130,7 +130,7 @@ pub async fn handle_ogc_styles_openapi(State(state): State<AppState>, headers: H
     tag = "styles",
     responses(
         (status = 200, description = "Styles list", body = mars_ogc_styles::dto::styles_list::StylesList),
-        (status = 503, description = "Service not ready", body = crate::errors_ogc_styles::ProblemDetails),
+        (status = 503, description = "Service not ready", body = crate::ogc::styles::errors::ProblemDetails),
     ),
 )]
 pub async fn handle_ogc_styles_list(
@@ -169,10 +169,10 @@ pub async fn handle_ogc_styles_list(
     ),
     responses(
         (status = 200, description = "Style document", content_type = "application/vnd.mars.style+json"),
-        (status = 400, description = "Invalid parameter", body = crate::errors_ogc_styles::ProblemDetails),
-        (status = 404, description = "Style not found", body = crate::errors_ogc_styles::ProblemDetails),
-        (status = 406, description = "Unsupported media type", body = crate::errors_ogc_styles::ProblemDetails),
-        (status = 503, description = "Service not ready", body = crate::errors_ogc_styles::ProblemDetails),
+        (status = 400, description = "Invalid parameter", body = crate::ogc::styles::errors::ProblemDetails),
+        (status = 404, description = "Style not found", body = crate::ogc::styles::errors::ProblemDetails),
+        (status = 406, description = "Unsupported media type", body = crate::ogc::styles::errors::ProblemDetails),
+        (status = 503, description = "Service not ready", body = crate::ogc::styles::errors::ProblemDetails),
     ),
 )]
 pub async fn handle_ogc_styles_style_doc(
@@ -234,8 +234,8 @@ pub async fn handle_ogc_styles_style_doc(
     ),
     responses(
         (status = 200, description = "Style metadata", body = mars_ogc_styles::dto::style_metadata::StyleMetadata),
-        (status = 404, description = "Style not found", body = crate::errors_ogc_styles::ProblemDetails),
-        (status = 503, description = "Service not ready", body = crate::errors_ogc_styles::ProblemDetails),
+        (status = 404, description = "Style not found", body = crate::ogc::styles::errors::ProblemDetails),
+        (status = 503, description = "Service not ready", body = crate::ogc::styles::errors::ProblemDetails),
     ),
 )]
 pub async fn handle_ogc_styles_style_metadata(

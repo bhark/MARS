@@ -15,14 +15,14 @@ use mars_runtime::RuntimeError;
 use mars_types::CrsCode;
 use tracing::Instrument;
 
-use crate::errors_ogc_features::{
+use crate::middleware::{ResolvedPublicUrl, request_id};
+use crate::ogc::features::cache::{apply_validators, body_etag, if_none_match_hits, not_modified_response};
+use crate::ogc::features::errors::{
     ogc_features_collection_not_found, ogc_features_error_response, ogc_features_feature_not_found,
     ogc_features_service_unavailable,
 };
-use crate::handlers_wfs::{reproject_rows, resolve_port_binding};
-use crate::middleware::{ResolvedPublicUrl, request_id};
-use crate::ogc_features_cache::{apply_validators, body_etag, if_none_match_hits, not_modified_response};
 use crate::state::AppState;
+use crate::wfs::handlers::{reproject_rows, resolve_port_binding};
 
 /// 308 redirect from `/ogc/features` to `/ogc/features/`.
 pub async fn handle_ogc_features_landing_redirect() -> Redirect {

@@ -1,6 +1,6 @@
 //! shared fixtures for the per-protocol test modules. all helpers live here
-//! so the individual `tests_ogc_*.rs` files only carry the assertions and the
-//! occasional bespoke fixture they need to customise.
+//! so the individual per-protocol `tests.rs` files only carry the assertions
+//! and the occasional bespoke fixture they need to customise.
 
 #![cfg(test)]
 #![allow(clippy::unwrap_used)]

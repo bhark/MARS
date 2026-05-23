@@ -12,8 +12,8 @@ use mars_features::FeatureSource;
 use mars_observability::Metrics;
 
 use crate::WfsCapabilitiesCache;
+use crate::ogc::features::tests::{FakeFeatureSource, cfg_one_vector_layer, enabled_ogc_features_cfg, make_rows};
 use crate::test_support::*;
-use crate::tests_ogc_features::{FakeFeatureSource, cfg_one_vector_layer, enabled_ogc_features_cfg, make_rows};
 
 #[tokio::test]
 async fn wfs_and_features_emit_byte_identical_geojson_for_identical_query() {

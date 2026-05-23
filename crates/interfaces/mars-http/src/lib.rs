@@ -65,50 +65,20 @@ mod capabilities_cache;
 mod config;
 mod disabled;
 mod errors;
-mod errors_ogc_features;
-mod errors_ogc_maps;
-mod errors_ogc_styles;
-mod errors_ogc_tiles;
-mod errors_wfs;
 mod handlers;
-mod handlers_ogc_features;
-mod handlers_ogc_maps;
-mod handlers_ogc_styles;
-mod handlers_ogc_tiles;
-mod handlers_wfs;
 mod metrics_only;
 mod middleware;
-mod ogc_features_cache;
-mod ogc_maps_cache;
-mod ogc_styles_cache;
-mod ogc_tiles_cache;
+mod ogc;
 mod openapi;
 mod state;
 mod status;
 mod trust;
+mod wfs;
 
 #[cfg(test)]
 mod test_support;
 #[cfg(test)]
 mod tests;
-#[cfg(test)]
-mod tests_ogc_features;
-#[cfg(test)]
-mod tests_ogc_features_parity;
-#[cfg(test)]
-mod tests_ogc_maps;
-#[cfg(test)]
-mod tests_ogc_maps_parity;
-#[cfg(test)]
-mod tests_ogc_maps_styled_parity;
-#[cfg(test)]
-mod tests_ogc_styles;
-#[cfg(test)]
-mod tests_ogc_tiles;
-#[cfg(test)]
-mod tests_ogc_tiles_parity;
-#[cfg(test)]
-mod tests_wfs;
 
 pub use capabilities_cache::{
     CapabilitiesBundle, CapabilitiesCache, RenderError, WfsCapabilitiesCache, WmsCapabilitiesCache,
@@ -116,15 +86,15 @@ pub use capabilities_cache::{
 pub use config::{InterfacesConfig, ServerConfig};
 pub use errors::*;
 pub use handlers::*;
-pub use handlers_ogc_features::*;
-pub use handlers_ogc_maps::*;
-pub use handlers_ogc_styles::*;
-pub use handlers_ogc_tiles::*;
-pub use handlers_wfs::*;
 pub use metrics_only::serve_metrics_only;
 pub use middleware::*;
+pub use ogc::features::handlers::*;
+pub use ogc::maps::handlers::*;
+pub use ogc::styles::handlers::*;
+pub use ogc::tiles::handlers::*;
 pub use state::{AppState, CapabilitiesDoc};
 pub use trust::TrustPolicy;
+pub use wfs::handlers::*;
 
 use config::{BODY_LIMIT_BYTES, REQUEST_TIMEOUT};
 
@@ -169,8 +139,8 @@ pub fn router(
         wfs_capabilities: capabilities.wfs,
         wms_cfg: Arc::new(wms_cfg),
         wmts_cfg: Arc::new(wmts_cfg),
-        ogc_tiles_config_etag_seed: ogc_tiles_cache::compute_etag_seed(&ogc_tiles_cfg),
-        ogc_maps_config_etag_seed: ogc_maps_cache::compute_etag_seed(&ogc_maps_cfg),
+        ogc_tiles_config_etag_seed: ogc::tiles::cache::compute_etag_seed(&ogc_tiles_cfg),
+        ogc_maps_config_etag_seed: ogc::maps::cache::compute_etag_seed(&ogc_maps_cfg),
         ogc_tiles_cfg: Arc::new(ogc_tiles_cfg),
         ogc_maps_cfg: Arc::new(ogc_maps_cfg),
         ogc_styles_cfg: Arc::new(ogc_styles_cfg),
