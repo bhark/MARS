@@ -10,8 +10,6 @@
 //!   equal until a reprojection adapter is wired in). this matches the
 //!   "wide MVP, narrow surface" scoping in the implementation plan.
 
-use std::collections::BTreeMap;
-
 use mars_config::{Config, ServiceOp};
 use mars_ows_common::viewport::parse_bbox_4tuple;
 use mars_proj::{AxisOrder, axis_order};
@@ -130,6 +128,10 @@ pub fn resolve_get_map(
         (None, true) => None,
     };
 
+    // axis-name + bucket validation against the manifest's dimension
+    // metadata lives at the runtime layer: this crate sits in interfaces/
+    // and the hex rules forbid a mars-runtime coupling here. unknown axes
+    // surface as a typed runtime error the http edge maps to 400.
     Ok(ResolvedGetMap {
         plan: RenderPlan {
             layers: vec![layer_id],
@@ -143,7 +145,7 @@ pub fn resolve_get_map(
             filter: None,
             buffer_px: 0,
             styles,
-            dimensions: BTreeMap::new(),
+            dimensions: parsed.dimensions,
         },
     })
 }

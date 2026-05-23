@@ -7,7 +7,7 @@ use mars_config::{
     LayerWms, Observability, PostgisBackend, Render, Scales, ServiceMeta, ServiceOp, Source, SourceBackend,
     SourceBinding, SourceId,
 };
-use mars_types::{CrsCode, ImageFormat, LayerId};
+use mars_types::{CrsCode, DimensionName, DimensionValue, ImageFormat, LayerId};
 
 use super::resolve_get_map;
 use crate::parse::ParsedGetMap;
@@ -260,6 +260,28 @@ fn opaque_with_no_bgcolor_defaults_to_white() {
     let cfg = cfg_with_layers(vec![demo_layer("demo")]);
     let r = resolve_get_map(parsed_min("demo"), &ogc_cfg(), &cfg).unwrap();
     assert_eq!(r.plan.background, Some(mars_style::Colour::rgb(0xff, 0xff, 0xff)));
+}
+
+#[test]
+fn dimensions_thread_into_render_plan() {
+    let cfg = cfg_with_layers(vec![demo_layer("demo")]);
+    let mut p = parsed_min("demo");
+    p.dimensions
+        .insert(DimensionName::Time, DimensionValue::Instant(1_700_000_000_000));
+    p.dimensions.insert(
+        DimensionName::Elevation,
+        DimensionValue::number(120.0).unwrap(),
+    );
+    p.dimensions.insert(
+        DimensionName::Custom("band".into()),
+        DimensionValue::Text("ir".into()),
+    );
+    let r = resolve_get_map(p, &ogc_cfg(), &cfg).unwrap();
+    assert_eq!(r.plan.dimensions.len(), 3);
+    assert_eq!(
+        r.plan.dimensions.get(&DimensionName::Time),
+        Some(&DimensionValue::Instant(1_700_000_000_000))
+    );
 }
 
 #[test]
