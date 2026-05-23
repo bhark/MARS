@@ -1,0 +1,93 @@
+{{- if .Values.prometheusRule.enabled -}}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ include "mars-operator.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "mars-operator.labels" . | nindent 4 }}
+    {{- with .Values.prometheusRule.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  groups:
+    - name: mars.observability
+      interval: {{ .Values.prometheusRule.interval | quote }}
+      rules:
+        - alert: ManifestStuck
+          expr: time() - max(mars_manifest_loaded_at_seconds) > {{ .Values.prometheusRule.thresholds.manifestStuckSeconds }}
+          for: {{ .Values.prometheusRule.for.manifestStuck | quote }}
+          labels:
+            severity: warning
+            {{- with .Values.prometheusRule.extraLabels }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          annotations:
+            summary: MARS runtime has not loaded a new manifest in over {{ .Values.prometheusRule.thresholds.manifestStuckSeconds }}s
+            description: |
+              `time() - mars_manifest_loaded_at_seconds` is {{`{{`}} $value {{`}}`}}s, exceeding the
+              {{ .Values.prometheusRule.thresholds.manifestStuckSeconds }}s threshold. Indicates the runtime is not picking up
+              new publishes from the compiler (stuck poller, broken object store, frozen
+              process) and is serving increasingly stale data.
+
+        - alert: CompilerWindowLagHigh
+          expr: max(mars_compiler_window_lag_seconds) > {{ .Values.prometheusRule.thresholds.compilerWindowLagSeconds }}
+          for: {{ .Values.prometheusRule.for.compilerWindowLag | quote }}
+          labels:
+            severity: warning
+            {{- with .Values.prometheusRule.extraLabels }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          annotations:
+            summary: MARS compiler change-feed lag exceeds {{ .Values.prometheusRule.thresholds.compilerWindowLagSeconds }}s
+            description: |
+              `mars_compiler_window_lag_seconds` is {{`{{`}} $value {{`}}`}}s. Sustained lag means the
+              compiler cannot keep up with the source change feed; downstream artifacts
+              and renders will diverge from upstream truth.
+
+        - alert: RuntimeAdmissionSaturated
+          expr: histogram_quantile(0.99, sum by (le) (rate(mars_render_admission_wait_seconds_bucket[5m]))) > {{ .Values.prometheusRule.thresholds.admissionWaitP99Seconds }}
+          for: {{ .Values.prometheusRule.for.admissionSaturated | quote }}
+          labels:
+            severity: warning
+            {{- with .Values.prometheusRule.extraLabels }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          annotations:
+            summary: MARS runtime admission queue saturated (p99 wait > {{ .Values.prometheusRule.thresholds.admissionWaitP99Seconds }}s)
+            description: |
+              Render-admission p99 wait is {{`{{`}} $value {{`}}`}}s; the configured pixel budget is
+              gating requests. Either scale the runtime horizontally or raise
+              `runtime.render.max_in_flight_pixels`.
+
+        - alert: BindingRebuildFailing
+          expr: sum by (binding, reason) (rate(mars_compiler_binding_rebuild_failures_total[10m])) > {{ .Values.prometheusRule.thresholds.bindingRebuildFailureRate }}
+          for: {{ .Values.prometheusRule.for.bindingRebuildFailing | quote }}
+          labels:
+            severity: warning
+            {{- with .Values.prometheusRule.extraLabels }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          annotations:
+            summary: MARS binding {{`{{`}} $labels.binding {{`}}`}} repeatedly failing rebuild ({{`{{`}} $labels.reason {{`}}`}})
+            description: |
+              `mars_compiler_binding_rebuild_failures_total{binding="{{`{{`}} $labels.binding {{`}}`}}",reason="{{`{{`}} $labels.reason {{`}}`}}"}`
+              is increasing at {{`{{`}} $value {{`}}`}}/s. Isolated by BindingFailurePolicy::Isolate,
+              so the cycle continues - but the affected binding's artifacts are growing
+              stale. Investigate the source.
+
+        - alert: PublishRetryStorm
+          expr: rate(mars_compiler_publish_retries_total[5m]) > {{ .Values.prometheusRule.thresholds.publishRetryRate }}
+          for: {{ .Values.prometheusRule.for.publishRetryStorm | quote }}
+          labels:
+            severity: critical
+            {{- with .Values.prometheusRule.extraLabels }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          annotations:
+            summary: MARS compiler publish retries exceeding {{ .Values.prometheusRule.thresholds.publishRetryRate }}/s
+            description: |
+              `rate(mars_compiler_publish_retries_total[5m])` is {{`{{`}} $value {{`}}`}}/s. Origin
+              object store is unhealthy or transiently degraded; publishes are either
+              not landing or thrashing.
+{{- end -}}

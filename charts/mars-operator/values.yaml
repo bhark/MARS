@@ -91,3 +91,32 @@ health:
 log:
   level: info
   format: json
+
+# opt-in monitoring.coreos.com/v1/PrometheusRule with reference alerts that
+# track the metrics MARS exposes. requires prometheus-operator CRDs on the
+# cluster (kube-prometheus-stack et al). thresholds and `for` windows are
+# starting points - tune per environment.
+prometheusRule:
+  enabled: false
+  # evaluation interval. unset falls back to the Prometheus global default.
+  interval: 30s
+  # extra labels stamped on the PrometheusRule metadata. set whatever label
+  # your Prometheus instance's `ruleSelector` requires, e.g.
+  # `release: kube-prometheus-stack`.
+  labels: {}
+  # labels merged into every alert (e.g. team / oncall routing keys).
+  extraLabels: {}
+  thresholds:
+    manifestStuckSeconds: 1800
+    compilerWindowLagSeconds: 120
+    admissionWaitP99Seconds: 0.5
+    # failures/sec averaged over 10m
+    bindingRebuildFailureRate: 0.01
+    # retries/sec averaged over 5m
+    publishRetryRate: 0.5
+  for:
+    manifestStuck: 5m
+    compilerWindowLag: 5m
+    admissionSaturated: 10m
+    bindingRebuildFailing: 15m
+    publishRetryStorm: 10m
