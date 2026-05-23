@@ -1,0 +1,40 @@
+[package]
+name        = "mars-definition-source-http"
+version.workspace = true
+edition.workspace     = true
+license.workspace     = true
+repository.workspace  = true
+authors.workspace     = true
+publish.workspace     = true
+rust-version.workspace = true
+description = "HTTP(S) mars-definition-source adapter. Fetches a RenderDefinition tarball from a URL with ETag / Last-Modified conditional GETs and an on-disk validator cache."
+
+[lints]
+workspace = true
+
+[dependencies]
+mars-definition-source = { workspace = true }
+async-trait            = { workspace = true }
+bytes                  = { workspace = true }
+flate2                 = { workspace = true }
+futures-core           = { workspace = true }
+futures-util           = { workspace = true }
+reqwest                = { workspace = true, features = ["rustls"] }
+serde                  = { workspace = true }
+serde_json             = { workspace = true }
+sha2                   = { workspace = true }
+tar                    = { workspace = true }
+thiserror              = { workspace = true }
+tokio                  = { workspace = true }
+tokio-stream           = { workspace = true }
+tracing                = { workspace = true }
+
+[features]
+default = []
+# live HTTP integration tests behind this flag; off by default so plain
+# `cargo test` stays hermetic. Mirrors the s3 / git adapter posture.
+integration = []
+
+[dev-dependencies]
+tempfile = { workspace = true }
+tokio    = { workspace = true, features = ["macros", "rt", "rt-multi-thread"] }
