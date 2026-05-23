@@ -19,6 +19,7 @@ members = [
     "crates/adapters/mars-store-s3",
     "crates/adapters/mars-store-fs",
     "crates/adapters/mars-store-mbtiles",
+    "crates/adapters/mars-store-pmtiles",
     "crates/adapters/mars-render",
     "crates/adapters/mars-definition-source-inline",
     "crates/adapters/mars-definition-source-configmap",
@@ -26,6 +27,7 @@ members = [
     "crates/adapters/mars-definition-source-s3",
     "crates/adapters/mars-definition-source-http",
     "crates/adapters/mars-definition-source-gcs",
+    "crates/adapters/mars-definition-source-azure",
     "crates/application/mars-compiler",
     "crates/application/mars-runtime",
     "crates/interfaces/mars-ows-common",
@@ -100,6 +102,7 @@ mars-source-xyz      = { path = "crates/adapters/mars-source-xyz" }
 mars-store-s3        = { path = "crates/adapters/mars-store-s3" }
 mars-store-fs        = { path = "crates/adapters/mars-store-fs" }
 mars-store-mbtiles   = { path = "crates/adapters/mars-store-mbtiles" }
+mars-store-pmtiles   = { path = "crates/adapters/mars-store-pmtiles" }
 mars-render          = { path = "crates/adapters/mars-render" }
 mars-definition-source-inline = { path = "crates/adapters/mars-definition-source-inline" }
 mars-definition-source-configmap = { path = "crates/adapters/mars-definition-source-configmap" }
@@ -107,6 +110,7 @@ mars-definition-source-git = { path = "crates/adapters/mars-definition-source-gi
 mars-definition-source-s3 = { path = "crates/adapters/mars-definition-source-s3" }
 mars-definition-source-http = { path = "crates/adapters/mars-definition-source-http" }
 mars-definition-source-gcs = { path = "crates/adapters/mars-definition-source-gcs" }
+mars-definition-source-azure = { path = "crates/adapters/mars-definition-source-azure" }
 # application
 mars-compiler       = { path = "crates/application/mars-compiler" }
 mars-runtime        = { path = "crates/application/mars-runtime" }
@@ -180,10 +184,14 @@ kube                = { version = "3.1.0", default-features = false, features = 
 kube-lease-manager  = "0.11.1"
 libfuzzer-sys       = "0.4.12"
 memmap2             = "0.9.10"
-object_store        = { version = "0.13.2", default-features = false, features = ["aws", "gcp", "http", "fs"] }
+object_store        = { version = "0.13.2", default-features = false, features = ["aws", "gcp", "azure", "http", "fs"] }
 parking_lot         = "0.12.5"
 percent-encoding    = "2.3.2"
 pgwire-replication  = "0.3.2"
+# PMTiles v3 writer; default features pull in async / s3 / object_store /
+# brotli / zstd which we don't need for the local-file sink. `write` is the
+# only feature flag the sink touches.
+pmtiles             = { version = "0.23.0", default-features = false, features = ["write"] }
 planus              = "1.3.0"
 planus-codegen      = "1.3.0"
 planus-translation  = "1.3.0"
