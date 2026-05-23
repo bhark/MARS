@@ -1,0 +1,58 @@
+{
+  "user_styles": [
+    {
+      "layer_name": "fences",
+      "style_name": "graphic_stroke",
+      "title": null,
+      "abstract_": null,
+      "feature_type_styles": [
+        {
+          "name": null,
+          "rules": [
+            {
+              "name": null,
+              "title": null,
+              "when": null,
+              "min_scale_denom": null,
+              "max_scale_denom": null,
+              "passes": [
+                {
+                  "fill": null,
+                  "stroke": null,
+                  "stroke_width": null,
+                  "stroke_dasharray": null,
+                  "stroke_linecap": null,
+                  "stroke_linejoin": null,
+                  "marker": {
+                    "kind": "circle",
+                    "size": 3.0
+                  },
+                  "opacity": null,
+                  "stroke_offset_px": null,
+                  "stroke_gap": {
+                    "interval_px": 12.0,
+                    "initial_px": 0.0
+                  },
+                  "geom_transform": null,
+                  "min_feature_size_px": null,
+                  "blend_mode": null
+                }
+              ],
+              "label": null,
+              "label_text": null,
+              "label_placement": null,
+              "geom_kind_hint": "Line"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "warnings": [
+    {
+      "kind": "graphic-stroke-mark-paint-dropped",
+      "message": "GraphicStroke/Graphic/Mark fill+stroke are folded into the marker shape",
+      "element_path": "LineSymbolizer/Stroke/GraphicStroke/Graphic/Mark"
+    }
+  ]
+}

@@ -1,0 +1,45 @@
+{
+  "user_styles": [
+    {
+      "layer_name": "cities",
+      "style_name": "spec_label_property_concat",
+      "title": null,
+      "abstract_": null,
+      "feature_type_styles": [
+        {
+          "name": null,
+          "rules": [
+            {
+              "name": null,
+              "title": null,
+              "when": null,
+              "min_scale_denom": null,
+              "max_scale_denom": null,
+              "passes": [],
+              "label": {
+                "font_family": "DejaVu Sans",
+                "font_size": 11.0,
+                "fill": "#000000",
+                "halo": null,
+                "priority": 0,
+                "min_distance": 0.0,
+                "position": "auto",
+                "offset_px": [
+                  0.0,
+                  0.0
+                ],
+                "angle": null,
+                "partials": false,
+                "force": false
+              },
+              "label_text": "Name: [name] ([iso])",
+              "label_placement": null,
+              "geom_kind_hint": "Unknown"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "warnings": []
+}

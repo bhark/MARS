@@ -1,0 +1,46 @@
+{
+  "user_styles": [
+    {
+      "layer_name": "spec_layer",
+      "style_name": "spec_user_style",
+      "title": "Spec-shaped style",
+      "abstract_": "Canonical NamedLayer + UserStyle skeleton from the SLD 1.0 spec.",
+      "feature_type_styles": [
+        {
+          "name": "fts_a",
+          "rules": [
+            {
+              "name": "only",
+              "title": null,
+              "when": null,
+              "min_scale_denom": null,
+              "max_scale_denom": null,
+              "passes": [
+                {
+                  "fill": "#aabbcc",
+                  "stroke": null,
+                  "stroke_width": null,
+                  "stroke_dasharray": null,
+                  "stroke_linecap": null,
+                  "stroke_linejoin": null,
+                  "marker": null,
+                  "opacity": null,
+                  "stroke_offset_px": null,
+                  "stroke_gap": null,
+                  "geom_transform": null,
+                  "min_feature_size_px": null,
+                  "blend_mode": null
+                }
+              ],
+              "label": null,
+              "label_text": null,
+              "label_placement": null,
+              "geom_kind_hint": "Polygon"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "warnings": []
+}

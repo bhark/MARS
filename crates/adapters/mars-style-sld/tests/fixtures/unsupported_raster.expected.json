@@ -1,0 +1,36 @@
+{
+  "user_styles": [
+    {
+      "layer_name": "dem",
+      "style_name": "unsupported_raster",
+      "title": null,
+      "abstract_": null,
+      "feature_type_styles": [
+        {
+          "name": null,
+          "rules": [
+            {
+              "name": null,
+              "title": null,
+              "when": null,
+              "min_scale_denom": null,
+              "max_scale_denom": null,
+              "passes": [],
+              "label": null,
+              "label_text": null,
+              "label_placement": null,
+              "geom_kind_hint": "Unknown"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "warnings": [
+    {
+      "kind": "raster-symbolizer-dropped",
+      "message": "RasterSymbolizer dropped (lenient mode): unsupported SLD feature: RasterSymbolizer",
+      "element_path": "Rule/RasterSymbolizer"
+    }
+  ]
+}

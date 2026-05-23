@@ -1,0 +1,46 @@
+{
+  "user_styles": [
+    {
+      "layer_name": "parcels",
+      "style_name": "simple_polygon",
+      "title": "Simple polygon",
+      "abstract_": null,
+      "feature_type_styles": [
+        {
+          "name": null,
+          "rules": [
+            {
+              "name": null,
+              "title": null,
+              "when": null,
+              "min_scale_denom": null,
+              "max_scale_denom": null,
+              "passes": [
+                {
+                  "fill": "#cccccc99",
+                  "stroke": "#333333",
+                  "stroke_width": 0.5,
+                  "stroke_dasharray": null,
+                  "stroke_linecap": null,
+                  "stroke_linejoin": null,
+                  "marker": null,
+                  "opacity": 0.6,
+                  "stroke_offset_px": null,
+                  "stroke_gap": null,
+                  "geom_transform": null,
+                  "min_feature_size_px": null,
+                  "blend_mode": null
+                }
+              ],
+              "label": null,
+              "label_text": null,
+              "label_placement": null,
+              "geom_kind_hint": "Polygon"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "warnings": []
+}

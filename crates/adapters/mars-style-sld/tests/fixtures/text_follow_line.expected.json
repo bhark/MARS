@@ -1,0 +1,56 @@
+{
+  "user_styles": [
+    {
+      "layer_name": "roads",
+      "style_name": "text_follow_line",
+      "title": null,
+      "abstract_": null,
+      "feature_type_styles": [
+        {
+          "name": null,
+          "rules": [
+            {
+              "name": null,
+              "title": null,
+              "when": null,
+              "min_scale_denom": null,
+              "max_scale_denom": null,
+              "passes": [],
+              "label": {
+                "font_family": "DejaVu Sans",
+                "font_size": 10.0,
+                "fill": "#101010",
+                "halo": null,
+                "priority": 0,
+                "min_distance": 0.0,
+                "position": "auto",
+                "offset_px": [
+                  0.0,
+                  0.0
+                ],
+                "angle": null,
+                "partials": false,
+                "force": false
+              },
+              "label_text": "[name]",
+              "label_placement": {
+                "kind": "line",
+                "repeat_m": 200.0,
+                "max_angle_delta_deg": 25.0,
+                "angle_mode": "follow"
+              },
+              "geom_kind_hint": "Unknown"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "warnings": [
+    {
+      "kind": "line-gap-units-assumed-metres",
+      "message": "LinePlacement/Gap is authored in SLD pixels; carried through as Placement::Line.repeat_m metres",
+      "element_path": "TextSymbolizer/LabelPlacement/LinePlacement/Gap"
+    }
+  ]
+}

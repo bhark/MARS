@@ -1,0 +1,46 @@
+{
+  "user_styles": [
+    {
+      "layer_name": "streets",
+      "style_name": "like_filter",
+      "title": null,
+      "abstract_": null,
+      "feature_type_styles": [
+        {
+          "name": null,
+          "rules": [
+            {
+              "name": null,
+              "title": null,
+              "when": "name LIKE 'Main%'",
+              "min_scale_denom": null,
+              "max_scale_denom": null,
+              "passes": [
+                {
+                  "fill": null,
+                  "stroke": "#cc0000",
+                  "stroke_width": 2.0,
+                  "stroke_dasharray": null,
+                  "stroke_linecap": null,
+                  "stroke_linejoin": null,
+                  "marker": null,
+                  "opacity": null,
+                  "stroke_offset_px": null,
+                  "stroke_gap": null,
+                  "geom_transform": null,
+                  "min_feature_size_px": null,
+                  "blend_mode": null
+                }
+              ],
+              "label": null,
+              "label_text": null,
+              "label_placement": null,
+              "geom_kind_hint": "Line"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "warnings": []
+}
