@@ -12,10 +12,11 @@
 //!            | cmp_op primary
 //!   primary := literal | ident | '(' or ')'
 
-use crate::{Expr, ExprError};
+use crate::{Expr, ExprError, ValueExpr};
 
 mod grammar;
 mod lexer;
+mod value;
 
 use self::grammar::Parser;
 use self::lexer::tokenize;
@@ -41,4 +42,13 @@ pub(crate) fn parse(input: &str) -> Result<Expr, ExprError> {
         return Err(parse_err(p.pos(), "trailing tokens after expression"));
     }
     Ok(expr)
+}
+
+pub(crate) fn parse_value(input: &str) -> Result<ValueExpr, ExprError> {
+    if input.trim().is_empty() {
+        return Err(ExprError::Parse("empty expression".into()));
+    }
+    let toks = tokenize(input)?;
+    let end_pos = input.len();
+    value::parse_value_top(toks, end_pos)
 }

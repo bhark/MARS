@@ -1,6 +1,6 @@
 //! sql three-valued-logic evaluator over `&dyn AttributeAccess`.
 
-use crate::{AttributeAccess, CmpOp, Expr, ExprError, Literal, LogicOp};
+use crate::{AttributeAccess, CmpOp, Expr, ExprError, InterpolateMode, Literal, LogicOp, ValueExpr};
 
 pub(crate) fn eval(expr: &Expr, attrs: &dyn AttributeAccess) -> Result<Literal, ExprError> {
     match expr {
@@ -94,6 +94,112 @@ pub(crate) fn eval(expr: &Expr, attrs: &dyn AttributeAccess) -> Result<Literal, 
         }
         Expr::IsNull(inner) => Ok(Literal::Bool(matches!(eval(inner, attrs)?, Literal::Null))),
         Expr::IsNotNull(inner) => Ok(Literal::Bool(!matches!(eval(inner, attrs)?, Literal::Null))),
+    }
+}
+
+pub(crate) fn eval_value(expr: &ValueExpr, attrs: &dyn AttributeAccess) -> Result<Literal, ExprError> {
+    match expr {
+        ValueExpr::Literal(l) => Ok(l.clone()),
+        ValueExpr::Ident(name) => Ok(attrs.get(name).unwrap_or(Literal::Null)),
+        ValueExpr::Categorize { value, breaks, default } => {
+            let v = eval_value(value, attrs)?;
+            let v_f = match literal_as_f64(&v) {
+                Some(f) => f,
+                None => return Ok(default.clone()),
+            };
+            for (t, o) in breaks {
+                let tf = literal_as_f64(t).ok_or_else(|| ExprError::Type("categorize threshold non-numeric".into()))?;
+                if v_f < tf {
+                    return Ok(o.clone());
+                }
+            }
+            Ok(default.clone())
+        }
+        ValueExpr::Interpolate { value, mode, stops } => {
+            let v = eval_value(value, attrs)?;
+            let Some(v_f) = literal_as_f64(&v) else {
+                // null / non-numeric input clamps to the first stop's output;
+                // matches sql `CASE` fall-through to a defined value rather
+                // than propagating null into a paint colour.
+                return Ok(stops.first().map(|(_, o)| o.clone()).unwrap_or(Literal::Null));
+            };
+            interpolate_at(v_f, *mode, stops)
+        }
+        ValueExpr::Recode { value, cases, default } => {
+            let v = eval_value(value, attrs)?;
+            for (k, o) in cases {
+                if literal_eq(&v, k) {
+                    return Ok(o.clone());
+                }
+            }
+            Ok(default.clone())
+        }
+    }
+}
+
+fn interpolate_at(v: f64, mode: InterpolateMode, stops: &[(Literal, Literal)]) -> Result<Literal, ExprError> {
+    if stops.is_empty() {
+        return Ok(Literal::Null);
+    }
+    // resolve neighbouring stops; outside range, clamp to nearest endpoint.
+    let mut lo_idx = 0usize;
+    for (i, (s, _)) in stops.iter().enumerate() {
+        let sf = literal_as_f64(s).ok_or_else(|| ExprError::Type("interpolate stop non-numeric".into()))?;
+        if sf <= v {
+            lo_idx = i;
+        } else {
+            break;
+        }
+    }
+    let lo = &stops[lo_idx];
+    // already validated as numeric by the loop above; fall back to Null on the
+    // structurally impossible None to satisfy the clippy ban on `expect`.
+    let Some(lo_s) = literal_as_f64(&lo.0) else {
+        return Ok(Literal::Null);
+    };
+    // out-of-range clamp on either side.
+    if v <= lo_s {
+        return Ok(lo.1.clone());
+    }
+    let Some(hi) = stops.get(lo_idx + 1) else {
+        return Ok(lo.1.clone());
+    };
+    let hi_s = literal_as_f64(&hi.0).ok_or_else(|| ExprError::Type("interpolate stop non-numeric".into()))?;
+    if v >= hi_s {
+        return Ok(hi.1.clone());
+    }
+    let lo_o = literal_as_f64(&lo.1).ok_or_else(|| ExprError::Type("interpolate output non-numeric".into()))?;
+    let hi_o = literal_as_f64(&hi.1).ok_or_else(|| ExprError::Type("interpolate output non-numeric".into()))?;
+    let t = (v - lo_s) / (hi_s - lo_s);
+    let interp = match mode {
+        InterpolateMode::Linear => lo_o + (hi_o - lo_o) * t,
+        InterpolateMode::Cubic => {
+            // hermite smoothstep with zero endpoint derivatives - matches the
+            // visually-natural "ease-in-out" curve mapbox-gl uses for stops.
+            let s = t * t * (3.0 - 2.0 * t);
+            lo_o + (hi_o - lo_o) * s
+        }
+    };
+    Ok(Literal::Float(interp))
+}
+
+fn literal_eq(a: &Literal, b: &Literal) -> bool {
+    match (a, b) {
+        (Literal::Null, Literal::Null) => true,
+        (Literal::Bool(x), Literal::Bool(y)) => x == y,
+        (Literal::Int(x), Literal::Int(y)) => x == y,
+        (Literal::Float(x), Literal::Float(y)) => x == y,
+        (Literal::String(x), Literal::String(y)) => x == y,
+        (Literal::Int(x), Literal::Float(y)) | (Literal::Float(y), Literal::Int(x)) => (*x as f64) == *y,
+        _ => false,
+    }
+}
+
+fn literal_as_f64(l: &Literal) -> Option<f64> {
+    match l {
+        Literal::Int(i) => Some(*i as f64),
+        Literal::Float(f) => Some(*f),
+        _ => None,
     }
 }
 

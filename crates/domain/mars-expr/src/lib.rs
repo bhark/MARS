@@ -35,6 +35,56 @@ pub enum ExprError {
     InvalidRegex { pattern: String, msg: String },
 }
 
+/// Value-producing AST sibling to [`Expr`]. Returns a [`Literal`] rather
+/// than a boolean and is used in style attributes that may take a function
+/// of feature attributes (e.g. `fill: categorize(population, ...)`). Sharing
+/// the same lexer + literal/ident core keeps the grammar coherent while the
+/// distinct top-level keeps boolean-vs-value confusion impossible at the
+/// type level.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum ValueExpr {
+    /// A literal value of any [`Literal`] kind.
+    Literal(Literal),
+    /// Read the named attribute from the row.
+    Ident(String),
+    /// `categorize(value, t1, o1, t2, o2, ..., default)` — return the first
+    /// output `o_i` whose threshold satisfies `value < t_i`; fall through to
+    /// `default` if no threshold matched. Thresholds must be in non-strict
+    /// ascending order (validation at parse time).
+    Categorize {
+        value: Box<ValueExpr>,
+        breaks: Vec<(Literal, Literal)>,
+        default: Literal,
+    },
+    /// `interpolate(value, mode, s1, o1, s2, o2, ...)` — piecewise
+    /// interpolation between numeric stops. `mode` selects the curve shape
+    /// (`linear` or `cubic`). Outputs are numeric for `linear`; literals are
+    /// preserved as-is when the input falls on a stop. Outside the stop
+    /// range the function clamps to the nearest endpoint.
+    Interpolate {
+        value: Box<ValueExpr>,
+        mode: InterpolateMode,
+        stops: Vec<(Literal, Literal)>,
+    },
+    /// `recode(value, in1, out1, in2, out2, ..., default)` — discrete
+    /// lookup; the first input that compares equal to `value` returns its
+    /// paired output. Falls through to `default`.
+    Recode {
+        value: Box<ValueExpr>,
+        cases: Vec<(Literal, Literal)>,
+        default: Literal,
+    },
+}
+
+/// Interpolation curve shape for [`ValueExpr::Interpolate`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum InterpolateMode {
+    /// Piecewise linear between adjacent stops.
+    Linear,
+    /// Monotone cubic between adjacent stops (Catmull-Rom-style, clamped).
+    Cubic,
+}
+
 /// Filter-expression AST. Scope is intentionally narrow.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Expr {
@@ -96,14 +146,25 @@ pub enum LogicOp {
     Or,
 }
 
-/// Parser entry point.
+/// Parser entry point for boolean filter expressions.
 pub fn parse(input: &str) -> Result<Expr, ExprError> {
     parser::parse(input)
+}
+
+/// Parser entry point for value-producing expressions (style-attribute side).
+pub fn parse_value(input: &str) -> Result<ValueExpr, ExprError> {
+    parser::parse_value(input)
 }
 
 /// In-memory evaluator. `attrs` is the row's attribute map.
 pub fn eval(expr: &Expr, attrs: &dyn AttributeAccess) -> Result<Literal, ExprError> {
     eval::eval(expr, attrs)
+}
+
+/// In-memory evaluator for a [`ValueExpr`]. Returns the resolved
+/// [`Literal`] for the given row.
+pub fn eval_value(expr: &ValueExpr, attrs: &dyn AttributeAccess) -> Result<Literal, ExprError> {
+    eval::eval_value(expr, attrs)
 }
 
 /// Attribute access for the in-memory evaluator. The runtime feeds this from

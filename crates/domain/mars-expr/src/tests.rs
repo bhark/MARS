@@ -383,3 +383,166 @@ fn eval_int_float_promotion() {
         Literal::Bool(true)
     );
 }
+
+// --- ValueExpr -----------------------------------------------------------
+
+#[test]
+fn value_parse_literal() {
+    assert_eq!(parse_value("42").unwrap(), ValueExpr::Literal(Literal::Int(42)));
+    assert_eq!(
+        parse_value("'hello'").unwrap(),
+        ValueExpr::Literal(Literal::String("hello".into()))
+    );
+}
+
+#[test]
+fn value_parse_ident() {
+    assert_eq!(
+        parse_value("population").unwrap(),
+        ValueExpr::Ident("population".into())
+    );
+}
+
+#[test]
+fn value_parse_categorize() {
+    let e = parse_value("categorize(pop, 1000, 'small', 10000, 'medium', 'large')").unwrap();
+    match e {
+        ValueExpr::Categorize { breaks, default, .. } => {
+            assert_eq!(breaks.len(), 2);
+            assert_eq!(default, Literal::String("large".into()));
+        }
+        _ => panic!("expected Categorize"),
+    }
+}
+
+#[test]
+fn value_parse_categorize_rejects_descending_thresholds() {
+    let err = parse_value("categorize(p, 10, 'a', 5, 'b', 'c')").unwrap_err();
+    assert!(matches!(err, ExprError::Parse(_)));
+}
+
+#[test]
+fn value_parse_categorize_rejects_wrong_arity() {
+    // missing default + breaks
+    assert!(parse_value("categorize(p, 10)").is_err());
+    // odd arg count -> threshold without a matching output
+    assert!(parse_value("categorize(p, 10, 'a', 'b', 20)").is_err());
+}
+
+#[test]
+fn value_parse_interpolate_linear() {
+    let e = parse_value("interpolate(p, linear, 0, 0.0, 100, 1.0)").unwrap();
+    match e {
+        ValueExpr::Interpolate { mode, stops, .. } => {
+            assert_eq!(mode, InterpolateMode::Linear);
+            assert_eq!(stops.len(), 2);
+        }
+        _ => panic!("expected Interpolate"),
+    }
+}
+
+#[test]
+fn value_parse_interpolate_rejects_unknown_mode() {
+    assert!(parse_value("interpolate(p, sigmoid, 0, 0.0, 1, 1.0)").is_err());
+}
+
+#[test]
+fn value_parse_recode() {
+    let e = parse_value("recode(kind, 'a', 1, 'b', 2, 0)").unwrap();
+    match e {
+        ValueExpr::Recode { cases, default, .. } => {
+            assert_eq!(cases.len(), 2);
+            assert_eq!(default, Literal::Int(0));
+        }
+        _ => panic!("expected Recode"),
+    }
+}
+
+#[test]
+fn value_eval_categorize_picks_first_matching_break() {
+    let e = parse_value("categorize(pop, 1000, 'small', 10000, 'medium', 'large')").unwrap();
+    let pop = |n: i64| attrs(&[("pop", Literal::Int(n))]);
+    assert_eq!(eval_value(&e, &pop(500)).unwrap(), Literal::String("small".into()));
+    assert_eq!(eval_value(&e, &pop(5000)).unwrap(), Literal::String("medium".into()));
+    assert_eq!(eval_value(&e, &pop(100_000)).unwrap(), Literal::String("large".into()));
+}
+
+#[test]
+fn value_eval_categorize_null_input_returns_default() {
+    let e = parse_value("categorize(pop, 1000, 'small', 'large')").unwrap();
+    assert_eq!(
+        eval_value(&e, &attrs(&[("pop", Literal::Null)])).unwrap(),
+        Literal::String("large".into())
+    );
+}
+
+#[test]
+fn value_eval_interpolate_linear_midpoint() {
+    // s=[0,100], o=[0,10] -> v=50 -> 5.0 linear.
+    let e = parse_value("interpolate(p, linear, 0, 0.0, 100, 10.0)").unwrap();
+    let got = eval_value(&e, &attrs(&[("p", Literal::Float(50.0))])).unwrap();
+    match got {
+        Literal::Float(f) => assert!((f - 5.0).abs() < 1e-9, "got {f}"),
+        _ => panic!("expected Float"),
+    }
+}
+
+#[test]
+fn value_eval_interpolate_clamps_outside_stops() {
+    let e = parse_value("interpolate(p, linear, 10, 1.0, 20, 2.0)").unwrap();
+    // v below range -> first output
+    assert_eq!(
+        eval_value(&e, &attrs(&[("p", Literal::Float(0.0))])).unwrap(),
+        Literal::Float(1.0)
+    );
+    // v above range -> last output
+    assert_eq!(
+        eval_value(&e, &attrs(&[("p", Literal::Float(99.0))])).unwrap(),
+        Literal::Float(2.0)
+    );
+}
+
+#[test]
+fn value_eval_interpolate_cubic_smoothstep_endpoints() {
+    // smoothstep(0)=0, smoothstep(1)=1; check endpoints are exact.
+    let e = parse_value("interpolate(p, cubic, 0, 0.0, 1, 10.0)").unwrap();
+    assert_eq!(
+        eval_value(&e, &attrs(&[("p", Literal::Float(0.0))])).unwrap(),
+        Literal::Float(0.0)
+    );
+    assert_eq!(
+        eval_value(&e, &attrs(&[("p", Literal::Float(1.0))])).unwrap(),
+        Literal::Float(10.0)
+    );
+    // midpoint: smoothstep(0.5) = 0.5; linear and cubic agree there.
+    match eval_value(&e, &attrs(&[("p", Literal::Float(0.5))])).unwrap() {
+        Literal::Float(f) => assert!((f - 5.0).abs() < 1e-9),
+        _ => panic!("expected Float"),
+    }
+}
+
+#[test]
+fn value_eval_recode_first_match_wins() {
+    let e = parse_value("recode(kind, 'tree', 1, 'shrub', 2, 0)").unwrap();
+    assert_eq!(
+        eval_value(&e, &attrs(&[("kind", Literal::String("tree".into()))])).unwrap(),
+        Literal::Int(1)
+    );
+    assert_eq!(
+        eval_value(&e, &attrs(&[("kind", Literal::String("shrub".into()))])).unwrap(),
+        Literal::Int(2)
+    );
+    assert_eq!(
+        eval_value(&e, &attrs(&[("kind", Literal::String("rock".into()))])).unwrap(),
+        Literal::Int(0)
+    );
+}
+
+#[test]
+fn value_eval_missing_ident_is_null_propagating() {
+    // unknown ident in ValueExpr resolves to Null and falls through to
+    // default-friendly behaviour (recode: default; categorize: default;
+    // interpolate: first output).
+    let e = parse_value("categorize(missing, 1, 'a', 'b')").unwrap();
+    assert_eq!(eval_value(&e, &attrs(&[])).unwrap(), Literal::String("b".into()));
+}
