@@ -1,5 +1,7 @@
 //! colour + fill-paint primitives.
 
+mod named;
+
 use std::fmt;
 use std::str::FromStr;
 
@@ -7,8 +9,14 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::StyleError;
 
-/// Hex colour as parsed from `#rrggbb` or `#rrggbbaa`. Serialises back to the
-/// canonical `#rrggbb` form when alpha is opaque, `#rrggbbaa` otherwise.
+/// Colour parsed from one of:
+/// - `#rrggbb` / `#rrggbbaa`
+/// - css3 named colours (case-insensitive, e.g. `red`, `SteelBlue`)
+/// - `rgb(r, g, b)` / `rgba(r, g, b, a)` with components 0-255 or 0-100%, a in 0..=1
+/// - `hsl(h, s%, l%)` / `hsla(h, s%, l%, a)` with h in degrees, a in 0..=1
+///
+/// Serialises back to the canonical `#rrggbb` form when alpha is opaque,
+/// `#rrggbbaa` otherwise.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 // hand-coded ser/de emits a hex string; schema mirrors that wire form.
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -36,21 +44,177 @@ impl FromStr for Colour {
     type Err = StyleError;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        let raw = s
-            .strip_prefix('#')
-            .ok_or_else(|| StyleError::InvalidColour(s.to_owned()))?;
-        let parse = |i: usize| -> Result<u8, StyleError> {
-            let slice = raw
-                .get(i..i + 2)
-                .ok_or_else(|| StyleError::InvalidColour(s.to_owned()))?;
-            u8::from_str_radix(slice, 16).map_err(|_| StyleError::InvalidColour(s.to_owned()))
-        };
-        match raw.len() {
-            6 => Ok(Self::rgba(parse(0)?, parse(2)?, parse(4)?, 0xff)),
-            8 => Ok(Self::rgba(parse(0)?, parse(2)?, parse(4)?, parse(6)?)),
-            _ => Err(StyleError::InvalidColour(s.to_owned())),
+        let trimmed = s.trim();
+        if let Some(raw) = trimmed.strip_prefix('#') {
+            return parse_hex(s, raw);
         }
+        if let Some(rest) = strip_fn_ci(trimmed, "rgba") {
+            return parse_rgb_fn(s, rest, true);
+        }
+        if let Some(rest) = strip_fn_ci(trimmed, "rgb") {
+            return parse_rgb_fn(s, rest, false);
+        }
+        if let Some(rest) = strip_fn_ci(trimmed, "hsla") {
+            return parse_hsl_fn(s, rest, true);
+        }
+        if let Some(rest) = strip_fn_ci(trimmed, "hsl") {
+            return parse_hsl_fn(s, rest, false);
+        }
+        named::lookup(trimmed).ok_or_else(|| StyleError::InvalidColour(s.to_owned()))
     }
+}
+
+fn parse_hex(orig: &str, raw: &str) -> Result<Colour, StyleError> {
+    let parse = |i: usize| -> Result<u8, StyleError> {
+        let slice = raw
+            .get(i..i + 2)
+            .ok_or_else(|| StyleError::InvalidColour(orig.to_owned()))?;
+        u8::from_str_radix(slice, 16).map_err(|_| StyleError::InvalidColour(orig.to_owned()))
+    };
+    match raw.len() {
+        6 => Ok(Colour::rgba(parse(0)?, parse(2)?, parse(4)?, 0xff)),
+        8 => Ok(Colour::rgba(parse(0)?, parse(2)?, parse(4)?, parse(6)?)),
+        _ => Err(StyleError::InvalidColour(orig.to_owned())),
+    }
+}
+
+// case-insensitive `<name>(...)` matcher; returns the inner argument list
+// without the surrounding parens, or None if shape doesn't match.
+fn strip_fn_ci<'a>(s: &'a str, name: &str) -> Option<&'a str> {
+    let head = s.get(..name.len())?;
+    if !head.eq_ignore_ascii_case(name) {
+        return None;
+    }
+    let after = s.get(name.len()..)?.trim_start();
+    let inner = after.strip_prefix('(')?.strip_suffix(')')?;
+    Some(inner)
+}
+
+fn parse_rgb_fn(orig: &str, inner: &str, expect_alpha: bool) -> Result<Colour, StyleError> {
+    let mut parts = inner.split(',').map(str::trim);
+    let r = parse_byte_component(orig, next(orig, &mut parts)?)?;
+    let g = parse_byte_component(orig, next(orig, &mut parts)?)?;
+    let b = parse_byte_component(orig, next(orig, &mut parts)?)?;
+    let a = if expect_alpha {
+        parse_alpha(orig, next(orig, &mut parts)?)?
+    } else {
+        0xff
+    };
+    if parts.next().is_some() {
+        return Err(StyleError::InvalidColour(orig.to_owned()));
+    }
+    Ok(Colour::rgba(r, g, b, a))
+}
+
+fn parse_hsl_fn(orig: &str, inner: &str, expect_alpha: bool) -> Result<Colour, StyleError> {
+    let mut parts = inner.split(',').map(str::trim);
+    let h = parse_hue(orig, next(orig, &mut parts)?)?;
+    let s = parse_percent_unit(orig, next(orig, &mut parts)?)?;
+    let l = parse_percent_unit(orig, next(orig, &mut parts)?)?;
+    let a = if expect_alpha {
+        parse_alpha(orig, next(orig, &mut parts)?)?
+    } else {
+        0xff
+    };
+    if parts.next().is_some() {
+        return Err(StyleError::InvalidColour(orig.to_owned()));
+    }
+    let (r, g, b) = hsl_to_rgb(h, s, l);
+    Ok(Colour::rgba(r, g, b, a))
+}
+
+fn next<'a, I: Iterator<Item = &'a str>>(orig: &str, it: &mut I) -> Result<&'a str, StyleError> {
+    it.next()
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| StyleError::InvalidColour(orig.to_owned()))
+}
+
+// rgb component: integer 0..=255 OR percent 0..=100% mapped to 0..=255.
+fn parse_byte_component(orig: &str, raw: &str) -> Result<u8, StyleError> {
+    if let Some(p) = raw.strip_suffix('%') {
+        let pct: f32 = p
+            .trim()
+            .parse()
+            .map_err(|_| StyleError::InvalidColour(orig.to_owned()))?;
+        if !(0.0..=100.0).contains(&pct) {
+            return Err(StyleError::InvalidColour(orig.to_owned()));
+        }
+        return Ok((pct * 2.55).round().clamp(0.0, 255.0) as u8);
+    }
+    let n: i32 = raw.parse().map_err(|_| StyleError::InvalidColour(orig.to_owned()))?;
+    if !(0..=255).contains(&n) {
+        return Err(StyleError::InvalidColour(orig.to_owned()));
+    }
+    Ok(n as u8)
+}
+
+// alpha: float 0..=1 -> 0..=255.
+fn parse_alpha(orig: &str, raw: &str) -> Result<u8, StyleError> {
+    let a: f32 = raw.parse().map_err(|_| StyleError::InvalidColour(orig.to_owned()))?;
+    if !(0.0..=1.0).contains(&a) {
+        return Err(StyleError::InvalidColour(orig.to_owned()));
+    }
+    Ok((a * 255.0).round().clamp(0.0, 255.0) as u8)
+}
+
+// hue: degrees, any real; normalised into [0, 360).
+fn parse_hue(orig: &str, raw: &str) -> Result<f32, StyleError> {
+    let raw = raw.strip_suffix("deg").map_or(raw, str::trim_end);
+    let h: f32 = raw.parse().map_err(|_| StyleError::InvalidColour(orig.to_owned()))?;
+    if !h.is_finite() {
+        return Err(StyleError::InvalidColour(orig.to_owned()));
+    }
+    let h = h.rem_euclid(360.0);
+    Ok(h)
+}
+
+// s/l percentage: trailing `%` required; result in 0..=1.
+fn parse_percent_unit(orig: &str, raw: &str) -> Result<f32, StyleError> {
+    let p = raw
+        .strip_suffix('%')
+        .ok_or_else(|| StyleError::InvalidColour(orig.to_owned()))?;
+    let pct: f32 = p
+        .trim()
+        .parse()
+        .map_err(|_| StyleError::InvalidColour(orig.to_owned()))?;
+    if !(0.0..=100.0).contains(&pct) {
+        return Err(StyleError::InvalidColour(orig.to_owned()));
+    }
+    Ok(pct / 100.0)
+}
+
+// css hsl -> rgb (https://www.w3.org/TR/css-color-3/#hsl-color).
+fn hsl_to_rgb(h_deg: f32, s: f32, l: f32) -> (u8, u8, u8) {
+    let h = h_deg / 360.0;
+    let m2 = if l <= 0.5 { l * (s + 1.0) } else { l + s - l * s };
+    let m1 = l * 2.0 - m2;
+    let r = hue_to_channel(m1, m2, h + 1.0 / 3.0);
+    let g = hue_to_channel(m1, m2, h);
+    let b = hue_to_channel(m1, m2, h - 1.0 / 3.0);
+    (channel_to_u8(r), channel_to_u8(g), channel_to_u8(b))
+}
+
+fn hue_to_channel(m1: f32, m2: f32, mut h: f32) -> f32 {
+    if h < 0.0 {
+        h += 1.0;
+    }
+    if h > 1.0 {
+        h -= 1.0;
+    }
+    if h * 6.0 < 1.0 {
+        return m1 + (m2 - m1) * 6.0 * h;
+    }
+    if h * 2.0 < 1.0 {
+        return m2;
+    }
+    if h * 3.0 < 2.0 {
+        return m1 + (m2 - m1) * (2.0 / 3.0 - h) * 6.0;
+    }
+    m1
+}
+
+fn channel_to_u8(v: f32) -> u8 {
+    (v * 255.0).round().clamp(0.0, 255.0) as u8
 }
 
 impl fmt::Display for Colour {
