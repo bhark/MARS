@@ -281,7 +281,7 @@ pub async fn handle_ogc_tiles_tileset(
         {
             return ogc_tiles_collection_not_found(&collection_id);
         }
-        match ogc::build_tileset_json(cfg, &base, &collection_id, &tms_id) {
+        match ogc::build_tileset_json(cfg, &rs.manifest, &base, &collection_id, &tms_id) {
             Some(body) => metadata_json_response(&state, &headers, body),
             None => ogc_tiles_tms_not_found(&tms_id),
         }

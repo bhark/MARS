@@ -415,7 +415,7 @@ fn tilesets_none_for_unknown_collection() {
 #[test]
 fn tileset_returns_doc_with_item_template_link() {
     let c = cfg_with_tms();
-    let v = build_tileset_json(&c, "https://x/ogc/tiles", "roads", "WebMercatorQuad").unwrap();
+    let v = build_tileset_json(&c, &empty_manifest(), "https://x/ogc/tiles", "roads", "WebMercatorQuad").unwrap();
     assert_eq!(v["crs"], "EPSG:3857");
     let rels: Vec<&str> = v["links"]
         .as_array()
@@ -442,7 +442,7 @@ fn tileset_returns_doc_with_item_template_link() {
 #[test]
 fn tileset_none_for_unknown_tms() {
     let c = cfg_with_tms();
-    assert!(build_tileset_json(&c, "https://x/ogc/tiles", "roads", "ghost").is_none());
+    assert!(build_tileset_json(&c, &empty_manifest(), "https://x/ogc/tiles", "roads", "ghost").is_none());
 }
 
 #[test]
@@ -685,5 +685,75 @@ fn collection_emits_custom_text_values_extent() {
     let strs: Vec<&str> = values.iter().filter_map(Value::as_str).collect();
     // sorted BTreeSet iteration ordering
     assert!(strs.contains(&"blue") && strs.contains(&"red"));
+}
+
+// --- dimension extents on /tileset documents -----------------------------
+
+fn cfg_tms_with_temporal_layer() -> mars_config::Config {
+    let yaml = r#"
+service: { name: t, title: "T", abstract: "", contact_email: "" }
+sources:
+  - { id: default, type: postgis, dsn: "postgres://x", native_crs: EPSG:25832 }
+artifacts:
+  store: { type: fs, path: /tmp }
+  cache: { path: /tmp/c, max_size: 1GiB }
+scales:
+  bands: [{ name: hi, max_denom_exclusive: 25000 }]
+interfaces: {}
+tile_matrix_sets:
+  WebMercatorQuad:
+    crs: EPSG:3857
+    top_left: [-20037508.342789244, 20037508.342789244]
+    tile_size: [256, 256]
+    levels:
+      - { id: 0, scale_denominator: 559082264.0287178, matrix_width: 1, matrix_height: 1 }
+reprojection:
+  allowlist: [EPSG:3857]
+layers:
+  - name: temporal
+    title: "T"
+    type: polygon
+    sources:
+      - { kind: postgis_table, from: t, geometry_column: g }
+"#;
+    serde_yaml_ng::from_str(yaml).unwrap()
+}
+
+#[test]
+fn tileset_emits_geodata_back_link_to_collection() {
+    let c = cfg_tms_with_temporal_layer();
+    let v = build_tileset_json(&c, &empty_manifest(), "https://x/ogc/tiles", "temporal", "WebMercatorQuad").unwrap();
+    let link = v["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["rel"] == "http://www.opengis.net/def/rel/ogc/1.0/geodata")
+        .expect("geodata back-link present");
+    assert_eq!(link["href"], "https://x/ogc/tiles/collections/temporal");
+}
+
+#[test]
+fn tileset_emits_temporal_dimension_from_manifest() {
+    let c = cfg_tms_with_temporal_layer();
+    let m = manifest_with_time("temporal", &[1735689600000, 1780617600000]);
+    let v = build_tileset_json(&c, &m, "https://x/ogc/tiles", "temporal", "WebMercatorQuad").unwrap();
+    let dims = v["dimensions"].as_array().expect("dimensions array");
+    let time = dims
+        .iter()
+        .find(|d| d["name"] == "time")
+        .expect("time dimension present");
+    let interval = time["interval"].as_array().unwrap();
+    assert_eq!(interval[0].as_str().unwrap(), "2025-01-01T00:00:00Z");
+    assert_eq!(interval[1].as_str().unwrap(), "2026-06-05T00:00:00Z");
+}
+
+#[test]
+fn tileset_omits_dimensions_when_layer_dimensionless() {
+    let c = cfg_tms_with_temporal_layer();
+    let v = build_tileset_json(&c, &empty_manifest(), "https://x/ogc/tiles", "temporal", "WebMercatorQuad").unwrap();
+    assert!(
+        v.get("dimensions").is_none() || v["dimensions"].as_array().unwrap().is_empty(),
+        "dimensions field must be absent when layer has no manifest entry"
+    );
 }
 

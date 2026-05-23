@@ -39,6 +39,7 @@ fn tileset_uses_uri_uppercase_and_data_type() {
         crs: "EPSG:3857".into(),
         data_type: "map".into(),
         tile_matrix_set_limits: vec![],
+        dimensions: vec![],
         links: vec![],
     };
     let v = to_value(&t);

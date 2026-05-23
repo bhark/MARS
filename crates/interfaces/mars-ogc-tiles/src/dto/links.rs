@@ -19,3 +19,8 @@ pub const REL_TILESETS_MAP: &str = "http://www.opengis.net/def/rel/ogc/1.0/tiles
 pub const REL_TILESET: &str = "http://www.opengis.net/def/rel/ogc/1.0/tileset";
 /// OGC: link to a TileMatrixSet definition document.
 pub const REL_TILING_SCHEME: &str = "http://www.opengis.net/def/rel/ogc/1.0/tiling-scheme";
+/// OGC API - Tiles back-link from a tileset descriptor to the geodata
+/// resource it tiles (i.e. the owning collection). Spec: OGC API - Tiles 1.0
+/// §7.13.4 - "the tileset resource [...] shall contain a link to the
+/// geo-spatial data resource".
+pub const REL_GEODATA: &str = "http://www.opengis.net/def/rel/ogc/1.0/geodata";
