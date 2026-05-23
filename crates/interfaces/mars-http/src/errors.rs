@@ -56,6 +56,12 @@ pub fn wms_error_response(version: WmsVersion, e: WmsError) -> Response {
             locator: None,
             message: format!("Operation {} not permitted on layer '{layer}'", op.as_str()),
         },
+        WmsError::StyleNotDefined { layer, style } => EdgeException {
+            status: StatusCode::BAD_REQUEST,
+            code: Some("StyleNotDefined"),
+            locator: Some("styles"),
+            message: format!("Style '{style}' not defined for layer '{layer}'"),
+        },
     };
     wms_exception_response(version, exc)
 }
