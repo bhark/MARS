@@ -5,15 +5,16 @@
 //! lookup must 404 at the HTTP edge (existence-leak protection - handlers
 //! collapse "absent" and "denied" into the same 404 regardless of cause).
 
-use mars_config::{Config, Layer, ServiceOp};
+use mars_config::{ClassStyle, Config, Layer, ServiceOp};
 use mars_types::{Bbox, LayerId};
 use serde_json::Value;
 
 use crate::OgcMapsConfig;
 use crate::dto::collections::{Collection, Collections, Extent, SpatialExtent};
-use crate::dto::links::{Link, MEDIA_JSON, REL_MAP, REL_SELF, REL_STYLED_MAP};
+use crate::dto::links::{Link, MEDIA_JSON, REL_MAP, REL_SELF, REL_STYLED_MAP, REL_STYLESHEET, REL_TILESETS_MAP};
 
 const MIME_PNG: &str = "image/png";
+const NATIVE_STYLE_MIME: &str = "application/vnd.mars.style+json";
 
 /// Build the `/collections` listing. Filters out layers denied by
 /// `OgcMapsGetMap` gating.
@@ -73,6 +74,24 @@ fn build_collection_dto(cfg: &Config, ogc_cfg: &OgcMapsConfig, layer: &Layer, ba
             );
         }
     }
+    // cross-protocol links, gated on the target endpoint being enabled
+    let root = sibling_root(base_url);
+    if cfg.interfaces.ogc_tiles.as_ref().is_some_and(|c| c.enabled) {
+        links.push(
+            Link::new(format!("{root}/ogc/tiles/collections/{id}/map/tiles"), REL_TILESETS_MAP)
+                .with_type(MEDIA_JSON)
+                .with_title("Map tilesets"),
+        );
+    }
+    if cfg.interfaces.ogc_styles.as_ref().is_some_and(|c| c.enabled) {
+        for style in styles_for_layer(layer) {
+            links.push(
+                Link::new(format!("{root}/ogc/styles/styles/{style}"), REL_STYLESHEET)
+                    .with_type(NATIVE_STYLE_MIME)
+                    .with_title(format!("Stylesheet: {style}")),
+            );
+        }
+    }
     Collection {
         id: id.to_owned(),
         title: opt_nonempty(&layer.title),
@@ -100,4 +119,24 @@ fn layer_native_crs<'a>(cfg: &'a Config, layer: &'a Layer) -> &'a str {
 
 fn opt_nonempty(s: &str) -> Option<String> {
     if s.is_empty() { None } else { Some(s.to_owned()) }
+}
+
+/// strip the known `/ogc/maps` suffix so cross-protocol links can target
+/// sibling endpoints under the same public root.
+fn sibling_root(base_url: &str) -> &str {
+    base_url.strip_suffix("/ogc/maps").unwrap_or(base_url)
+}
+
+/// stable, de-duplicated list of style names referenced by the layer via
+/// `ClassStyle::Ref`. inlined per crate to avoid a cross-protocol dep.
+fn styles_for_layer(layer: &Layer) -> Vec<&str> {
+    let mut out: Vec<&str> = Vec::new();
+    for class in &layer.classes {
+        if let ClassStyle::Ref { name } = &class.style
+            && !out.contains(&name.as_str())
+        {
+            out.push(name.as_str());
+        }
+    }
+    out
 }

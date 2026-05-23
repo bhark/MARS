@@ -3,9 +3,9 @@
 use std::collections::BTreeMap;
 
 use mars_config::{
-    ArtifactCache, ArtifactStore, Artifacts, Band, BindingKind, Compiler, Config, Interfaces, Layer, LayerOws,
-    LayerWms, Observability, PostgisBackend, Render, Scales, ServiceMeta, ServiceOp, Source, SourceBackend,
-    SourceBinding, SourceId,
+    ArtifactCache, ArtifactStore, Artifacts, Band, BindingKind, Class, ClassStyle, Compiler, Config, Interfaces, Layer,
+    LayerOws, LayerWms, Observability, OgcStylesConfig as RawOgcStylesConfig, OgcTilesConfig as RawOgcTilesConfig,
+    PostgisBackend, Render, Scales, ServiceMeta, ServiceOp, Source, SourceBackend, SourceBinding, SourceId,
 };
 use mars_types::{CrsCode, ImageFormat, LayerId};
 use serde_json::Value;
@@ -14,7 +14,7 @@ use super::{build_collection_json, build_collections_json, build_conformance_jso
 use crate::OgcMapsConfig;
 use crate::dto::conformance::CONFORMANCE_URIS;
 
-fn cfg(layers: Vec<Layer>) -> Config {
+fn cfg_with_interfaces(layers: Vec<Layer>, interfaces: Interfaces) -> Config {
     Config {
         service: ServiceMeta {
             name: "demo".into(),
@@ -53,7 +53,7 @@ fn cfg(layers: Vec<Layer>) -> Config {
                 max_denom: 25_000,
             }],
         },
-        interfaces: Interfaces::default(),
+        interfaces,
         tile_matrix_sets: BTreeMap::new(),
         reprojection: Default::default(),
         styles: Default::default(),
@@ -62,6 +62,10 @@ fn cfg(layers: Vec<Layer>) -> Config {
         render: Render::default(),
         compiler: Compiler::default(),
     }
+}
+
+fn cfg(layers: Vec<Layer>) -> Config {
+    cfg_with_interfaces(layers, Interfaces::default())
 }
 
 fn layer(name: &str, gating: BTreeMap<ServiceOp, bool>) -> Layer {
@@ -192,4 +196,133 @@ fn collection_denied_returns_none() {
     let layers = vec![layer("secret", BTreeMap::from([(ServiceOp::OgcMapsGetMap, false)]))];
     let r = build_collection_json(&cfg(layers), &ogc(), "secret", "https://h/ogc/maps");
     assert!(r.is_none());
+}
+
+fn raw_ogc_tiles_enabled() -> RawOgcTilesConfig {
+    RawOgcTilesConfig {
+        enabled: true,
+        tile_matrix_sets: vec![],
+        formats: vec![],
+        default_format: None,
+        prefer_webp_when_accepted: false,
+        tile_cache_max_age_seconds: 3600,
+        metadata_cache_max_age_seconds: 300,
+    }
+}
+
+fn raw_ogc_styles_enabled() -> RawOgcStylesConfig {
+    RawOgcStylesConfig {
+        enabled: true,
+        exposed_styles: vec![],
+        metadata_cache_max_age_seconds: 300,
+    }
+}
+
+fn interfaces_with(tiles: bool, styles: bool) -> Interfaces {
+    Interfaces {
+        ogc_tiles: tiles.then(raw_ogc_tiles_enabled),
+        ogc_styles: styles.then(raw_ogc_styles_enabled),
+        ..Default::default()
+    }
+}
+
+fn layer_with_styles(name: &str, style_names: &[&str]) -> Layer {
+    let mut l = layer(name, BTreeMap::new());
+    l.classes = style_names
+        .iter()
+        .map(|s| Class {
+            name: format!("c_{s}"),
+            title: String::new(),
+            when: None,
+            scale: None,
+            style: ClassStyle::Ref { name: (*s).to_owned() },
+            label: None,
+        })
+        .collect();
+    l
+}
+
+#[test]
+fn collection_no_cross_links_when_targets_disabled() {
+    let layers = vec![layer_with_styles("demo", &["road_red", "road_blue"])];
+    let v = build_collection_json(
+        &cfg_with_interfaces(layers, Interfaces::default()),
+        &ogc(),
+        "demo",
+        "https://h/ogc/maps",
+    )
+    .unwrap();
+    let rels: Vec<&str> = v["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|l| l["rel"].as_str())
+        .collect();
+    assert!(!rels.iter().any(|r| r.ends_with("tilesets-map")));
+    assert!(!rels.contains(&"stylesheet"));
+}
+
+#[test]
+fn collection_emits_tilesets_link_when_ogc_tiles_enabled() {
+    let layers = vec![layer_with_styles("demo", &[])];
+    let v = build_collection_json(
+        &cfg_with_interfaces(layers, interfaces_with(true, false)),
+        &ogc(),
+        "demo",
+        "https://h/ogc/maps",
+    )
+    .unwrap();
+    let link = v["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["rel"] == "http://www.opengis.net/def/rel/ogc/1.0/tilesets-map")
+        .unwrap();
+    assert_eq!(link["href"], "https://h/ogc/tiles/collections/demo/map/tiles");
+}
+
+#[test]
+fn collection_emits_stylesheet_link_per_referenced_style() {
+    let layers = vec![layer_with_styles("demo", &["road_red", "road_blue"])];
+    let v = build_collection_json(
+        &cfg_with_interfaces(layers, interfaces_with(false, true)),
+        &ogc(),
+        "demo",
+        "https://h/ogc/maps",
+    )
+    .unwrap();
+    let hrefs: Vec<&str> = v["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|l| l["rel"] == "stylesheet")
+        .filter_map(|l| l["href"].as_str())
+        .collect();
+    assert_eq!(
+        hrefs,
+        vec![
+            "https://h/ogc/styles/styles/road_red",
+            "https://h/ogc/styles/styles/road_blue",
+        ]
+    );
+}
+
+#[test]
+fn collection_emits_both_cross_links_when_both_enabled() {
+    let layers = vec![layer_with_styles("demo", &["road_red"])];
+    let v = build_collection_json(
+        &cfg_with_interfaces(layers, interfaces_with(true, true)),
+        &ogc(),
+        "demo",
+        "https://h/ogc/maps",
+    )
+    .unwrap();
+    let rels: Vec<&str> = v["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|l| l["rel"].as_str())
+        .collect();
+    assert!(rels.contains(&"http://www.opengis.net/def/rel/ogc/1.0/tilesets-map"));
+    assert!(rels.contains(&"stylesheet"));
 }
