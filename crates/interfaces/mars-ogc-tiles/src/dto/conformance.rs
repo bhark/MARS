@@ -1,18 +1,12 @@
-//! Conformance declaration document. Lists the URIs of every conformance
-//! class MARS advertises for OGC API - Tiles + OGC API - Common + TMS 2.0.
+//! Conformance declaration document for OGC API - Tiles. The
+//! `ConformanceDeclaration` type itself lives in `mars_ogc_common`; the URI
+//! list here is the tiles surface MARS advertises.
 
-use serde::Serialize;
-use utoipa::ToSchema;
+pub use mars_ogc_common::dto::conformance::ConformanceDeclaration;
 
-#[derive(Debug, Clone, Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct ConformanceDeclaration {
-    #[serde(rename = "conformsTo")]
-    pub conforms_to: Vec<String>,
-}
-
-/// Conformance URIs MARS satisfies. Order matches OGC publishing order so
-/// the emitted document reads cleanly from generic-to-specific.
+/// Conformance URIs MARS satisfies for OGC API - Tiles. Order matches OGC
+/// publishing order so the emitted document reads cleanly from
+/// generic-to-specific.
 pub const CONFORMANCE_URIS: &[&str] = &[
     // OGC API - Common 1.0
     "http://www.opengis.net/spec/ogcapi-common-1/1.0/conf/core",

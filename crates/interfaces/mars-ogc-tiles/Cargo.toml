@@ -17,6 +17,7 @@ mars-types      = { workspace = true }
 mars-runtime    = { workspace = true }
 mars-config     = { workspace = true }
 mars-ows-common = { workspace = true }
+mars-ogc-common = { workspace = true }
 thiserror       = { workspace = true }
 serde           = { workspace = true, features = ["derive"] }
 serde_json      = { workspace = true }

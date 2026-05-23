@@ -3103,6 +3103,7 @@ name = "mars-ogc-tiles"
 version = "0.0.0-dev"
 dependencies = [
  "mars-config",
+ "mars-ogc-common",
  "mars-ows-common",
  "mars-runtime",
  "mars-types",
