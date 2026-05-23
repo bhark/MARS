@@ -61,6 +61,8 @@ mod trust;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_ogc_tiles;
 
 pub use capabilities_cache::{CapabilitiesBundle, CapabilitiesCache, RenderError, WmsCapabilitiesCache};
 pub use config::{InterfacesConfig, ServerConfig};
