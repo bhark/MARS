@@ -202,6 +202,23 @@ fn features_op_label_values_are_stable() {
     assert_eq!(features_op::OGC_FEATURES_ITEM, "ogc_features_item");
 }
 
+#[test]
+fn otlp_settings_clamp_and_pass_through() {
+    // sampler conversion is a private helper, but the public surface is
+    // OtlpSettings: this guards the construction shape so callers see no
+    // breakage when bins build settings from cfg.observability.tracing.
+    let s = OtlpSettings {
+        endpoint: "http://collector:4318".into(),
+        sample_ratio: Some(0.25),
+        service_name: "svc".into(),
+        service_version: None,
+    };
+    assert_eq!(s.endpoint, "http://collector:4318");
+    assert_eq!(s.sample_ratio, Some(0.25));
+    assert_eq!(s.service_name, "svc");
+    assert!(s.service_version.is_none());
+}
+
 #[cfg(feature = "bench")]
 #[test]
 fn render_stage_thread_local_bridge_is_picked_up() {

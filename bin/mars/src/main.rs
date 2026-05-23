@@ -55,13 +55,19 @@ fn main() -> Result<()> {
         None
     };
 
-    let (json, log_level) = cfg.as_ref().map_or((false, None), |c| {
+    let (json, log_level, otlp) = cfg.as_ref().map_or((false, None, None), |c| {
         (
             matches!(c.observability.log_format.as_deref(), Some("json")),
             c.observability.log_level.clone(),
+            c.observability.tracing.as_ref().map(|t| mars_observability::OtlpSettings {
+                endpoint: t.endpoint.clone(),
+                sample_ratio: t.sample_rate,
+                service_name: c.service.name.clone(),
+                service_version: None,
+            }),
         )
     });
-    if let Err(e) = mars_observability::init_tracing(json, log_level.as_deref()) {
+    if let Err(e) = mars_observability::init_tracing(json, log_level.as_deref(), otlp.as_ref()) {
         eprintln!("warning: tracing init failed: {e}");
     }
 

@@ -21,6 +21,12 @@ bench = ["dep:tokio"]
 
 [dependencies]
 tracing-subscriber = { workspace = true }
+tracing            = { workspace = true }
+tracing-opentelemetry = { workspace = true }
+opentelemetry      = { workspace = true }
+opentelemetry_sdk  = { workspace = true, features = ["rt-tokio", "trace"] }
+opentelemetry-otlp = { workspace = true, features = ["grpc-tonic", "http-proto", "trace"] }
+opentelemetry-semantic-conventions = { workspace = true }
 thiserror          = { workspace = true }
 prometheus         = { workspace = true }
 tokio              = { workspace = true, optional = true }

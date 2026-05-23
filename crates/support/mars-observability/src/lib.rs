@@ -9,8 +9,16 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use opentelemetry::trace::TracerProvider as _;
+use opentelemetry::{KeyValue, global};
+use opentelemetry_otlp::{Protocol, SpanExporter, WithExportConfig};
+use opentelemetry_sdk::Resource;
+use opentelemetry_sdk::trace::{Sampler, SdkTracerProvider};
+use opentelemetry_semantic_conventions::resource as semconv_resource;
 use prometheus::{Encoder, TextEncoder};
-use tracing_subscriber::EnvFilter;
+use tracing_subscriber::layer::SubscriberExt;
+use tracing_subscriber::util::SubscriberInitExt;
+use tracing_subscriber::{EnvFilter, Layer, Registry};
 
 mod inner;
 mod metric_names;
@@ -28,6 +36,29 @@ pub enum ObservabilityError {
     Subscriber(#[source] Box<dyn std::error::Error + Send + Sync>),
     #[error("metrics registry error: {0}")]
     Registry(#[from] prometheus::Error),
+    #[error("otlp exporter init error: {0}")]
+    OtlpExporter(String),
+}
+
+/// OTLP tracing wiring. Built by the bin/composition root from
+/// `config.observability.tracing` + `config.service.name` and handed to
+/// [`init_tracing`]. This crate intentionally does not depend on
+/// `mars-config`; the bins shape the values.
+#[derive(Debug, Clone)]
+pub struct OtlpSettings {
+    /// Collector endpoint. Honoured as-is. Scheme decides transport:
+    /// `http://` / `https://` => HTTP/protobuf; anything else (e.g. bare
+    /// `host:4317`, `grpc://`) => tonic gRPC.
+    pub endpoint: String,
+    /// Head sampler ratio in `[0.0, 1.0]`. `None` => always-on. Clamped on
+    /// init; values outside the range round to the nearest bound.
+    pub sample_ratio: Option<f64>,
+    /// `service.name` resource attribute on every span. Conventionally the
+    /// MARS service slug (`cfg.service.name`).
+    pub service_name: String,
+    /// Optional `service.version` resource attribute. Defaults to the
+    /// crate's `CARGO_PKG_VERSION` at init when `None`.
+    pub service_version: Option<String>,
 }
 
 /// Initialise the global tracing subscriber.
@@ -36,18 +67,108 @@ pub enum ObservabilityError {
 /// takes precedence over `RUST_LOG`. When both are absent the default is
 /// `info`. JSON output when `json` is true (matches
 /// `observability.log_format: json`).
-pub fn init_tracing(json: bool, log_level: Option<&str>) -> Result<(), ObservabilityError> {
+///
+/// When `otlp` is `Some`, the subscriber additionally bridges into an
+/// OpenTelemetry tracer that exports spans to the configured collector;
+/// existing `tracing::Span` instances (including the `req_id` span the HTTP
+/// layer opens per request) propagate without further changes.
+pub fn init_tracing(
+    json: bool,
+    log_level: Option<&str>,
+    otlp: Option<&OtlpSettings>,
+) -> Result<(), ObservabilityError> {
     let filter = if let Some(level) = log_level {
         EnvFilter::new(level)
     } else {
         EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"))
     };
-    let result = if json {
-        tracing_subscriber::fmt().with_env_filter(filter).json().try_init()
+
+    // each layer carries its own filter clone so the resulting boxed list
+    // composes against `Registry` directly; layering an `EnvFilter` over the
+    // base registry separately would force every subsequent layer to be
+    // generic over the wrapped subscriber type, which the boxed otel layer
+    // cannot satisfy.
+    let fmt_layer: Box<dyn Layer<Registry> + Send + Sync> = if json {
+        Box::new(
+            tracing_subscriber::fmt::layer()
+                .json()
+                .with_filter(clone_filter(&filter)?),
+        )
     } else {
-        tracing_subscriber::fmt().with_env_filter(filter).try_init()
+        Box::new(tracing_subscriber::fmt::layer().with_filter(clone_filter(&filter)?))
     };
-    result.map_err(ObservabilityError::Subscriber)
+    let mut layers: Vec<Box<dyn Layer<Registry> + Send + Sync>> = vec![fmt_layer];
+    if let Some(s) = otlp {
+        layers.push(Box::new(install_otlp_provider(s)?.with_filter(filter)));
+    }
+
+    tracing_subscriber::registry()
+        .with(layers)
+        .try_init()
+        .map_err(|e| ObservabilityError::Subscriber(Box::new(e)))
+}
+
+/// `EnvFilter` doesn't implement `Clone` directly; rebuild via the directive
+/// string. `unwrap_or_else` keeps the fallback aligned with the same `info`
+/// default the primary builder uses.
+fn clone_filter(src: &EnvFilter) -> Result<EnvFilter, ObservabilityError> {
+    let serialised = src.to_string();
+    Ok(EnvFilter::try_new(serialised).unwrap_or_else(|_| EnvFilter::new("info")))
+}
+
+/// Install a global OTLP-backed `SdkTracerProvider` and return a tracing
+/// layer that bridges `tracing::Span` instances into it. Picks transport
+/// from the endpoint URL scheme.
+fn install_otlp_provider(
+    settings: &OtlpSettings,
+) -> Result<tracing_opentelemetry::OpenTelemetryLayer<Registry, opentelemetry_sdk::trace::Tracer>, ObservabilityError> {
+    let exporter = build_span_exporter(&settings.endpoint)?;
+
+    let service_version = settings
+        .service_version
+        .clone()
+        .unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_owned());
+    let resource = Resource::builder()
+        .with_attributes([
+            KeyValue::new(semconv_resource::SERVICE_NAME, settings.service_name.clone()),
+            KeyValue::new(semconv_resource::SERVICE_VERSION, service_version),
+        ])
+        .build();
+
+    let sampler = match settings.sample_ratio {
+        None => Sampler::AlwaysOn,
+        Some(r) if r >= 1.0 => Sampler::AlwaysOn,
+        Some(r) if r <= 0.0 => Sampler::AlwaysOff,
+        Some(r) => Sampler::TraceIdRatioBased(r),
+    };
+
+    let provider = SdkTracerProvider::builder()
+        .with_batch_exporter(exporter)
+        .with_resource(resource)
+        .with_sampler(sampler)
+        .build();
+
+    let tracer = provider.tracer("mars");
+    // global provider keeps the batch processor alive for the process
+    // lifetime; without this set, child crates calling `global::tracer`
+    // would silently get a no-op tracer.
+    global::set_tracer_provider(provider);
+
+    Ok(tracing_opentelemetry::layer().with_tracer(tracer))
+}
+
+fn build_span_exporter(endpoint: &str) -> Result<SpanExporter, ObservabilityError> {
+    let use_http = endpoint.starts_with("http://") || endpoint.starts_with("https://");
+    let builder = if use_http {
+        SpanExporter::builder()
+            .with_http()
+            .with_endpoint(endpoint)
+            .with_protocol(Protocol::HttpBinary)
+            .build()
+    } else {
+        SpanExporter::builder().with_tonic().with_endpoint(endpoint).build()
+    };
+    builder.map_err(|e| ObservabilityError::OtlpExporter(e.to_string()))
 }
 
 /// Resolve the tokio worker-thread count for a service binary. Reads the
