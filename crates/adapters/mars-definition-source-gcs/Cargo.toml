@@ -1,0 +1,36 @@
+[package]
+name        = "mars-definition-source-gcs"
+version.workspace = true
+edition.workspace     = true
+license.workspace     = true
+repository.workspace  = true
+authors.workspace     = true
+publish.workspace     = true
+rust-version.workspace = true
+description = "Google Cloud Storage mars-definition-source adapter. Fetches a RenderDefinition tarball via object_store::gcp and polls for ETag deltas."
+
+[lints]
+workspace = true
+
+[dependencies]
+mars-definition-source = { workspace = true }
+async-trait            = { workspace = true }
+bytes                  = { workspace = true }
+flate2                 = { workspace = true }
+futures-core           = { workspace = true }
+futures-util           = { workspace = true }
+object_store           = { workspace = true }
+tar                    = { workspace = true }
+thiserror              = { workspace = true }
+tokio                  = { workspace = true }
+tokio-stream           = { workspace = true }
+tracing                = { workspace = true }
+
+[features]
+default = []
+# live GCS / fake-gcs-server integration tests behind this flag; off by
+# default so plain `cargo test` skips docker. Mirrors the s3 adapter posture.
+integration = []
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread"] }
