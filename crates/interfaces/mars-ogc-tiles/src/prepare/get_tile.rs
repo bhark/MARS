@@ -83,6 +83,10 @@ pub fn resolve_get_tile(p: ParsedGetTile, cfg: &OgcTilesConfig) -> Result<Resolv
             // pixel size; service.scale_dpi cannot override it without
             // desyncing tile routing from the tilematrixset definition.
             scale_pixel_size_m: mars_runtime::OGC_STANDARDIZED_PIXEL_SIZE_M,
+            background: None,
+            filter: None,
+            buffer_px: 0,
+            styles: Vec::new(),
         },
     })
 }
