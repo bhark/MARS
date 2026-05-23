@@ -3439,6 +3439,7 @@ dependencies = [
  "mars-ows-common",
  "mars-proj",
  "mars-runtime",
+ "mars-style",
  "mars-types",
  "quick-xml 0.40.1",
  "serde_json",
