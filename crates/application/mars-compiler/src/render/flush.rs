@@ -7,7 +7,9 @@ use mars_artifact::{
     ArtifactKind, ArtifactWriter, AttrValue as ArtAttrValue, FeatureGeom, LabelCandidate, MAX_ROW_BYTES,
     SpatialIndexBuilder, compute_content_hash, encode_row,
 };
-use mars_types::{Bbox, DecimationLevel, HilbertKey, LayerSidecarEntry, LayerSidecarKind, PageEntry, PageId, PageKey};
+use mars_types::{
+    Bbox, DecimationLevel, DimensionTuple, HilbertKey, LayerSidecarEntry, LayerSidecarKind, PageEntry, PageId, PageKey,
+};
 
 use crate::class_eval::{LabelSpec, RowAttrs, assign_class, emit_label_candidate};
 use crate::external_sort::external_sort_page;
@@ -148,6 +150,7 @@ pub(crate) async fn flush_page(
     let page_key = PageKey {
         binding_id: binding.binding_id.clone(),
         level,
+        dim_tuple: DimensionTuple::empty(),
         page_id,
     };
     let object_key = page_key.object_key(&hash)?;

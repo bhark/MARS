@@ -6,7 +6,8 @@ use bytes::Bytes;
 use mars_store::mem::{InMemoryCache, InMemoryStore};
 use mars_store::{LocalCache, ObjectStore};
 use mars_types::{
-    Bbox, BindingId, ContentHash, DecimationLevel, HilbertKey, LayerId, LayerSidecarKind, PageEntry, PageId, PageKey,
+    Bbox, BindingId, ContentHash, DecimationLevel, DimensionTuple, HilbertKey, LayerId, LayerSidecarKind, PageEntry,
+    PageId, PageKey,
 };
 
 use super::*;
@@ -21,6 +22,7 @@ fn page_for(binding: &str, level: u8, page_id: u64, hash: ContentHash) -> PageEn
         key: PageKey {
             binding_id: BindingId::try_new(binding).unwrap(),
             level: DecimationLevel::new(level),
+            dim_tuple: DimensionTuple::empty(),
             page_id: PageId::new(page_id),
         },
         content_hash: hash,
@@ -70,6 +72,7 @@ async fn fetch_sidecar_round_trips_via_cache() {
     let page_key = PageKey {
         binding_id: BindingId::try_new("a").unwrap(),
         level: DecimationLevel::new(0),
+        dim_tuple: DimensionTuple::empty(),
         page_id: PageId::new(1),
     };
     let placeholder = class_sidecar("layer-a", page_key.clone(), ContentHash::zero());

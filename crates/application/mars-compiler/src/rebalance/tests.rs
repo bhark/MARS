@@ -1,13 +1,14 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use super::*;
-use mars_types::{BindingId, ContentHash, DecimationLevel, HilbertKey, PageId};
+use mars_types::{BindingId, ContentHash, DecimationLevel, DimensionTuple, HilbertKey, PageId};
 
 fn page(id: u64, lo: u64, hi: u64, bbox: Bbox, size: u64) -> PageEntry {
     PageEntry {
         key: PageKey {
             binding_id: BindingId::try_new("b").unwrap(),
             level: DecimationLevel::new(0),
+            dim_tuple: DimensionTuple::empty(),
             page_id: PageId::new(id),
         },
         content_hash: ContentHash::zero(),

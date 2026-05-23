@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::bbox::Bbox;
 use crate::content::ContentHash;
+use crate::dimension::DimensionTuple;
 use crate::ids::{ArtifactKey, ArtifactKeyError, BindingId, LayerId, is_safe_segment};
 
 /// Identifier of a single page within a `(binding, level)` slice. wider than
@@ -96,13 +97,21 @@ impl core::fmt::Display for HilbertKey {
     }
 }
 
-/// addresses a single page within `(binding, level)`. the `object_key`
-/// helper renders the page's on-disk key shape `bnd/{binding}/L{level}/
-/// p{page_hex}/{hash}.mars`; consumers never assemble keys by hand.
+/// addresses a single page within `(binding, level, dim_tuple)`. the
+/// `object_key` helper renders the page's on-disk key shape
+/// `bnd/{binding}/L{level}[/d{dim_hash}]/p{page_hex}/{hash}.mars`. when the
+/// dimension tuple is empty (i.e. the layer declares no dimensions) the
+/// `d{dim_hash}` segment is omitted so dimension-free layers keep
+/// byte-identical keys to the pre-dimensions layout. consumers never
+/// assemble keys by hand.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct PageKey {
     pub binding_id: BindingId,
     pub level: DecimationLevel,
+    /// dimension bucket this page belongs to. empty tuple is the identity
+    /// (dimension-free layers).
+    #[serde(default)]
+    pub dim_tuple: DimensionTuple,
     pub page_id: PageId,
 }
 
@@ -116,9 +125,15 @@ impl PageKey {
                 key: format!("bnd/{binding_s}/..."),
             });
         }
+        let dim_seg = self
+            .dim_tuple
+            .dim_segment()
+            .map(|s| format!("/{s}"))
+            .unwrap_or_default();
         Ok(ArtifactKey::new(format!(
-            "bnd/{binding_s}/L{lvl}/p{pid}/{hex}.mars",
+            "bnd/{binding_s}/L{lvl}{dim}/p{pid}/{hex}.mars",
             lvl = self.level.get(),
+            dim = dim_seg,
             pid = self.page_id,
             hex = hash.to_hex(),
         )))
@@ -174,7 +189,12 @@ pub struct LayerSidecarEntry {
 
 impl LayerSidecarEntry {
     /// build the canonical object-store key for this sidecar artifact:
-    /// `{cls|lbl}/{layer}/{binding}/L{level}/p{page_hex}/{hash}.mars`.
+    /// `{cls|lbl}/{layer}/{binding}/L{level}[/d{dim_hash}]/p{page_hex}/{hash}.mars`.
+    /// the `d{dim_hash}` segment mirrors the page key so two sidecars
+    /// referring to the same `(binding, level, page_id)` but different
+    /// dimension buckets land at distinct keys. omitted when the page's
+    /// dimension tuple is empty so dimension-free layers keep byte-identical
+    /// keys to the pre-dimensions layout.
     pub fn object_key(&self) -> Result<ArtifactKey, ArtifactKeyError> {
         let prefix = self.kind.key_prefix();
         let layer_s = self.layer_id.as_str();
@@ -184,9 +204,16 @@ impl LayerSidecarEntry {
                 key: format!("{prefix}/{layer_s}/{binding_s}/..."),
             });
         }
+        let dim_seg = self
+            .page_key
+            .dim_tuple
+            .dim_segment()
+            .map(|s| format!("/{s}"))
+            .unwrap_or_default();
         Ok(ArtifactKey::new(format!(
-            "{prefix}/{layer_s}/{binding_s}/L{lvl}/p{pid}/{hex}.mars",
+            "{prefix}/{layer_s}/{binding_s}/L{lvl}{dim}/p{pid}/{hex}.mars",
             lvl = self.page_key.level.get(),
+            dim = dim_seg,
             pid = self.page_key.page_id,
             hex = self.content_hash.to_hex(),
         )))

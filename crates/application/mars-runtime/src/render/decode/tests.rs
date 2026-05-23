@@ -8,8 +8,8 @@ use mars_artifact::{
 use mars_render_port::DrawOp;
 use mars_style::{Colour, FillPaint, Style, Stylesheet};
 use mars_types::{
-    Bbox, BindingId, BindingMetadata, CrsCode, DecimationLevel, HilbertKey, ImageFormat, LayerId, PageEntry, PageId,
-    PageKey,
+    Bbox, BindingId, BindingMetadata, CrsCode, DecimationLevel, DimensionTuple, HilbertKey, ImageFormat, LayerId,
+    PageEntry, PageId, PageKey,
 };
 
 fn solid(r: u8, g: u8, b: u8) -> Style {
@@ -96,6 +96,7 @@ fn page_entry(bbox: Bbox, page_bytes: &Bytes) -> PageEntry {
         key: PageKey {
             binding_id: BindingId::try_new("b").unwrap(),
             level: DecimationLevel::new(0),
+            dim_tuple: DimensionTuple::empty(),
             page_id: PageId::new(1),
         },
         content_hash: compute_content_hash(page_bytes),

@@ -3,6 +3,7 @@
 use super::*;
 use crate::bbox::Bbox;
 use crate::content::ContentHash;
+use crate::dimension::DimensionTuple;
 use crate::ids::{ArtifactKey, BindingId};
 use crate::spatial::{DecimationLevel, HilbertKey, LayerSidecarKind, PageId, PageKey};
 
@@ -20,6 +21,7 @@ fn manifest_roundtrip_populated() {
     let pk = PageKey {
         binding_id: BindingId::try_new("buildings").unwrap(),
         level: DecimationLevel::new(0),
+        dim_tuple: DimensionTuple::empty(),
         page_id: PageId::new(7),
     };
     let mut m = Manifest::empty(42, "demo");

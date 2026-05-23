@@ -12,9 +12,12 @@ use crate::spatial::{LayerSidecarEntry, PageEntry};
 
 /// manifest data-transfer object.
 ///
-/// substrate is `(binding × decimation_level × page)`. each render-time page
-/// lookup is a binary search of `pages` (sorted by `(binding_id, level,
+/// substrate is `(binding × decimation_level × dim_tuple × page)`. each
+/// render-time page lookup resolves the dimension tuple from the request,
+/// then binary-searches `pages` (sorted by `(binding_id, level, dim_tuple,
 /// hilbert_range.0)`) plus a bounded linear scan for spatial-bbox hits.
+/// dimension-free layers carry an empty `dim_tuple`, which is the natural
+/// identity and decodes without changes for the dimension-free case.
 /// `format_version` is bumped on incompatible changes to this struct;
 /// readers reject anything other than the current value (exact-match only).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -27,9 +30,10 @@ pub struct Manifest {
     /// the workspace; serde encodes as `{ secs_since_epoch, nanos_since_epoch }`.
     pub created_at: SystemTime,
     pub bindings: Vec<BindingMetadata>,
-    /// page entries sorted by `(binding_id, level, hilbert_range.0)`; a render
-    /// request resolves `(binding_id, level)` first, binary-searches into the
-    /// matching slice, then linear-scans for spatial-bbox intersection.
+    /// page entries sorted by `(binding_id, level, dim_tuple, hilbert_range.0)`;
+    /// a render request resolves `(binding_id, level, dim_tuple)` first,
+    /// binary-searches into the matching slice, then linear-scans for
+    /// spatial-bbox intersection.
     pub pages: Vec<PageEntry>,
     pub class_sidecars: Vec<LayerSidecarEntry>,
     pub label_sidecars: Vec<LayerSidecarEntry>,

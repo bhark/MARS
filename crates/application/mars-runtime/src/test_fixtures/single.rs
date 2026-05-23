@@ -19,8 +19,9 @@ use mars_store::{LocalCache, ObjectStore};
 use mars_style::LabelSurvival;
 use mars_test_support::port_fakes::{CapturingRenderer, StubEncoder};
 use mars_types::{
-    Bbox, BindingId, BindingMetadata, CrsCode, DecimationLevel, HilbertKey, ImageFormat as TImageFormat, LayerId,
-    LayerSidecarEntry, LayerSidecarKind, MANIFEST_FORMAT_VERSION, Manifest, PageEntry, PageId, PageKey,
+    Bbox, BindingId, BindingMetadata, CrsCode, DecimationLevel, DimensionTuple, HilbertKey,
+    ImageFormat as TImageFormat, LayerId, LayerSidecarEntry, LayerSidecarKind, MANIFEST_FORMAT_VERSION, Manifest,
+    PageEntry, PageId, PageKey,
 };
 
 use crate::{Deps, Fonts, RenderPlan, Runtime, RuntimeState};
@@ -199,6 +200,7 @@ pub async fn build_fixture_with(opts: FixtureOptions) -> Fixture {
     let page_key = PageKey {
         binding_id: binding_id.clone(),
         level: DecimationLevel::new(0),
+        dim_tuple: DimensionTuple::empty(),
         page_id: PageId::new(1),
     };
     let class_entry = LayerSidecarEntry {

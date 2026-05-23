@@ -5,6 +5,7 @@
 mod bbox;
 mod binding;
 mod content;
+mod dimension;
 mod ids;
 mod manifest;
 mod spatial;
@@ -12,6 +13,7 @@ mod spatial;
 pub use bbox::Bbox;
 pub use binding::{BindingMetadata, LevelMetadata};
 pub use content::{ArtifactEntry, ContentHash, ImageFormat};
+pub use dimension::{DimensionName, DimensionTuple, DimensionTupleError, DimensionValue, DimensionValueError};
 pub use ids::{
     ArtifactKey, ArtifactKeyError, BindingId, BindingIdError, CrsCode, LayerId, RequestId, SourceCollectionId,
 };

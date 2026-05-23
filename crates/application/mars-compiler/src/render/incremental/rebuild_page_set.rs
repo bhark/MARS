@@ -84,6 +84,7 @@ pub(super) async fn rebuild_page_set(
             let page_key = mars_types::PageKey {
                 binding_id: binding_plan.binding_id.clone(),
                 level: level_plan.level,
+                dim_tuple: mars_types::DimensionTuple::empty(),
                 page_id: *page_id,
             };
             if page_rows.is_empty() {

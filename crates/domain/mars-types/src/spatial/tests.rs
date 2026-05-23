@@ -1,11 +1,13 @@
 #![allow(clippy::unwrap_used)]
 
 use super::*;
+use crate::dimension::{DimensionName, DimensionValue};
 
 fn sample_page_key() -> PageKey {
     PageKey {
         binding_id: BindingId::try_new("buildings").unwrap(),
         level: DecimationLevel::new(2),
+        dim_tuple: DimensionTuple::empty(),
         page_id: PageId::new(0xdead_beef),
     }
 }
@@ -70,6 +72,7 @@ fn page_key_object_key_rejects_unsafe_binding() {
     let pk = PageKey {
         binding_id: BindingId::new("foo/bar"),
         level: DecimationLevel::new(0),
+        dim_tuple: DimensionTuple::empty(),
         page_id: PageId::new(0),
     };
     let hash = ContentHash::zero();
@@ -141,4 +144,46 @@ fn page_entry_serde_roundtrip() {
     let s = serde_json::to_string(&pe).unwrap();
     let back: PageEntry = serde_json::from_str(&s).unwrap();
     assert_eq!(pe, back);
+}
+
+#[test]
+fn page_key_object_key_includes_dim_segment_when_nonempty() {
+    let pk = PageKey {
+        binding_id: BindingId::try_new("buildings").unwrap(),
+        level: DecimationLevel::new(2),
+        dim_tuple: DimensionTuple::from_pairs([(DimensionName::Time, DimensionValue::Instant(1_700_000_000_000))])
+            .unwrap(),
+        page_id: PageId::new(0xdead_beef),
+    };
+    let key = pk.object_key(&ContentHash([0xab; 32])).unwrap();
+    let dim_seg = pk.dim_tuple.dim_segment().unwrap();
+    assert!(
+        key.as_str()
+            .starts_with(&format!("bnd/buildings/L2/{dim_seg}/p00000000deadbeef/"))
+    );
+}
+
+#[test]
+fn sidecar_object_key_includes_dim_segment_when_nonempty() {
+    let pk = PageKey {
+        binding_id: BindingId::try_new("buildings").unwrap(),
+        level: DecimationLevel::new(2),
+        dim_tuple: DimensionTuple::from_pairs([(DimensionName::Time, DimensionValue::Instant(0))]).unwrap(),
+        page_id: PageId::new(1),
+    };
+    let dim_seg = pk.dim_tuple.dim_segment().unwrap();
+    let class = LayerSidecarEntry {
+        layer_id: LayerId::new("roads"),
+        page_key: pk,
+        content_hash: ContentHash([0x11; 32]),
+        size_bytes: 0,
+        kind: LayerSidecarKind::Class,
+    };
+    assert!(
+        class
+            .object_key()
+            .unwrap()
+            .as_str()
+            .starts_with(&format!("cls/roads/buildings/L2/{dim_seg}/p0000000000000001/"))
+    );
 }

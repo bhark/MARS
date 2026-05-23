@@ -5,7 +5,8 @@ use std::time::SystemTime;
 use mars_config::{Class, LabelSurvival, ScaleWindow, SourceBinding};
 use mars_style::Stylesheet;
 use mars_types::{
-    BindingMetadata, ContentHash, CrsCode, HilbertKey, LayerId, MANIFEST_FORMAT_VERSION, Manifest, PageId, PageKey,
+    BindingMetadata, ContentHash, CrsCode, DimensionTuple, HilbertKey, LayerId, MANIFEST_FORMAT_VERSION, Manifest,
+    PageId, PageKey,
 };
 
 use super::*;
@@ -26,6 +27,7 @@ fn page(binding: &str, lvl: u8, hilbert_lo: u64, page_id: u64, bbox: Bbox) -> Pa
         key: PageKey {
             binding_id: BindingId::try_new(binding).unwrap(),
             level: DecimationLevel::new(lvl),
+            dim_tuple: DimensionTuple::empty(),
             page_id: PageId::new(page_id),
         },
         content_hash: ContentHash::zero(),

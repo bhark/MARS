@@ -27,8 +27,8 @@ use mars_source::{
 };
 use mars_store::mem::{InMemoryPublisher, InMemoryStore};
 use mars_types::{
-    Bbox, BindingId, BindingMetadata, ContentHash, CrsCode, DecimationLevel, HilbertKey, LevelMetadata, Manifest,
-    PageEntry, PageId, PageKey,
+    Bbox, BindingId, BindingMetadata, ContentHash, CrsCode, DecimationLevel, DimensionTuple, HilbertKey, LevelMetadata,
+    Manifest, PageEntry, PageId, PageKey,
 };
 
 fn point_wkb(x: f64, y: f64) -> Bytes {
@@ -214,6 +214,7 @@ async fn boundary_key_row_appears_in_exactly_one_dirty_page() {
                 key: PageKey {
                     binding_id: binding_id.clone(),
                     level,
+                    dim_tuple: DimensionTuple::empty(),
                     page_id: PageId::new(0),
                 },
                 content_hash: ContentHash::zero(),
@@ -226,6 +227,7 @@ async fn boundary_key_row_appears_in_exactly_one_dirty_page() {
                 key: PageKey {
                     binding_id: binding_id.clone(),
                     level,
+                    dim_tuple: DimensionTuple::empty(),
                     page_id: PageId::new(1),
                 },
                 content_hash: ContentHash::zero(),

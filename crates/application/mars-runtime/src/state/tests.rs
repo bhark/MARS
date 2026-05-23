@@ -2,7 +2,7 @@
 
 use std::time::SystemTime;
 
-use mars_types::{Bbox, ContentHash, HilbertKey, LayerId, MANIFEST_FORMAT_VERSION, PageId};
+use mars_types::{Bbox, ContentHash, DimensionTuple, HilbertKey, LayerId, MANIFEST_FORMAT_VERSION, PageId};
 
 use super::*;
 
@@ -11,6 +11,7 @@ fn page(binding: &str, level: u8, hilbert_lo: u64, page_id: u64) -> PageEntry {
         key: PageKey {
             binding_id: BindingId::try_new(binding).unwrap(),
             level: DecimationLevel::new(level),
+            dim_tuple: DimensionTuple::empty(),
             page_id: PageId::new(page_id),
         },
         content_hash: ContentHash::zero(),
@@ -122,6 +123,7 @@ fn orphan_class_sidecar_rejected() {
     let orphan_key = PageKey {
         binding_id: BindingId::try_new("ghost").unwrap(),
         level: DecimationLevel::new(0),
+        dim_tuple: DimensionTuple::empty(),
         page_id: PageId::new(99),
     };
     m.class_sidecars
@@ -141,6 +143,7 @@ fn orphan_sidecar_with_valid_binding_level_but_unknown_page_id_rejected() {
     let stale = PageKey {
         binding_id: pages[0].key.binding_id.clone(),
         level: pages[0].key.level,
+        dim_tuple: DimensionTuple::empty(),
         page_id: PageId::new(pages[0].key.page_id.get() + 999),
     };
     m.class_sidecars

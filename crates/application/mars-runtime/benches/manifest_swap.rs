@@ -25,8 +25,8 @@ use mars_runtime::test_fixtures::{
 use mars_runtime::{Runtime, RuntimeState};
 use mars_style::Stylesheet;
 use mars_types::{
-    BindingId, BindingMetadata, DecimationLevel, HilbertKey, LayerId, MANIFEST_FORMAT_VERSION, Manifest, PageEntry,
-    PageId, PageKey,
+    BindingId, BindingMetadata, DecimationLevel, DimensionTuple, HilbertKey, LayerId, MANIFEST_FORMAT_VERSION,
+    Manifest, PageEntry, PageId, PageKey,
 };
 
 const N_BINDINGS: &[usize] = &[1, 4, 16];
@@ -59,6 +59,7 @@ fn synth_manifest(base: &Manifest, base_bindings: &[BindingId], pages_per_bindin
                 key: PageKey {
                     binding_id: binding_id.clone(),
                     level: DecimationLevel::new(0),
+                    dim_tuple: DimensionTuple::empty(),
                     page_id: pid,
                 },
                 content_hash: template.content_hash,
