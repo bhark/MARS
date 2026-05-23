@@ -8,7 +8,9 @@ mod get_tile;
 
 pub use get_tile::{ResolvedGetTile, resolve_get_tile};
 
-use mars_types::ImageFormat;
+use std::collections::BTreeMap;
+
+use mars_types::{DimensionName, DimensionValue, ImageFormat};
 
 #[cfg(test)]
 mod tests;
@@ -26,4 +28,9 @@ pub struct ParsedGetTile {
     /// `None` means the caller did not specify `f=`; the resolver applies
     /// the configured `default_format`.
     pub format: Option<ImageFormat>,
+    /// Dimension axis values parsed off the query string (`datetime`,
+    /// `elevation`, plus custom axes). Validation against the layer's
+    /// manifest happens at the runtime layer; the prepare stage only
+    /// forwards them into the `RenderPlan`.
+    pub dimensions: BTreeMap<DimensionName, DimensionValue>,
 }
