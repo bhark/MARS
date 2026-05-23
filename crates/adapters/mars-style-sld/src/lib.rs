@@ -24,24 +24,24 @@ pub use error::{SldError, SldWarning};
 #[derive(Debug, Clone, Default)]
 pub struct SldImport {
     pub user_styles: Vec<UserStyle>,
-    pub warnings:    Vec<SldWarning>,
+    pub warnings: Vec<SldWarning>,
 }
 
 /// A single `sld:UserStyle`, contextualised with its enclosing layer name
 /// (from `sld:NamedLayer/Name` or `sld:UserLayer/Name` when present).
 #[derive(Debug, Clone, Default)]
 pub struct UserStyle {
-    pub layer_name:          Option<String>,
-    pub style_name:          Option<String>,
-    pub title:               Option<String>,
-    pub abstract_:           Option<String>,
+    pub layer_name: Option<String>,
+    pub style_name: Option<String>,
+    pub title: Option<String>,
+    pub abstract_: Option<String>,
     pub feature_type_styles: Vec<FeatureTypeStyle>,
 }
 
 /// A single `sld:FeatureTypeStyle` (or SE 1.1 `se:CoverageStyle`).
 #[derive(Debug, Clone, Default)]
 pub struct FeatureTypeStyle {
-    pub name:  Option<String>,
+    pub name: Option<String>,
     pub rules: Vec<RuleImport>,
 }
 
@@ -53,14 +53,14 @@ pub struct FeatureTypeStyle {
 /// carry the rule's optional scale window.
 #[derive(Debug, Clone, Default)]
 pub struct RuleImport {
-    pub name:            Option<String>,
-    pub title:           Option<String>,
-    pub when:            Option<String>,
+    pub name: Option<String>,
+    pub title: Option<String>,
+    pub when: Option<String>,
     pub min_scale_denom: Option<u64>,
     pub max_scale_denom: Option<u64>,
-    pub passes:          Vec<mars_style::Style>,
-    pub label:           Option<mars_style::LabelStyle>,
-    pub geom_kind_hint:  GeomKindHint,
+    pub passes: Vec<mars_style::Style>,
+    pub label: Option<mars_style::LabelStyle>,
+    pub geom_kind_hint: GeomKindHint,
 }
 
 /// Geometry-kind hint derived from the symbolizers in a rule. Used by

@@ -16,10 +16,10 @@
 
 use std::io::Cursor;
 
-use quick_xml::events::{BytesEnd, BytesStart, Event};
-use quick_xml::name::QName;
 use quick_xml::Reader;
 use quick_xml::Writer;
+use quick_xml::events::{BytesEnd, BytesStart, Event};
+use quick_xml::name::QName;
 use serde::Deserialize;
 
 use crate::error::SldError;

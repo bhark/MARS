@@ -37,7 +37,7 @@ pub enum SldError {
 /// the source document; `message` is a human-readable explanation.
 #[derive(Debug, Clone)]
 pub struct SldWarning {
-    pub kind:         &'static str,
-    pub message:      String,
+    pub kind: &'static str,
+    pub message: String,
     pub element_path: String,
 }
