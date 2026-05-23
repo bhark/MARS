@@ -4,15 +4,10 @@
 //! resolver, so the per-field rules here MUST mirror
 //! `mars_wms::prepare::viewport::resolve_viewport` for the fields they share
 //! (background derivation, axis order, bbox bound checks).
-//!
-//! Deferred today, raised explicitly as `InvalidParam`:
-//! * `bbox-crs` reprojection when it differs from `crs` (treat the two as
-//!   equal until a reprojection adapter is wired in). this matches the
-//!   "wide MVP, narrow surface" scoping in the implementation plan.
 
 use mars_config::{Config, ServiceOp};
 use mars_ows_common::viewport::parse_bbox_4tuple;
-use mars_proj::{AxisOrder, axis_order};
+use mars_proj::{AxisOrder, axis_order, cached_transformer};
 use mars_runtime::{PerRequestOverrides, RenderPlan};
 use mars_types::{Bbox, CrsCode, LayerId};
 
@@ -120,20 +115,20 @@ pub fn resolve_get_map(
         });
     }
 
-    // crs / bbox-crs. default to CRS84 per spec when omitted.
+    // crs / bbox-crs. default to CRS84 per spec when omitted. bbox is parsed
+    // in bbox-crs axis order, then reprojected into crs when the two differ.
     let crs_raw = parsed.crs.as_deref().unwrap_or(CRS84_URI);
     let bbox_crs_raw = parsed.bbox_crs.as_deref().unwrap_or(crs_raw);
-    if !crs_raw.eq_ignore_ascii_case(bbox_crs_raw) {
-        return Err(OgcMapsError::InvalidParam {
-            name: "bbox-crs",
-            reason: "bbox-crs reprojection deferred; must equal crs for now".into(),
-        });
-    }
     let crs = CrsCode::new(crs_raw);
+    let bbox_crs = CrsCode::new(bbox_crs_raw);
 
-    // bbox
     let bbox_raw = parsed.bbox.as_deref().ok_or(OgcMapsError::MissingParam("bbox"))?;
-    let bbox = resolve_bbox(bbox_raw, &crs, ogc_cfg.max_bbox_coord)?;
+    let bbox_in_source = resolve_bbox(bbox_raw, &bbox_crs, ogc_cfg.max_bbox_coord)?;
+    let bbox = if crs_raw.eq_ignore_ascii_case(bbox_crs_raw) {
+        bbox_in_source
+    } else {
+        reproject_bbox(bbox_in_source, &bbox_crs, &crs, ogc_cfg.max_bbox_coord)?
+    };
 
     // background derivation matches the wms 1.3.0 rule: bgcolor wins when
     // set; otherwise white if opaque, fully transparent (None) if transparent.
@@ -196,4 +191,36 @@ fn resolve_bbox(raw: &str, crs: &CrsCode, max_coord: f64) -> Result<Bbox, OgcMap
         });
     }
     Ok(Bbox::new(min_x, min_y, max_x, max_y))
+}
+
+/// Reproject `bbox` from `from` to `to` via the per-thread transformer cache.
+/// Re-validates the result against `max_coord` + `max > min` so the downstream
+/// runtime sees the same invariants a same-CRS bbox would. PROJ errors surface
+/// as `InvalidParam { name: "bbox-crs", .. }`.
+pub(crate) fn reproject_bbox(bbox: Bbox, from: &CrsCode, to: &CrsCode, max_coord: f64) -> Result<Bbox, OgcMapsError> {
+    let transformer = cached_transformer(from, to).map_err(|e| OgcMapsError::InvalidParam {
+        name: "bbox-crs",
+        reason: format!("transformer {from} -> {to}: {e}"),
+    })?;
+    let out = transformer
+        .transform_bbox(bbox)
+        .map_err(|e| OgcMapsError::InvalidParam {
+            name: "bbox-crs",
+            reason: format!("reprojection {from} -> {to}: {e}"),
+        })?;
+    for v in [out.min_x, out.min_y, out.max_x, out.max_y] {
+        if !v.is_finite() || v.abs() > max_coord {
+            return Err(OgcMapsError::InvalidParam {
+                name: "bbox-crs",
+                reason: format!("reprojected coordinate magnitude exceeds {max_coord}"),
+            });
+        }
+    }
+    if !(out.max_x > out.min_x && out.max_y > out.min_y) {
+        return Err(OgcMapsError::InvalidParam {
+            name: "bbox-crs",
+            reason: "reprojected bbox degenerate (max <= min)".into(),
+        });
+    }
+    Ok(out)
 }

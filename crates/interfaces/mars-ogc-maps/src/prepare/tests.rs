@@ -239,11 +239,57 @@ fn pixel_budget_enforced() {
 }
 
 #[test]
-fn bbox_crs_differing_from_crs_is_rejected() {
+fn bbox_crs_differing_from_crs_is_reprojected() {
+    // bbox supplied in CRS84 lon/lat over Denmark; render to EPSG:25832 (UTM 32N).
+    // we only assert the reprojected bbox is non-degenerate and falls inside the
+    // UTM zone's plausible easting/northing range so the test isn't pinned to a
+    // specific PROJ release's precision.
     let cfg = cfg_with_layers(vec![demo_layer("demo")]);
     let mut p = parsed_min("demo");
-    p.bbox_crs = Some("EPSG:3857".into());
+    p.bbox = Some("10,55,11,56".into());
+    p.bbox_crs = Some("http://www.opengis.net/def/crs/OGC/1.3/CRS84".into());
+    p.crs = Some("EPSG:25832".into());
+    let r = resolve_get_map(p, &ogc_cfg(), &cfg).unwrap();
+    let b = r.plan.bbox;
+    assert!(b.max_x > b.min_x && b.max_y > b.min_y);
+    // utm 32n easting near 500000 false easting; northing in mid-latitudes
+    // measured in millions of metres. wide tolerances keep this proj-agnostic.
+    assert!((400_000.0..900_000.0).contains(&b.min_x));
+    assert!((400_000.0..900_000.0).contains(&b.max_x));
+    assert!((5_000_000.0..7_000_000.0).contains(&b.min_y));
+    assert!((5_000_000.0..7_000_000.0).contains(&b.max_y));
+}
+
+#[test]
+fn bbox_crs_unknown_crs_returns_400() {
+    let cfg = cfg_with_layers(vec![demo_layer("demo")]);
+    let mut p = parsed_min("demo");
+    p.bbox_crs = Some("EPSG:99999999".into());
     let err = resolve_get_map(p, &ogc_cfg(), &cfg).unwrap_err();
+    // unknown bbox-crs surfaces as InvalidParam from the resolve_bbox axis_order
+    // probe, since axis order is queried before we even reach the transformer.
+    assert!(matches!(
+        err,
+        OgcMapsError::InvalidParam {
+            name: "crs" | "bbox-crs",
+            ..
+        }
+    ));
+}
+
+#[test]
+fn bbox_crs_reprojected_out_of_bound_returns_400() {
+    // crossing the north pole in EPSG:4326 reprojects to web mercator northings
+    // beyond the projection's normal domain. with a sane max_bbox_coord cap the
+    // post-transform magnitude check fires and surfaces as InvalidParam("bbox-crs").
+    let cfg = cfg_with_layers(vec![demo_layer("demo")]);
+    let mut ogc = ogc_cfg();
+    ogc.max_bbox_coord = 5e7; // ~earth circumference; rejects the huge polar northing
+    let mut p = parsed_min("demo");
+    p.bbox = Some("89,0,90,1".into());
+    p.bbox_crs = Some("EPSG:4326".into());
+    p.crs = Some("EPSG:3857".into());
+    let err = resolve_get_map(p, &ogc, &cfg).unwrap_err();
     assert!(matches!(err, OgcMapsError::InvalidParam { name: "bbox-crs", .. }));
 }
 
