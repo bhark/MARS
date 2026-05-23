@@ -4,6 +4,7 @@
 //! in `axum::Json` without coupling the protocol crate to any web framework.
 
 use mars_config::Config;
+use mars_ogc_common::ProtocolBase;
 use mars_ogc_common::dto::landing::LandingPage;
 use mars_ogc_common::dto::links::Link;
 use mars_ogc_common::media::{MEDIA_JSON, MEDIA_OPENAPI_JSON};
@@ -14,20 +15,21 @@ use serde_json::Value;
 /// (e.g. `https://host/ogc/styles`) used to construct absolute hrefs.
 #[must_use]
 pub fn build_landing_json(cfg: &Config, base_url: &str) -> Value {
+    let base = ProtocolBase::new(base_url);
     let lp = LandingPage {
         title: cfg.service.title.clone(),
         description: opt_nonempty(&cfg.service.abstract_),
         links: vec![
-            Link::new(format!("{base_url}/"), REL_SELF)
+            Link::new(base.join("/"), REL_SELF)
                 .with_type(MEDIA_JSON)
                 .with_title("This document"),
-            Link::new(format!("{base_url}/conformance"), REL_CONFORMANCE)
+            Link::new(base.join("/conformance"), REL_CONFORMANCE)
                 .with_type(MEDIA_JSON)
                 .with_title("Conformance declaration"),
-            Link::new(format!("{base_url}/api"), REL_SERVICE_DESC)
+            Link::new(base.join("/api"), REL_SERVICE_DESC)
                 .with_type(MEDIA_OPENAPI_JSON)
                 .with_title("OpenAPI 3.0 service description"),
-            Link::new(format!("{base_url}/styles"), REL_DATA)
+            Link::new(base.join("/styles"), REL_DATA)
                 .with_type(MEDIA_JSON)
                 .with_title("Styles"),
         ],

@@ -573,3 +573,68 @@ fn cross_protocol_links_well_formed_for_both_base_shapes() {
         assert_eq!(map_hrefs, expected_map, "map hrefs differ for base {base}");
     }
 }
+
+#[test]
+fn within_protocol_links_well_formed_for_both_base_shapes() {
+    // ProtocolBase normalises trailing slashes; within-protocol hrefs
+    // (self / stylesheet / data / conformance / service-desc) must stay
+    // identical across base URL shapes and never grow double-slashes.
+    let c = cfg_two_layers_with_interfaces(true, true);
+    let ogc = open_ogc_cfg();
+    let within_rels = [
+        "self",
+        "stylesheet",
+        "http://www.opengis.net/def/rel/ogc/1.0/conformance",
+        "service-desc",
+        "http://www.opengis.net/def/rel/ogc/1.0/data",
+    ];
+    for base in ["https://x/ogc/styles", "https://x/ogc/styles/"] {
+        let docs = [
+            build_landing_json(&c, base),
+            build_styles_list_json(&c, &ogc, base),
+            build_style_metadata_json(&c, "road_red", base).unwrap(),
+        ];
+        for v in &docs {
+            for link in v["links"].as_array().unwrap() {
+                let rel = link["rel"].as_str().unwrap_or("");
+                let href = link["href"].as_str().unwrap();
+                let after_scheme = href.split_once("://").map_or(href, |(_, r)| r);
+                assert!(
+                    !after_scheme.contains("//"),
+                    "double-slash in href {href} (rel={rel}) for base {base}",
+                );
+            }
+        }
+        let list = &docs[1];
+        for style in list["styles"].as_array().unwrap() {
+            for link in style["links"].as_array().unwrap() {
+                let rel = link["rel"].as_str().unwrap_or("");
+                let href = link["href"].as_str().unwrap();
+                let after_scheme = href.split_once("://").map_or(href, |(_, r)| r);
+                assert!(
+                    !after_scheme.contains("//"),
+                    "double-slash in style entry href {href} (rel={rel}) for base {base}",
+                );
+            }
+        }
+    }
+
+    // hrefs must be byte-identical across both base shapes for each
+    // within-protocol rel surfaced on the landing page.
+    let landing_a = build_landing_json(&c, "https://x/ogc/styles");
+    let landing_b = build_landing_json(&c, "https://x/ogc/styles/");
+    for rel in within_rels {
+        let pick = |v: &Value| -> Option<String> {
+            v["links"]
+                .as_array()?
+                .iter()
+                .find(|l| l["rel"] == rel)
+                .and_then(|l| l["href"].as_str().map(str::to_owned))
+        };
+        assert_eq!(
+            pick(&landing_a),
+            pick(&landing_b),
+            "landing href differs across base shapes for rel {rel}",
+        );
+    }
+}

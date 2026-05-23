@@ -3,10 +3,10 @@
 //! plus a list-level `self` link.
 
 use mars_config::Config;
-use mars_ogc_common::PublicRoot;
 use mars_ogc_common::dto::links::Link;
 use mars_ogc_common::media::{MEDIA_GEOJSON, MEDIA_GML32, MEDIA_JSON};
 use mars_ogc_common::rels::{REL_ALTERNATE, REL_DATA, REL_ITEMS, REL_MAP, REL_SELF, REL_STYLESHEET};
+use mars_ogc_common::{ProtocolBase, PublicRoot};
 use serde_json::Value;
 
 use crate::OgcStylesConfig;
@@ -20,6 +20,7 @@ const WFS_GML32_OUTPUT_FORMAT: &str = "application/gml+xml;version=3.2";
 
 #[must_use]
 pub fn build_styles_list_json(cfg: &Config, ogc_cfg: &OgcStylesConfig, base_url: &str) -> Value {
+    let base = ProtocolBase::new(base_url);
     let root = PublicRoot::from_protocol_base(base_url, "/ogc/styles");
     let tiles_enabled = cfg.interfaces.ogc_tiles.as_ref().is_some_and(|c| c.enabled);
     let maps_enabled = cfg.interfaces.ogc_maps.as_ref().is_some_and(|c| c.enabled);
@@ -30,8 +31,8 @@ pub fn build_styles_list_json(cfg: &Config, ogc_cfg: &OgcStylesConfig, base_url:
         if !ogc_cfg.is_exposed(id) {
             continue;
         }
-        let style_href = format!("{base_url}/styles/{id}");
-        let metadata_href = format!("{base_url}/styles/{id}/metadata");
+        let style_href = base.join(&format!("/styles/{id}"));
+        let metadata_href = base.join(&format!("/styles/{id}/metadata"));
         let mut links = vec![
             Link::new(metadata_href, REL_SELF)
                 .with_type(MEDIA_JSON)
@@ -90,7 +91,7 @@ pub fn build_styles_list_json(cfg: &Config, ogc_cfg: &OgcStylesConfig, base_url:
     let list = StylesList {
         styles,
         links: vec![
-            Link::new(format!("{base_url}/styles"), REL_SELF)
+            Link::new(base.join("/styles"), REL_SELF)
                 .with_type(MEDIA_JSON)
                 .with_title("This document"),
         ],

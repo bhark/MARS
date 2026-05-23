@@ -6,10 +6,10 @@
 //! `StyleEntry` itself.
 
 use mars_config::{Config, StyleEntry};
-use mars_ogc_common::PublicRoot;
 use mars_ogc_common::dto::links::Link;
 use mars_ogc_common::media::{MEDIA_GEOJSON, MEDIA_GML32, MEDIA_JSON};
 use mars_ogc_common::rels::{REL_ALTERNATE, REL_DATA, REL_ITEMS, REL_MAP, REL_SELF, REL_STYLESHEET};
+use mars_ogc_common::{ProtocolBase, PublicRoot};
 use serde_json::Value;
 
 use crate::dto::style_metadata::{StyleLayerRef, StyleMetadata};
@@ -28,8 +28,9 @@ pub fn build_style_metadata_json(cfg: &Config, style_id: &str, base_url: &str) -
     let description = describe_variant(entry);
     let used_by = layers_using_style(cfg, style_id);
 
-    let metadata_href = format!("{base_url}/styles/{style_id}/metadata");
-    let style_href = format!("{base_url}/styles/{style_id}");
+    let base = ProtocolBase::new(base_url);
+    let metadata_href = base.join(&format!("/styles/{style_id}/metadata"));
+    let style_href = base.join(&format!("/styles/{style_id}"));
     let mut links = vec![
         Link::new(metadata_href, REL_SELF)
             .with_type(MEDIA_JSON)
