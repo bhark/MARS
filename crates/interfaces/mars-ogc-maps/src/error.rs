@@ -4,6 +4,15 @@
 use mars_config::ServiceOp;
 use mars_types::LayerId;
 
+// stable problem+json type URIs per variant. operators can later 301 these to
+// their own docs site without breaking clients that pinned the URI.
+const TYPE_URI_MISSING_PARAM: &str = "https://mars.example/errors/ogc-maps/missing-param";
+const TYPE_URI_INVALID_PARAM: &str = "https://mars.example/errors/ogc-maps/invalid-param";
+const TYPE_URI_COLLECTION_NOT_FOUND: &str = "https://mars.example/errors/ogc-maps/collection-not-found";
+const TYPE_URI_STYLE_NOT_FOUND: &str = "https://mars.example/errors/ogc-maps/style-not-found";
+const TYPE_URI_UNSUPPORTED_MEDIA_TYPE: &str = "https://mars.example/errors/ogc-maps/unsupported-media-type";
+const TYPE_URI_OPERATION_NOT_PERMITTED: &str = "https://mars.example/errors/ogc-maps/operation-not-permitted";
+
 #[derive(Debug, thiserror::Error)]
 pub enum OgcMapsError {
     #[error("missing parameter: {0}")]
@@ -18,6 +27,21 @@ pub enum OgcMapsError {
     UnsupportedMediaType(String),
     #[error("layer `{layer}` does not permit operation {op}", op = op.as_str())]
     OperationNotPermitted { layer: LayerId, op: ServiceOp },
+}
+
+impl OgcMapsError {
+    /// Stable RFC 7807 `type` URI for this variant. Per-variant constants so
+    /// clients can dispatch on URI rather than parsing `detail` text.
+    pub fn type_uri(&self) -> &'static str {
+        match self {
+            Self::MissingParam(_) => TYPE_URI_MISSING_PARAM,
+            Self::InvalidParam { .. } => TYPE_URI_INVALID_PARAM,
+            Self::CollectionNotFound(_) => TYPE_URI_COLLECTION_NOT_FOUND,
+            Self::StyleNotFound { .. } => TYPE_URI_STYLE_NOT_FOUND,
+            Self::UnsupportedMediaType(_) => TYPE_URI_UNSUPPORTED_MEDIA_TYPE,
+            Self::OperationNotPermitted { .. } => TYPE_URI_OPERATION_NOT_PERMITTED,
+        }
+    }
 }
 
 impl mars_ows_common::OwsParseError for OgcMapsError {
