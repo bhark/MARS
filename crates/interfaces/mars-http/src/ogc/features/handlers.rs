@@ -164,7 +164,7 @@ pub async fn handle_ogc_features_queryables(
             Err(_) => return ogc_features_service_unavailable("service not ready"),
         };
         let base = public.url.join("/ogc/features");
-        match ogc::build_queryables_json(cfg, &base, &collection_id) {
+        match ogc::build_queryables_json(cfg, &rs.manifest, &base, &collection_id) {
             Some(body) => metadata_json_response(
                 &state,
                 &headers,
@@ -198,7 +198,7 @@ pub async fn handle_ogc_features_schema(
             Err(_) => return ogc_features_service_unavailable("service not ready"),
         };
         let base = public.url.join("/ogc/features");
-        match ogc::build_schema_json(cfg, &base, &collection_id) {
+        match ogc::build_schema_json(cfg, &rs.manifest, &base, &collection_id) {
             Some(body) => metadata_json_response(
                 &state,
                 &headers,

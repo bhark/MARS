@@ -1,9 +1,14 @@
 #![allow(clippy::unwrap_used)]
 
+use std::time::SystemTime;
+
 use mars_config::OgcFeaturesConfig;
-use mars_types::Manifest;
+use mars_types::{
+    AttrSchema, AttrTypeHint, Bbox, BindingId, BindingMetadata, CrsCode, MANIFEST_FORMAT_VERSION, Manifest,
+};
 use serde_json::Value;
 
+use crate::build::schema_type::json_schema_for;
 use crate::build::{
     build_collection_json, build_collections_json, build_conformance_json, build_landing_json, build_queryables_json,
     build_schema_json,
@@ -221,7 +226,8 @@ layers:
 #[test]
 fn queryables_emits_known_attrs_and_geometry() {
     let c = cfg_one_vector();
-    let v = build_queryables_json(&c, "https://x/ogc/features", "roads").unwrap();
+    let m = empty_manifest();
+    let v = build_queryables_json(&c, &m, "https://x/ogc/features", "roads").unwrap();
     let props = v["properties"].as_object().unwrap();
     assert!(props.contains_key("name"));
     assert!(props.contains_key("kind"));
@@ -232,7 +238,8 @@ fn queryables_emits_known_attrs_and_geometry() {
 #[test]
 fn schema_describes_feature_envelope() {
     let c = cfg_one_vector();
-    let v = build_schema_json(&c, "https://x/ogc/features", "roads").unwrap();
+    let m = empty_manifest();
+    let v = build_schema_json(&c, &m, "https://x/ogc/features", "roads").unwrap();
     let props = v["properties"].as_object().unwrap();
     assert!(props.contains_key("type"));
     assert!(props.contains_key("geometry"));
@@ -244,4 +251,172 @@ fn schema_describes_feature_envelope() {
         .filter_map(Value::as_str)
         .collect();
     assert!(required.contains(&"properties"));
+}
+
+#[test]
+fn json_schema_for_emits_typed_fragments_non_nullable() {
+    assert_eq!(
+        json_schema_for(AttrTypeHint::Bool, false),
+        serde_json::json!({"type": "boolean"})
+    );
+    assert_eq!(
+        json_schema_for(AttrTypeHint::Int, false),
+        serde_json::json!({"type": "integer"})
+    );
+    assert_eq!(
+        json_schema_for(AttrTypeHint::Float, false),
+        serde_json::json!({"type": "number"})
+    );
+    assert_eq!(
+        json_schema_for(AttrTypeHint::String, false),
+        serde_json::json!({"type": "string"})
+    );
+    assert_eq!(
+        json_schema_for(AttrTypeHint::Bytes, false),
+        serde_json::json!({"type": "string", "contentEncoding": "base64"})
+    );
+    assert_eq!(
+        json_schema_for(AttrTypeHint::Timestamp, false),
+        serde_json::json!({"type": "string", "format": "date-time"})
+    );
+    assert_eq!(
+        json_schema_for(AttrTypeHint::Date, false),
+        serde_json::json!({"type": "string", "format": "date"})
+    );
+    assert_eq!(
+        json_schema_for(AttrTypeHint::Uuid, false),
+        serde_json::json!({"type": "string", "format": "uuid"})
+    );
+    assert_eq!(json_schema_for(AttrTypeHint::Unknown, false), serde_json::json!({}));
+}
+
+#[test]
+fn json_schema_for_widens_type_when_nullable() {
+    assert_eq!(
+        json_schema_for(AttrTypeHint::Bool, true),
+        serde_json::json!({"type": ["boolean", "null"]})
+    );
+    assert_eq!(
+        json_schema_for(AttrTypeHint::Int, true),
+        serde_json::json!({"type": ["integer", "null"]})
+    );
+    assert_eq!(
+        json_schema_for(AttrTypeHint::Float, true),
+        serde_json::json!({"type": ["number", "null"]})
+    );
+    assert_eq!(
+        json_schema_for(AttrTypeHint::String, true),
+        serde_json::json!({"type": ["string", "null"]})
+    );
+    assert_eq!(
+        json_schema_for(AttrTypeHint::Bytes, true),
+        serde_json::json!({"type": ["string", "null"], "contentEncoding": "base64"})
+    );
+    assert_eq!(
+        json_schema_for(AttrTypeHint::Timestamp, true),
+        serde_json::json!({"type": ["string", "null"], "format": "date-time"})
+    );
+    assert_eq!(
+        json_schema_for(AttrTypeHint::Date, true),
+        serde_json::json!({"type": ["string", "null"], "format": "date"})
+    );
+    assert_eq!(
+        json_schema_for(AttrTypeHint::Uuid, true),
+        serde_json::json!({"type": ["string", "null"], "format": "uuid"})
+    );
+    // nullable irrelevant for Unknown; still emits no constraint.
+    assert_eq!(json_schema_for(AttrTypeHint::Unknown, true), serde_json::json!({}));
+}
+
+/// build a manifest whose `roads` binding (matching `cfg_one_vector`) carries
+/// typed attribute schemas. used by the end-to-end emitter tests below.
+fn manifest_with_roads_typing(schemas: Vec<AttrSchema>) -> Manifest {
+    let bm = BindingMetadata {
+        binding_id: BindingId::try_new("roads").unwrap(),
+        source_table: "roads".to_owned(),
+        native_crs: CrsCode::new("EPSG:25832"),
+        feature_count_total: 0,
+        combined_bbox: Bbox::new(0.0, 0.0, 1.0, 1.0),
+        levels: vec![],
+        page_membership_sidecar: None,
+        cycles_since_reconcile: 0,
+        last_reconcile_at: None,
+        attribute_schemas: schemas,
+    };
+    Manifest {
+        format_version: MANIFEST_FORMAT_VERSION,
+        version: 0,
+        service: "t".to_owned(),
+        created_at: SystemTime::UNIX_EPOCH,
+        bindings: vec![bm],
+        pages: vec![],
+        class_sidecars: vec![],
+        label_sidecars: vec![],
+        computed_sidecars: vec![],
+        style_artifact: None,
+        image_artifact: None,
+        raster_layers: vec![],
+        source_version: None,
+        epoch: 0,
+        dimension_metadata: Default::default(),
+    }
+}
+
+#[test]
+fn queryables_picks_up_typed_hints_from_manifest() {
+    let c = cfg_one_vector();
+    let m = manifest_with_roads_typing(vec![
+        AttrSchema {
+            name: "name".to_owned(),
+            type_hint: AttrTypeHint::String,
+            nullable: true,
+        },
+        AttrSchema {
+            name: "kind".to_owned(),
+            type_hint: AttrTypeHint::Int,
+            nullable: false,
+        },
+    ]);
+    let v = build_queryables_json(&c, &m, "https://x/ogc/features", "roads").unwrap();
+    let props = v["properties"].as_object().unwrap();
+    assert_eq!(props["name"]["type"], serde_json::json!(["string", "null"]));
+    assert_eq!(props["kind"]["type"], serde_json::json!("integer"));
+    // titles preserved alongside the type fragment.
+    assert_eq!(props["name"]["title"], "name");
+    assert_eq!(props["kind"]["title"], "kind");
+}
+
+#[test]
+fn queryables_falls_back_to_unknown_when_manifest_lacks_binding() {
+    let c = cfg_one_vector();
+    let m = empty_manifest();
+    let v = build_queryables_json(&c, &m, "https://x/ogc/features", "roads").unwrap();
+    let props = v["properties"].as_object().unwrap();
+    // Unknown emits no `type` constraint; title still present.
+    assert!(props["name"].get("type").is_none());
+    assert_eq!(props["name"]["title"], "name");
+}
+
+#[test]
+fn schema_picks_up_typed_hints_from_manifest() {
+    let c = cfg_one_vector();
+    let m = manifest_with_roads_typing(vec![
+        AttrSchema {
+            name: "name".to_owned(),
+            type_hint: AttrTypeHint::Uuid,
+            nullable: false,
+        },
+        AttrSchema {
+            name: "kind".to_owned(),
+            type_hint: AttrTypeHint::Timestamp,
+            nullable: true,
+        },
+    ]);
+    let v = build_schema_json(&c, &m, "https://x/ogc/features", "roads").unwrap();
+    let inner = v["properties"]["properties"]["properties"].as_object().unwrap();
+    assert_eq!(inner["name"], serde_json::json!({"type": "string", "format": "uuid"}));
+    assert_eq!(
+        inner["kind"],
+        serde_json::json!({"type": ["string", "null"], "format": "date-time"})
+    );
 }

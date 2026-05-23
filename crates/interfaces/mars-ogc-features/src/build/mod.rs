@@ -7,6 +7,7 @@ mod conformance;
 mod landing;
 mod queryables;
 mod schema;
+mod schema_type;
 
 pub use collections::{build_collection_json, build_collections_json};
 pub use conformance::build_conformance_json;

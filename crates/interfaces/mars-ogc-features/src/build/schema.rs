@@ -1,20 +1,20 @@
 //! Build `/collections/{id}/schema` feature-property JSON Schema.
-//!
-//! Phase 1: every attribute typed `string` (no per-attribute SQL type info
-//! yet). Geometry described as a GeoJSON geometry alias; id as integer.
 
 use std::collections::BTreeMap;
 
 use mars_config::{Config, Layer};
+use mars_types::Manifest;
 use serde_json::{Value, json};
 
+use crate::build::queryables::collect_attribute_typing;
+use crate::build::schema_type::json_schema_for;
 use crate::dto::queryables::QUERYABLES_DIALECT_URI;
 use crate::dto::schema::FeatureSchema;
 
 /// Build the feature schema document for `collection_id`. Returns `None`
 /// when the collection is absent or raster-only.
 #[must_use]
-pub fn build_schema_json(cfg: &Config, base_url: &str, collection_id: &str) -> Option<Value> {
+pub fn build_schema_json(cfg: &Config, manifest: &Manifest, base_url: &str, collection_id: &str) -> Option<Value> {
     let layer = cfg.layers.iter().find(|l| l.name.as_str() == collection_id)?;
     if !is_vector_layer(layer) {
         return None;
@@ -27,8 +27,8 @@ pub fn build_schema_json(cfg: &Config, base_url: &str, collection_id: &str) -> O
         json!({ "$ref": "https://geojson.org/schema/Geometry.json" }),
     );
     let mut prop_inner: BTreeMap<String, Value> = BTreeMap::new();
-    for attr in collect_attribute_names(layer) {
-        prop_inner.insert(attr.clone(), json!({ "type": ["string", "null"] }));
+    for (name, hint, nullable) in collect_attribute_typing(layer, manifest) {
+        prop_inner.insert(name, json_schema_for(hint, nullable));
     }
     properties.insert(
         "properties".to_owned(),
@@ -46,19 +46,6 @@ pub fn build_schema_json(cfg: &Config, base_url: &str, collection_id: &str) -> O
         required: vec!["type".to_owned(), "geometry".to_owned(), "properties".to_owned()],
     };
     Some(serde_json::to_value(s).unwrap_or(Value::Null))
-}
-
-fn collect_attribute_names(layer: &Layer) -> Vec<String> {
-    let mut seen = std::collections::BTreeSet::new();
-    let mut out = Vec::new();
-    for binding in &layer.sources {
-        for a in &binding.attributes {
-            if seen.insert(a.clone()) {
-                out.push(a.clone());
-            }
-        }
-    }
-    out
 }
 
 fn is_vector_layer(layer: &Layer) -> bool {
