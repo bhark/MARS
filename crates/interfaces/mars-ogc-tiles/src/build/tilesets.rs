@@ -3,13 +3,12 @@
 //! exposed TileMatrixSet for the resolved layer.
 
 use mars_config::{Config, ServiceOp, TileMatrixSet};
+use mars_ogc_common::build::TRS_ISO8601_GREGORIAN_UTC;
 use mars_types::{DimensionName, DimensionValue, LayerDimensionMetadata, Manifest};
 use serde_json::Value;
 
 use crate::dto::links::{Link, MEDIA_JSON, REL_GEODATA, REL_ITEM, REL_SELF, REL_TILESET, REL_TILING_SCHEME};
 use crate::dto::tilesets::{TileMatrixLimits, Tileset, TilesetDimension, TilesetSummary, TilesetsList};
-
-const TRS_ISO8601_GREGORIAN_UTC: &str = "http://www.opengis.net/def/uom/ISO-8601/0/Gregorian";
 
 /// Build the tilesets list for `collection_id`. Returns `None` when the
 /// collection is absent or denied (handlers turn that into 404).

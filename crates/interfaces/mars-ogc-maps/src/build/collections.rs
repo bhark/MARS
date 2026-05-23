@@ -6,20 +6,22 @@
 //! collapse "absent" and "denied" into the same 404 regardless of cause).
 //!
 //! Pagination follows OGC API - Common Part 2 (Collections). `limit` defaults
-//! to 10 and is clamped to [`MAX_LIMIT`]; `offset` skips ahead. `rel="next"`
+//! to `mars_ogc_common::build::DEFAULT_LIMIT` and is clamped to
+//! `mars_ogc_common::build::MAX_LIMIT`; `offset` skips ahead. `rel="next"`
 //! and `rel="prev"` links surface when additional pages exist.
 
-use std::collections::BTreeMap;
-
-use mars_config::{ClassStyle, Config, Layer, ServiceOp};
+use mars_config::{Config, Layer, ServiceOp};
 use mars_ogc_common::PublicRoot;
+use mars_ogc_common::build::{
+    clamp_limit, collections_self_href, derive_custom_extents, derive_temporal_extent, opt_nonempty, styles_for_layer,
+};
 use mars_ogc_common::media::{MEDIA_GEOJSON, MEDIA_GML32};
 use mars_ogc_common::rels::REL_ITEMS;
-use mars_types::{Bbox, DimensionName, DimensionValue, LayerDimensionMetadata, LayerId, Manifest};
+use mars_types::{Bbox, LayerId, Manifest};
 use serde_json::Value;
 
 use crate::OgcMapsConfig;
-use crate::dto::collections::{Collection, Collections, DimensionExtent, Extent, SpatialExtent, TemporalExtent};
+use crate::dto::collections::{Collection, Collections, Extent, SpatialExtent};
 use crate::dto::links::{
     Link, MEDIA_JSON, REL_ALTERNATE, REL_MAP, REL_SELF, REL_STYLED_MAP, REL_STYLESHEET, REL_TILESETS_MAP,
 };
@@ -28,16 +30,6 @@ const MIME_PNG: &str = "image/png";
 const NATIVE_STYLE_MIME: &str = "application/vnd.mars.style+json";
 // wfs gml output format requested by the cross-protocol link
 const WFS_GML32_OUTPUT_FORMAT: &str = "application/gml+xml;version=3.2";
-/// OGC API - Common Part 2 default temporal reference system URI: ISO 8601
-/// Gregorian UTC. emitted as `trs` when we publish a temporal extent so
-/// clients can disambiguate from non-default TRSes once they appear.
-const TRS_ISO8601_GREGORIAN_UTC: &str = "http://www.opengis.net/def/uom/ISO-8601/0/Gregorian";
-
-/// pagination defaults for the `/collections` list. mirror ogc-tiles to keep
-/// the two protocols structurally aligned: default 10, cap 1000. local
-/// constants until `OgcMapsConfig` grows knobs - keeps operator yaml clean.
-const DEFAULT_LIMIT: usize = 10;
-const MAX_LIMIT: usize = 1000;
 
 /// Build the `/collections` listing. Filters out layers denied by
 /// `OgcMapsGetMap` gating. Unpaginated convenience wrapper around
@@ -48,8 +40,8 @@ pub fn build_collections_json(cfg: &Config, ogc_cfg: &OgcMapsConfig, manifest: &
 }
 
 /// Build the `/collections` listing with OGC Common 2.0 pagination. `limit`
-/// caps the per-page count (default 10, clamp at [`MAX_LIMIT`]); `offset`
-/// skips ahead. Emits `rel="next"` / `rel="prev"` when more pages exist.
+/// caps the per-page count, `offset` skips ahead. Emits `rel="next"` /
+/// `rel="prev"` when more pages exist.
 #[must_use]
 pub fn build_collections_json_paged(
     cfg: &Config,
@@ -76,14 +68,14 @@ pub fn build_collections_json_paged(
         .collect();
 
     let mut links = vec![
-        Link::new(self_href(base_url, lim, off), REL_SELF)
+        Link::new(collections_self_href(base_url, lim, off), REL_SELF)
             .with_type(MEDIA_JSON)
             .with_title("Collections"),
     ];
     if end < total {
         let next_off = end;
         links.push(
-            Link::new(self_href(base_url, lim, next_off), "next")
+            Link::new(collections_self_href(base_url, lim, next_off), "next")
                 .with_type(MEDIA_JSON)
                 .with_title("Next page"),
         );
@@ -91,7 +83,7 @@ pub fn build_collections_json_paged(
     if start > 0 {
         let prev_off = start.saturating_sub(lim);
         links.push(
-            Link::new(self_href(base_url, lim, prev_off), "prev")
+            Link::new(collections_self_href(base_url, lim, prev_off), "prev")
                 .with_type(MEDIA_JSON)
                 .with_title("Previous page"),
         );
@@ -99,19 +91,6 @@ pub fn build_collections_json_paged(
 
     let body = Collections { links, collections };
     serde_json::to_value(body).unwrap_or(Value::Null)
-}
-
-fn clamp_limit(limit: Option<u32>) -> usize {
-    let raw = limit.map_or(DEFAULT_LIMIT, |n| n as usize);
-    raw.clamp(1, MAX_LIMIT)
-}
-
-fn self_href(base_url: &str, limit: usize, offset: usize) -> String {
-    if offset == 0 && limit == DEFAULT_LIMIT {
-        // canonical bare /collections href when paging is at defaults
-        return format!("{base_url}/collections");
-    }
-    format!("{base_url}/collections?limit={limit}&offset={offset}")
 }
 
 /// Build `/collections/{id}` for a single layer. Returns `None` when the
@@ -237,120 +216,4 @@ fn layer_native_crs<'a>(cfg: &'a Config, layer: &'a Layer) -> &'a str {
         return src.native_crs.as_str();
     }
     cfg.sources.first().map(|s| s.native_crs.as_str()).unwrap_or("")
-}
-
-fn opt_nonempty(s: &str) -> Option<String> {
-    if s.is_empty() { None } else { Some(s.to_owned()) }
-}
-
-/// stable, de-duplicated list of style names referenced by the layer via
-/// `ClassStyle::Ref`. inlined per crate to avoid a cross-protocol dep.
-fn styles_for_layer(layer: &Layer) -> Vec<&str> {
-    let mut out: Vec<&str> = Vec::new();
-    for class in &layer.classes {
-        if let ClassStyle::Ref { name } = &class.style
-            && !out.contains(&name.as_str())
-        {
-            out.push(name.as_str());
-        }
-    }
-    out
-}
-
-/// Build a `TemporalExtent` from the manifest's observed time buckets. emits
-/// `None` when the layer has no `Time` dimension declared or the bucket set
-/// is empty (a fresh deploy that hasn't produced any instants yet).
-fn derive_temporal_extent(meta: &LayerDimensionMetadata) -> Option<TemporalExtent> {
-    let buckets = meta.available_buckets.get(&DimensionName::Time)?;
-    let mut min_ms: Option<i64> = None;
-    let mut max_ms: Option<i64> = None;
-    for v in buckets {
-        if let DimensionValue::Instant(ms) = v {
-            min_ms = Some(min_ms.map_or(*ms, |m| m.min(*ms)));
-            max_ms = Some(max_ms.map_or(*ms, |m| m.max(*ms)));
-        }
-    }
-    let min = min_ms?;
-    let max = max_ms?;
-    Some(TemporalExtent {
-        interval: vec![[
-            Some(mars_config::format_ms_as_iso8601(min)),
-            Some(mars_config::format_ms_as_iso8601(max)),
-        ]],
-        trs: Some(TRS_ISO8601_GREGORIAN_UTC.to_owned()),
-    })
-}
-
-/// Build the custom-axis extent map from the manifest's observed buckets.
-/// `Elevation` (numeric) emits as a closed interval. `Custom(name)` emits as
-/// an enumerated `values` list (text) or an interval (numeric). axes with
-/// empty bucket sets are omitted entirely.
-fn derive_custom_extents(meta: &LayerDimensionMetadata) -> BTreeMap<String, DimensionExtent> {
-    let mut out = BTreeMap::new();
-    for (name, buckets) in &meta.available_buckets {
-        if buckets.is_empty() {
-            continue;
-        }
-        let (key, ext) = match name {
-            DimensionName::Time => continue, // handled separately on the TemporalExtent
-            DimensionName::Elevation => ("elevation".to_owned(), numeric_interval_extent(buckets)),
-            DimensionName::Custom(n) => (n.clone(), dynamic_extent(buckets)),
-        };
-        if ext.interval.is_some() || ext.values.is_some() {
-            out.insert(key, ext);
-        }
-    }
-    out
-}
-
-/// emit a closed numeric interval for a bucket set known to be numeric.
-fn numeric_interval_extent(buckets: &std::collections::BTreeSet<DimensionValue>) -> DimensionExtent {
-    let mut min = f64::INFINITY;
-    let mut max = f64::NEG_INFINITY;
-    let mut any = false;
-    for v in buckets {
-        if let DimensionValue::Number(n) = v {
-            any = true;
-            if *n < min {
-                min = *n;
-            }
-            if *n > max {
-                max = *n;
-            }
-        }
-    }
-    if !any {
-        return DimensionExtent {
-            interval: None,
-            values: None,
-            reference: None,
-        };
-    }
-    DimensionExtent {
-        interval: Some([Some(min.to_string()), Some(max.to_string())]),
-        values: None,
-        reference: None,
-    }
-}
-
-/// pick the right shape for a custom axis: numeric -> interval; text/mixed
-/// -> enumerated values. preserves bucket iteration order (BTreeSet is sorted).
-fn dynamic_extent(buckets: &std::collections::BTreeSet<DimensionValue>) -> DimensionExtent {
-    let all_numeric = buckets.iter().all(|v| matches!(v, DimensionValue::Number(_)));
-    if all_numeric {
-        return numeric_interval_extent(buckets);
-    }
-    let values: Vec<Value> = buckets
-        .iter()
-        .map(|v| match v {
-            DimensionValue::Instant(ms) => Value::String(mars_config::format_ms_as_iso8601(*ms)),
-            DimensionValue::Number(n) => serde_json::Number::from_f64(*n).map_or(Value::Null, Value::Number),
-            DimensionValue::Text(s) => Value::String(s.clone()),
-        })
-        .collect();
-    DimensionExtent {
-        interval: None,
-        values: Some(values),
-        reference: None,
-    }
 }

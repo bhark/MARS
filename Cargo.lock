@@ -3120,6 +3120,9 @@ dependencies = [
 name = "mars-ogc-common"
 version = "0.0.0-dev"
 dependencies = [
+ "mars-config",
+ "mars-style",
+ "mars-types",
  "serde",
  "serde_json",
  "utoipa",
