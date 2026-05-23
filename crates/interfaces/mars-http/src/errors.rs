@@ -124,6 +124,9 @@ pub fn runtime_error_response(
 fn image_response(mime: &'static str, bytes: Vec<u8>) -> Response {
     let mut h = axum::http::HeaderMap::new();
     h.insert(header::CONTENT_TYPE, HeaderValue::from_static(mime));
+    // mime came from Accept-driven format negotiation; advertise to shared
+    // caches, same as the happy-path GetMap response.
+    h.insert(header::VARY, HeaderValue::from_static("accept"));
     (StatusCode::OK, h, bytes).into_response()
 }
 
