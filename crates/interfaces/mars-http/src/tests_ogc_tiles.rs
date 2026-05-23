@@ -317,6 +317,11 @@ fn router_loaded(ogc_cfg: OgcTilesConfig, cfg: Config) -> Router {
             wms: test_wms_cfg(),
             wmts: test_wmts_cfg(),
             ogc_tiles: ogc_cfg,
+            ogc_styles: mars_ogc_styles::OgcStylesConfig {
+                enabled: false,
+                exposed_styles: std::collections::BTreeSet::new(),
+                metadata_cache_max_age_seconds: 300,
+            },
             cors: None,
             gfi_templates: GfiTemplates::default(),
             resolver: test_resolver(),

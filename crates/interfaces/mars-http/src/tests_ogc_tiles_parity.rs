@@ -290,6 +290,11 @@ fn parity_router() -> Router {
             wms: wms_cfg(),
             wmts: wmts_cfg(),
             ogc_tiles: ogc_tiles_cfg(),
+            ogc_styles: mars_ogc_styles::OgcStylesConfig {
+                enabled: false,
+                exposed_styles: std::collections::BTreeSet::new(),
+                metadata_cache_max_age_seconds: 300,
+            },
             cors: None,
             gfi_templates: GfiTemplates::default(),
             resolver: ResolverState {

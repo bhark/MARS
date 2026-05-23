@@ -9,6 +9,7 @@ use axum::http::{Request, StatusCode, header};
 use axum::response::Response;
 use mars_config::CorsConfig;
 use mars_observability::Metrics;
+use mars_ogc_styles::OgcStylesConfig;
 use mars_ogc_tiles::OgcTilesConfig;
 use mars_render_port::{Canvas, EncodeError, Encoder, ImageFormat as RenderImageFormat, Pixmap, RenderError, Renderer};
 use mars_runtime::{Deps, Runtime, RuntimeState};
@@ -128,6 +129,7 @@ fn router_with_cors(cors: Option<CorsConfig>) -> Router {
             wms: test_wms_cfg(),
             wmts: test_wmts_cfg(),
             ogc_tiles: test_ogc_tiles_cfg(),
+            ogc_styles: test_ogc_styles_cfg(),
             cors,
             gfi_templates: GfiTemplates::default(),
             resolver: test_resolver(),
@@ -165,6 +167,14 @@ fn test_ogc_tiles_cfg() -> OgcTilesConfig {
         default_format: None,
         prefer_webp_when_accepted: false,
         tile_cache_max_age_seconds: 3600,
+        metadata_cache_max_age_seconds: 300,
+    }
+}
+
+fn test_ogc_styles_cfg() -> OgcStylesConfig {
+    OgcStylesConfig {
+        enabled: false,
+        exposed_styles: std::collections::BTreeSet::new(),
         metadata_cache_max_age_seconds: 300,
     }
 }
@@ -469,6 +479,7 @@ async fn readyz_200_after_swap_state() {
             wms: test_wms_cfg(),
             wmts: test_wmts_cfg(),
             ogc_tiles: test_ogc_tiles_cfg(),
+            ogc_styles: test_ogc_styles_cfg(),
             cors: None,
             gfi_templates: GfiTemplates::default(),
             resolver: test_resolver(),
@@ -547,6 +558,7 @@ async fn wms_capabilities_reflects_swap() {
             wms: test_wms_cfg(),
             wmts: test_wmts_cfg(),
             ogc_tiles: test_ogc_tiles_cfg(),
+            ogc_styles: test_ogc_styles_cfg(),
             cors: None,
             gfi_templates: GfiTemplates::default(),
             resolver: test_resolver(),
@@ -1014,6 +1026,7 @@ async fn wms_capabilities_reflects_swap_for_v111() {
             wms: test_wms_cfg(),
             wmts: test_wmts_cfg(),
             ogc_tiles: test_ogc_tiles_cfg(),
+            ogc_styles: test_ogc_styles_cfg(),
             cors: None,
             gfi_templates: GfiTemplates::default(),
             resolver: test_resolver(),
@@ -1085,6 +1098,7 @@ fn router_with_wms_cfg(wms_cfg: WmsConfig) -> Router {
             wms: wms_cfg,
             wmts: test_wmts_cfg(),
             ogc_tiles: test_ogc_tiles_cfg(),
+            ogc_styles: test_ogc_styles_cfg(),
             cors: None,
             gfi_templates: GfiTemplates::default(),
             resolver: test_resolver(),
@@ -1108,6 +1122,7 @@ fn router_with_wmts_cfg(wmts_cfg: WmtsConfig) -> Router {
             wms: test_wms_cfg(),
             wmts: wmts_cfg,
             ogc_tiles: test_ogc_tiles_cfg(),
+            ogc_styles: test_ogc_styles_cfg(),
             cors: None,
             gfi_templates: GfiTemplates::default(),
             resolver: test_resolver(),

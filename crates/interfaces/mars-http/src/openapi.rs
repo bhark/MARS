@@ -3,6 +3,8 @@
 //! next to the handlers themselves so route paths and response schemas
 //! stay co-located with the wire surface they document.
 
+use mars_ogc_styles::dto::style_metadata::{StyleLayerRef, StyleMetadata};
+use mars_ogc_styles::dto::styles_list::{StyleSummary, StylesList};
 use mars_ogc_tiles::dto::collections::{Collection, Collections, Extent, SpatialExtent};
 use mars_ogc_tiles::dto::conformance::ConformanceDeclaration;
 use mars_ogc_tiles::dto::landing::LandingPage;
@@ -12,6 +14,10 @@ use mars_ogc_tiles::dto::tilesets::{TileMatrixLimits, Tileset, TilesetSummary, T
 use utoipa::OpenApi;
 
 use crate::errors_ogc_tiles::ProblemDetails;
+use crate::handlers_ogc_styles::{
+    __path_handle_ogc_styles_conformance, __path_handle_ogc_styles_landing, __path_handle_ogc_styles_list,
+    __path_handle_ogc_styles_openapi, __path_handle_ogc_styles_style_doc, __path_handle_ogc_styles_style_metadata,
+};
 use crate::handlers_ogc_tiles::{
     __path_handle_ogc_tiles_collection, __path_handle_ogc_tiles_collections, __path_handle_ogc_tiles_conformance,
     __path_handle_ogc_tiles_get_tile, __path_handle_ogc_tiles_landing, __path_handle_ogc_tiles_openapi,
@@ -59,3 +65,34 @@ use crate::handlers_ogc_tiles::{
     ),
 )]
 pub(crate) struct OgcTilesApiDoc;
+
+#[derive(OpenApi)]
+#[openapi(
+    info(
+        title = "MARS OGC API - Styles",
+        version = env!("CARGO_PKG_VERSION"),
+        description = "OGC API - Styles 1.0 (metadata-only)",
+    ),
+    paths(
+        handle_ogc_styles_landing,
+        handle_ogc_styles_conformance,
+        handle_ogc_styles_openapi,
+        handle_ogc_styles_list,
+        handle_ogc_styles_style_doc,
+        handle_ogc_styles_style_metadata,
+    ),
+    components(schemas(
+        LandingPage,
+        ConformanceDeclaration,
+        StylesList,
+        StyleSummary,
+        StyleMetadata,
+        StyleLayerRef,
+        Link,
+        crate::errors_ogc_styles::ProblemDetails,
+    )),
+    tags(
+        (name = "styles", description = "OGC API - Styles endpoints"),
+    ),
+)]
+pub(crate) struct OgcStylesApiDoc;

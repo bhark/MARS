@@ -16,6 +16,12 @@
 //! /ogc/tiles/collections/{id}/map/tiles/{tms}/{z}/{r}/{c}  rendered tile
 //! /ogc/tiles/tileMatrixSets                                TMS catalog
 //! /ogc/tiles/tileMatrixSets/{tms}                          TMS document (TMS 2.0)
+//! /ogc/styles/                                             OGC API - Styles 1.0 landing
+//! /ogc/styles/conformance                                  conformance declaration
+//! /ogc/styles/api                                          OpenAPI 3.0 document
+//! /ogc/styles/styles                                       styles list
+//! /ogc/styles/styles/{id}                                  style document (vnd.mars.style+json)
+//! /ogc/styles/styles/{id}/metadata                         style metadata
 //! /healthz                                                 liveness
 //! /readyz                                                  readiness (gated on a usable manifest)
 //! /metrics                                                 Prometheus scrape
@@ -48,11 +54,14 @@ mod capabilities;
 mod capabilities_cache;
 mod config;
 mod errors;
+mod errors_ogc_styles;
 mod errors_ogc_tiles;
 mod handlers;
+mod handlers_ogc_styles;
 mod handlers_ogc_tiles;
 mod metrics_only;
 mod middleware;
+mod ogc_styles_cache;
 mod ogc_tiles_cache;
 mod openapi;
 mod state;
@@ -62,6 +71,8 @@ mod trust;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_ogc_styles;
+#[cfg(test)]
 mod tests_ogc_tiles;
 #[cfg(test)]
 mod tests_ogc_tiles_parity;
@@ -70,6 +81,7 @@ pub use capabilities_cache::{CapabilitiesBundle, CapabilitiesCache, RenderError,
 pub use config::{InterfacesConfig, ServerConfig};
 pub use errors::*;
 pub use handlers::*;
+pub use handlers_ogc_styles::*;
 pub use handlers_ogc_tiles::*;
 pub use metrics_only::serve_metrics_only;
 pub use middleware::*;
@@ -98,6 +110,7 @@ pub fn router(
         wms: wms_cfg,
         wmts: wmts_cfg,
         ogc_tiles: ogc_tiles_cfg,
+        ogc_styles: ogc_styles_cfg,
         cors,
         gfi_templates,
         resolver,
@@ -110,6 +123,7 @@ pub fn router(
         wmts_cfg: Arc::new(wmts_cfg),
         ogc_tiles_config_etag_seed: ogc_tiles_cache::compute_etag_seed(&ogc_tiles_cfg),
         ogc_tiles_cfg: Arc::new(ogc_tiles_cfg),
+        ogc_styles_cfg: Arc::new(ogc_styles_cfg),
         gfi_templates: Arc::new(gfi_templates),
         metrics,
         request_counter: Arc::new(AtomicU64::new(0)),
@@ -143,6 +157,16 @@ pub fn router(
         .route(
             "/ogc/tiles/tileMatrixSets/{tms_id}",
             get(handle_ogc_tiles_tilematrixset),
+        )
+        .route("/ogc/styles", get(handle_ogc_styles_landing_redirect))
+        .route("/ogc/styles/", get(handle_ogc_styles_landing))
+        .route("/ogc/styles/conformance", get(handle_ogc_styles_conformance))
+        .route("/ogc/styles/api", get(handle_ogc_styles_openapi))
+        .route("/ogc/styles/styles", get(handle_ogc_styles_list))
+        .route("/ogc/styles/styles/{style_id}", get(handle_ogc_styles_style_doc))
+        .route(
+            "/ogc/styles/styles/{style_id}/metadata",
+            get(handle_ogc_styles_style_metadata),
         )
         .route("/healthz", get(|| async { (StatusCode::OK, "ok") }))
         .route("/readyz", get(handle_ready))

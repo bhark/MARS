@@ -4,6 +4,7 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
 
 use mars_observability::Metrics;
+use mars_ogc_styles::OgcStylesConfig;
 use mars_ogc_tiles::OgcTilesConfig;
 use mars_runtime::Runtime;
 use mars_wms::{GfiTemplates, WmsConfig};
@@ -40,6 +41,7 @@ pub struct AppState {
     pub(crate) wms_cfg: Arc<WmsConfig>,
     pub(crate) wmts_cfg: Arc<WmtsConfig>,
     pub(crate) ogc_tiles_cfg: Arc<OgcTilesConfig>,
+    pub(crate) ogc_styles_cfg: Arc<OgcStylesConfig>,
     /// Stable per-config component of every tile ETag. Combined with the
     /// runtime's current manifest version inside the tile handler. Set once
     /// at router construction.
