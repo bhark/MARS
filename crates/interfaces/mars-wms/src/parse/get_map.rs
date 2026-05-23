@@ -3,6 +3,8 @@
 //! tokenisation and shape parsing (u32, f64) - all semantic validation
 //! (allowlists, bounds, axis-aware bbox, defaults) lives in prepare.
 
+use mars_expr::Expr;
+use mars_style::Colour;
 use mars_types::LayerId;
 
 use super::common::{Kvp, nonempty, parse_kvp, parse_optional_u32};
@@ -54,6 +56,9 @@ pub(crate) fn parse_viewport(kvp: &Kvp, version: WmsVersion) -> Result<ParsedVie
         height: parse_optional_u32(kvp, "height")?,
         format: nonempty(kvp, "format"),
         dpi: parse_optional_dpi(kvp)?,
+        bgcolor: parse_bgcolor(kvp)?,
+        transparent: parse_transparent(kvp)?,
+        filter: parse_filter(kvp)?,
     })
 }
 
@@ -85,6 +90,77 @@ fn parse_optional_dpi(kvp: &Kvp) -> Result<Option<f64>, WmsError> {
             reason: e.to_string(),
         })?;
     Ok(Some(dpi))
+}
+
+/// WMS 1.3.0 `BGCOLOR`: lowercase `0xrrggbb` (6 hex digits). Strict per
+/// spec: not the mars-style `#rrggbb`, no alpha. Empty/absent → None.
+fn parse_bgcolor(kvp: &Kvp) -> Result<Option<Colour>, WmsError> {
+    let raw = match kvp.get("bgcolor") {
+        Some(s) if !s.trim().is_empty() => s.trim(),
+        _ => return Ok(None),
+    };
+    let hex = raw
+        .strip_prefix("0x")
+        .or_else(|| raw.strip_prefix("0X"))
+        .ok_or_else(|| WmsError::InvalidParam {
+            name: "bgcolor",
+            reason: format!("expected `0xRRGGBB`, got `{raw}`"),
+        })?;
+    if hex.len() != 6 || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err(WmsError::InvalidParam {
+            name: "bgcolor",
+            reason: format!("expected 6 hex digits, got `{raw}`"),
+        });
+    }
+    let component = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16);
+    let r = component(0).map_err(|e| WmsError::InvalidParam {
+        name: "bgcolor",
+        reason: e.to_string(),
+    })?;
+    let g = component(2).map_err(|e| WmsError::InvalidParam {
+        name: "bgcolor",
+        reason: e.to_string(),
+    })?;
+    let b = component(4).map_err(|e| WmsError::InvalidParam {
+        name: "bgcolor",
+        reason: e.to_string(),
+    })?;
+    Ok(Some(Colour::rgb(r, g, b)))
+}
+
+/// Per-request feature filter. Accepts `FILTER=` (WMS 1.3.0) and
+/// `CQL_FILTER=` (the de-facto GeoServer alias). When both are present the
+/// version-correct `FILTER=` wins. Parses through `mars_expr::parse`; a
+/// parse failure surfaces as an `InvalidParam` carrying the underlying
+/// reason so authors can correct their syntax.
+fn parse_filter(kvp: &Kvp) -> Result<Option<Expr>, WmsError> {
+    let raw = match kvp.get("filter").or_else(|| kvp.get("cql_filter")) {
+        Some(s) if !s.trim().is_empty() => s.trim(),
+        _ => return Ok(None),
+    };
+    mars_expr::parse(raw).map(Some).map_err(|e| WmsError::InvalidParam {
+        name: "filter",
+        reason: e.to_string(),
+    })
+}
+
+/// WMS 1.3.0 `TRANSPARENT`: case-insensitive `TRUE`/`FALSE`. Empty/absent
+/// → false (spec default). Anything else is a parse error.
+fn parse_transparent(kvp: &Kvp) -> Result<bool, WmsError> {
+    let raw = match kvp.get("transparent") {
+        Some(s) if !s.trim().is_empty() => s.trim(),
+        _ => return Ok(false),
+    };
+    if raw.eq_ignore_ascii_case("true") {
+        Ok(true)
+    } else if raw.eq_ignore_ascii_case("false") {
+        Ok(false)
+    } else {
+        Err(WmsError::InvalidParam {
+            name: "transparent",
+            reason: format!("expected TRUE or FALSE, got `{raw}`"),
+        })
+    }
 }
 
 #[cfg(test)]

@@ -304,3 +304,140 @@ fn wms_111_accepts_crs84_with_east_north_axis() {
     assert_eq!(plan.bbox.min_x, 10.0);
     assert_eq!(plan.bbox.min_y, 20.0);
 }
+
+fn base_query() -> String {
+    "request=GetMap&version=1.3.0&layers=a&crs=EPSG:25832&\
+         bbox=0,0,1,1&width=1&height=1&format=image/png"
+        .into()
+}
+
+#[test]
+fn default_background_is_opaque_white() {
+    let plan = parse_get_map(&base_query(), &cfg()).unwrap();
+    let bg = plan.background.unwrap();
+    assert_eq!((bg.r, bg.g, bg.b, bg.a), (0xff, 0xff, 0xff, 0xff));
+}
+
+#[test]
+fn bgcolor_lowercase_and_uppercase_prefix_accepted() {
+    for raw in ["0xCC8844", "0xCcF844", "0Xcc8844"] {
+        let q = format!("{}&bgcolor={raw}", base_query());
+        let plan = parse_get_map(&q, &cfg()).unwrap();
+        let bg = plan.background.unwrap();
+        assert_eq!(bg.a, 0xff, "{raw}");
+    }
+}
+
+#[test]
+fn bgcolor_exact_components_parsed() {
+    let q = format!("{}&bgcolor=0xCC8844", base_query());
+    let plan = parse_get_map(&q, &cfg()).unwrap();
+    let bg = plan.background.unwrap();
+    assert_eq!((bg.r, bg.g, bg.b, bg.a), (0xcc, 0x88, 0x44, 0xff));
+}
+
+#[test]
+fn bgcolor_invalid_hex_rejected() {
+    for raw in ["abc", "#cc8844", "0xZZ8844", "0xCC88"] {
+        let q = format!("{}&bgcolor={raw}", base_query());
+        let err = parse_get_map(&q, &cfg()).unwrap_err();
+        assert!(
+            matches!(err, WmsError::InvalidParam { name: "bgcolor", .. }),
+            "{raw} -> {err:?}"
+        );
+    }
+}
+
+#[test]
+fn transparent_accepted_case_insensitive() {
+    // true forms drop the default white when no bgcolor; false forms keep it.
+    for (raw, expect_some) in [("TRUE", false), ("true", false), ("False", true), ("FALSE", true)] {
+        let q = format!("{}&transparent={raw}", base_query());
+        let plan = parse_get_map(&q, &cfg()).unwrap();
+        assert_eq!(plan.background.is_some(), expect_some, "{raw}");
+    }
+}
+
+#[test]
+fn transparent_invalid_rejected() {
+    let q = format!("{}&transparent=yes", base_query());
+    let err = parse_get_map(&q, &cfg()).unwrap_err();
+    assert!(matches!(
+        err,
+        WmsError::InvalidParam {
+            name: "transparent",
+            ..
+        }
+    ));
+}
+
+#[test]
+fn bgcolor_wins_over_transparent() {
+    let q = format!("{}&transparent=TRUE&bgcolor=0xff0000", base_query());
+    let plan = parse_get_map(&q, &cfg()).unwrap();
+    let bg = plan.background.unwrap();
+    assert_eq!((bg.r, bg.g, bg.b), (0xff, 0x00, 0x00));
+}
+
+#[test]
+fn transparent_without_bgcolor_yields_none() {
+    let q = format!("{}&transparent=TRUE", base_query());
+    let plan = parse_get_map(&q, &cfg()).unwrap();
+    assert!(plan.background.is_none());
+}
+
+#[test]
+fn filter_absent_yields_none() {
+    let plan = parse_get_map(&base_query(), &cfg()).unwrap();
+    assert!(plan.filter.is_none());
+}
+
+#[test]
+fn filter_simple_eq_parses() {
+    let q = format!("{}&filter=x%20%3D%205", base_query());
+    let plan = parse_get_map(&q, &cfg()).unwrap();
+    let expr = plan.filter.unwrap();
+    // round-trip via Display: lock the parsed shape without leaking ast.
+    assert_eq!(format!("{expr}"), "x = 5");
+}
+
+#[test]
+fn filter_logical_combination_parses() {
+    // x = 5 AND name LIKE 'foo%'
+    let q = format!("{}&filter=x%20%3D%205%20AND%20name%20LIKE%20%27foo%25%27", base_query());
+    let plan = parse_get_map(&q, &cfg()).unwrap();
+    let expr = plan.filter.unwrap();
+    assert_eq!(format!("{expr}"), "x = 5 AND name LIKE 'foo%'");
+}
+
+#[test]
+fn cql_filter_alias_accepted() {
+    let q = format!("{}&cql_filter=x%20%3D%201", base_query());
+    let plan = parse_get_map(&q, &cfg()).unwrap();
+    let expr = plan.filter.unwrap();
+    assert_eq!(format!("{expr}"), "x = 1");
+}
+
+#[test]
+fn filter_wins_over_cql_filter_when_both_present() {
+    // when both keys are supplied, the version-correct FILTER= wins so the
+    // mapping is unambiguous for WMS-aware clients.
+    let q = format!("{}&filter=x%20%3D%201&cql_filter=x%20%3D%202", base_query());
+    let plan = parse_get_map(&q, &cfg()).unwrap();
+    assert_eq!(format!("{}", plan.filter.unwrap()), "x = 1");
+}
+
+#[test]
+fn filter_invalid_syntax_rejected() {
+    // unbalanced paren -> typed InvalidParam carrying the underlying reason.
+    let q = format!("{}&filter=%28x%20%3D%205", base_query());
+    let err = parse_get_map(&q, &cfg()).unwrap_err();
+    assert!(matches!(err, WmsError::InvalidParam { name: "filter", .. }));
+}
+
+#[test]
+fn filter_empty_yields_none() {
+    let q = format!("{}&filter=", base_query());
+    let plan = parse_get_map(&q, &cfg()).unwrap();
+    assert!(plan.filter.is_none());
+}

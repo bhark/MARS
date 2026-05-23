@@ -100,6 +100,8 @@ pub(crate) fn resolve_get_tile(p: ParsedGetTile, cfg: &WmtsConfig) -> Result<Res
             // pixel size; honouring service.scale_dpi would desync routing
             // from the TileMatrixSet definition.
             scale_pixel_size_m: mars_runtime::OGC_STANDARDIZED_PIXEL_SIZE_M,
+            background: None,
+            filter: None,
         },
     })
 }

@@ -147,7 +147,7 @@ async fn assemble_all_ops(
     let canvas = Canvas {
         width: plan.width,
         height: plan.height,
-        background: None,
+        background: plan.background,
     };
     // ζ.1: overlap per-layer work via FuturesUnordered, then reassemble in
     // plan order so z-stacking and label collision priority stay

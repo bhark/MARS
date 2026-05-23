@@ -50,7 +50,7 @@ fn parsed(
             width: Some(10),
             height: Some(10),
             format: Some("image/png".into()),
-            dpi: None,
+            ..Default::default()
         },
         query_layers: Some(query_layers.into_iter().map(LayerId::new).collect()),
         i: Some(i),

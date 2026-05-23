@@ -40,7 +40,7 @@ fn happy_viewport(layer: &str) -> ParsedViewport {
         width: Some(1),
         height: Some(1),
         format: Some("image/png".into()),
-        dpi: None,
+        ..Default::default()
     }
 }
 

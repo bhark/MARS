@@ -8,8 +8,10 @@
 //! where allowlist, bound, axis-order, and bbox-shape checks live so
 //! downstream consumers never re-validate.
 
+use mars_expr::Expr;
 use mars_proj::{AxisOrder, axis_order};
 use mars_runtime::RenderPlan;
+use mars_style::Colour;
 use mars_types::{Bbox, CrsCode, ImageFormat, LayerId};
 
 use mars_config::ServiceOp;
@@ -28,6 +30,16 @@ pub(crate) struct ParsedViewport {
     /// raw `&DPI=` (or `&MAP_RESOLUTION=`) value; per-request override of the
     /// service-default scale dpi.
     pub dpi: Option<f64>,
+    /// WMS 1.3.0 `BGCOLOR` (`0xRRGGBB`). None falls back to the spec-default
+    /// white when opaque or transparent black when `transparent=true`.
+    pub bgcolor: Option<Colour>,
+    /// WMS 1.3.0 `TRANSPARENT`. Default false. When both bgcolor and
+    /// transparent are set, bgcolor wins (mapserver/geoserver behaviour).
+    pub transparent: bool,
+    /// Parsed per-request `FILTER=` / `CQL_FILTER=`. The mars-expr AST is
+    /// the same shape as a layer's `when:`; runtime applies it post-spatial-
+    /// index, pre-class-resolution. `None` skips the per-row pass entirely.
+    pub filter: Option<Expr>,
 }
 
 pub(crate) fn resolve_viewport(
@@ -114,6 +126,8 @@ pub(crate) fn resolve_viewport(
         None => cfg.scale_pixel_size_m,
     };
 
+    let background = resolve_background(p.bgcolor, p.transparent);
+
     Ok(RenderPlan {
         layers,
         bbox,
@@ -122,7 +136,19 @@ pub(crate) fn resolve_viewport(
         crs,
         format,
         scale_pixel_size_m,
+        background,
+        filter: p.filter.clone(),
     })
+}
+
+/// WMS 1.3.0 background rule: bgcolor wins when set; otherwise white if
+/// opaque, fully transparent (None) if transparent.
+fn resolve_background(bgcolor: Option<Colour>, transparent: bool) -> Option<Colour> {
+    match (bgcolor, transparent) {
+        (Some(c), _) => Some(c),
+        (None, false) => Some(Colour::rgb(0xff, 0xff, 0xff)),
+        (None, true) => None,
+    }
 }
 
 fn resolve_format(raw: &str, cfg: &WmsConfig) -> Result<ImageFormat, WmsError> {
