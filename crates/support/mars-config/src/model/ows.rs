@@ -59,6 +59,8 @@ pub enum ServiceOp {
     WmtsGetTile,
     WmtsGetCapabilities,
     WmtsGetFeatureInfo,
+    OgcTilesGetTile,
+    OgcTilesGetCollection,
 }
 
 impl ServiceOp {
@@ -76,6 +78,8 @@ impl ServiceOp {
             Self::WmtsGetTile => "wmts_get_tile",
             Self::WmtsGetCapabilities => "wmts_get_capabilities",
             Self::WmtsGetFeatureInfo => "wmts_get_feature_info",
+            Self::OgcTilesGetTile => "ogc_tiles_get_tile",
+            Self::OgcTilesGetCollection => "ogc_tiles_get_collection",
         }
     }
 }

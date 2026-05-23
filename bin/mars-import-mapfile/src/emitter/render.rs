@@ -233,6 +233,7 @@ fn build_interfaces(skel: &Skeleton, declared_formats: &[String]) -> Interfaces 
             prefer_webp_when_accepted: false,
         }),
         wmts: None,
+        ogc_tiles: None,
         tile_cache: None,
         cors: None,
     }

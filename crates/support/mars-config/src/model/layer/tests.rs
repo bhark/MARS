@@ -68,6 +68,24 @@ fn permits_op_wmts_explicit_deny_wins() {
 }
 
 #[test]
+fn permits_op_ogc_tiles_defaults_allow() {
+    let l = bare_layer();
+    assert!(l.permits_op(ServiceOp::OgcTilesGetTile));
+    assert!(l.permits_op(ServiceOp::OgcTilesGetCollection));
+}
+
+#[test]
+fn permits_op_ogc_tiles_explicit_deny_wins() {
+    let mut l = bare_layer();
+    l.ows.request_gating.insert(ServiceOp::OgcTilesGetTile, false);
+    assert!(!l.permits_op(ServiceOp::OgcTilesGetTile));
+    assert!(l.permits_op(ServiceOp::OgcTilesGetCollection));
+
+    l.ows.request_gating.insert(ServiceOp::OgcTilesGetCollection, false);
+    assert!(!l.permits_op(ServiceOp::OgcTilesGetCollection));
+}
+
+#[test]
 fn ows_request_gating_yaml_round_trip() {
     let yaml = r#"
 request_gating:

@@ -13,6 +13,9 @@ pub struct Interfaces {
     /// WMTS endpoint config.
     #[serde(default)]
     pub wmts: Option<WmtsConfig>,
+    /// OGC API - Tiles endpoint config.
+    #[serde(default)]
+    pub ogc_tiles: Option<OgcTilesConfig>,
     /// Final tile cache config.
     #[serde(default)]
     pub tile_cache: Option<TileCacheConfig>,
@@ -110,6 +113,44 @@ pub struct WmtsConfig {
     /// in `formats`.
     #[serde(default)]
     pub prefer_webp_when_accepted: bool,
+}
+
+/// OGC API - Tiles endpoint configuration. Modern JSON-first sibling of
+/// `WmtsConfig`; coexists indefinitely so the two protocols share renders
+/// but expose independent toggles.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct OgcTilesConfig {
+    /// Whether the endpoint is mounted.
+    pub enabled: bool,
+    /// Tile matrix set names exposed.
+    #[serde(default)]
+    pub tile_matrix_sets: Vec<String>,
+    /// Supported MIME formats.
+    #[serde(default)]
+    pub formats: Vec<String>,
+    /// MIME format used when a request omits `f=`. Must also appear in
+    /// `formats` when set.
+    #[serde(default)]
+    pub default_format: Option<String>,
+    /// When true and a request omits `f=`, the edge negotiates `image/webp`
+    /// whenever the `Accept` header advertises it and webp is in `formats`.
+    #[serde(default)]
+    pub prefer_webp_when_accepted: bool,
+    /// `Cache-Control: max-age=...` value on tile responses.
+    #[serde(default = "default_tile_max_age")]
+    pub tile_cache_max_age_seconds: u64,
+    /// `Cache-Control: max-age=...` value on metadata responses.
+    #[serde(default = "default_metadata_max_age")]
+    pub metadata_cache_max_age_seconds: u64,
+}
+
+fn default_tile_max_age() -> u64 {
+    3600
+}
+
+fn default_metadata_max_age() -> u64 {
+    300
 }
 
 /// Final tile cache configuration.
