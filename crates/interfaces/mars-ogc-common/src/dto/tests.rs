@@ -2,7 +2,9 @@
 
 use serde_json::{Value, json};
 
-use super::collections::{Collection, Collections, Extent, SpatialExtent};
+use std::collections::BTreeMap;
+
+use super::collections::{Collection, Collections, DimensionExtent, Extent, SpatialExtent, TemporalExtent};
 use super::conformance::ConformanceDeclaration;
 use super::landing::LandingPage;
 use super::links::Link;
@@ -71,6 +73,7 @@ fn collection_uses_item_type_and_skips_empty() {
                 bbox: vec![[0.0, 1.0, 2.0, 3.0]],
                 crs: Some("CRS84".into()),
             }),
+            ..Default::default()
         }),
         crs: vec!["EPSG:3857".into()],
         links: vec![],
@@ -80,6 +83,78 @@ fn collection_uses_item_type_and_skips_empty() {
     assert_eq!(v["itemType"], "map");
     assert!(v.get("description").is_none());
     assert_eq!(v["extent"]["spatial"]["bbox"][0], json!([0.0, 1.0, 2.0, 3.0]));
+}
+
+#[test]
+fn extent_spatial_only_omits_temporal_and_custom() {
+    let e = Extent {
+        spatial: Some(SpatialExtent {
+            bbox: vec![[0.0, 1.0, 2.0, 3.0]],
+            crs: None,
+        }),
+        ..Default::default()
+    };
+    let v = to_value(&e);
+    assert!(v["spatial"]["bbox"].is_array());
+    assert!(v.get("temporal").is_none());
+    // no custom-axis siblings present.
+    let obj = v.as_object().unwrap();
+    assert_eq!(obj.len(), 1, "only `spatial` should serialise; got {obj:?}");
+}
+
+#[test]
+fn extent_temporal_only_emits_interval_and_skips_trs_when_absent() {
+    let e = Extent {
+        temporal: Some(TemporalExtent {
+            interval: vec![[Some("2026-01-01T00:00:00Z".into()), None]],
+            trs: None,
+        }),
+        ..Default::default()
+    };
+    let v = to_value(&e);
+    assert!(v["temporal"]["interval"][0].is_array());
+    assert_eq!(v["temporal"]["interval"][0][0], "2026-01-01T00:00:00Z");
+    assert!(v["temporal"]["interval"][0][1].is_null());
+    assert!(v["temporal"].get("trs").is_none());
+    assert!(v.get("spatial").is_none());
+}
+
+#[test]
+fn extent_custom_axis_serialises_as_top_level_sibling() {
+    let mut custom = BTreeMap::new();
+    custom.insert(
+        "band".into(),
+        DimensionExtent {
+            interval: None,
+            values: Some(vec![json!("red"), json!("blue")]),
+            reference: None,
+        },
+    );
+    let e = Extent {
+        spatial: Some(SpatialExtent {
+            bbox: vec![[0.0, 0.0, 1.0, 1.0]],
+            crs: None,
+        }),
+        custom,
+        ..Default::default()
+    };
+    let v = to_value(&e);
+    assert_eq!(v["band"]["values"], json!(["red", "blue"]));
+    assert!(v["band"].get("interval").is_none());
+    assert!(v["band"].get("reference_system").is_none());
+    assert!(v.get("spatial").is_some());
+}
+
+#[test]
+fn dimension_extent_reference_system_renamed() {
+    let de = DimensionExtent {
+        interval: Some([Some("0".into()), Some("100".into())]),
+        values: None,
+        reference: Some("EPSG:5773".into()),
+    };
+    let v = to_value(&de);
+    assert_eq!(v["reference_system"], "EPSG:5773");
+    assert!(v.get("reference").is_none());
 }
 
 #[test]

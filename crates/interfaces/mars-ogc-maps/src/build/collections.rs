@@ -56,6 +56,7 @@ fn build_collection_dto(cfg: &Config, ogc_cfg: &OgcMapsConfig, layer: &Layer, ba
             bbox: vec![[bb.min_x, bb.min_y, bb.max_x, bb.max_y]],
             crs: Some(layer_native_crs(cfg, layer).to_owned()),
         }),
+        ..Default::default()
     });
     let mut links = vec![
         Link::new(format!("{base_url}/collections/{id}"), REL_SELF)
