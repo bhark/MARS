@@ -17,6 +17,7 @@ pub const CONFORMANCE_URIS: &[&str] = &[
     // OGC API - Maps 1.0
     "http://www.opengis.net/spec/ogcapi-maps-1/1.0/conf/core",
     "http://www.opengis.net/spec/ogcapi-maps-1/1.0/conf/geodata",
+    "http://www.opengis.net/spec/ogcapi-maps-1/1.0/conf/dataset-map",
     "http://www.opengis.net/spec/ogcapi-maps-1/1.0/conf/scaling",
     "http://www.opengis.net/spec/ogcapi-maps-1/1.0/conf/background",
     "http://www.opengis.net/spec/ogcapi-maps-1/1.0/conf/spatial-subsetting",
