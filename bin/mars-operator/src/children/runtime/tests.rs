@@ -76,19 +76,21 @@ fn build_appends_extra_volumes_and_mounts_after_managed_entries() {
     .unwrap();
     let pod = test_support::pod_spec(&dep);
     let volumes = pod.volumes.as_ref().unwrap();
-    assert_eq!(volumes.len(), 3);
+    assert_eq!(volumes.len(), 4);
     assert_eq!(volumes[0].name, "config");
     assert_eq!(volumes[1].name, "cache");
-    assert_eq!(volumes[2].name, "fonts");
-    assert_eq!(volumes[2].config_map.as_ref().unwrap().name, "custom-fonts");
+    assert_eq!(volumes[2].name, "tmp");
+    assert_eq!(volumes[3].name, "fonts");
+    assert_eq!(volumes[3].config_map.as_ref().unwrap().name, "custom-fonts");
 
     let mounts = pod.containers[0].volume_mounts.as_ref().unwrap();
-    assert_eq!(mounts.len(), 3);
+    assert_eq!(mounts.len(), 4);
     assert_eq!(mounts[0].name, "config");
     assert_eq!(mounts[1].name, "cache");
-    assert_eq!(mounts[2].name, "fonts");
-    assert_eq!(mounts[2].mount_path, "/var/lib/mars/fonts");
-    assert_eq!(mounts[2].read_only, Some(true));
+    assert_eq!(mounts[2].name, "tmp");
+    assert_eq!(mounts[3].name, "fonts");
+    assert_eq!(mounts[3].mount_path, "/var/lib/mars/fonts");
+    assert_eq!(mounts[3].read_only, Some(true));
 }
 
 #[test]
@@ -330,6 +332,35 @@ fn build_projects_dsn_env_when_live_db_needed() {
     let secret_ref = entry.value_from.as_ref().unwrap().secret_key_ref.as_ref().unwrap();
     assert_eq!(secret_ref.name, "demo-cluster-pg-runtime-credentials");
     assert_eq!(secret_ref.key, "password");
+}
+
+#[test]
+fn build_sets_read_only_root_fs_and_mounts_tmp_emptydir() {
+    let cr = test_support::cr("demo", "svc-ns");
+    let dep = build(
+        &cr,
+        "abc",
+        false,
+        false,
+        test_support::TEST_IMAGE,
+        &[],
+        test_support::owner_ref(),
+    )
+    .unwrap();
+    let pod = test_support::pod_spec(&dep);
+    let container = &pod.containers[0];
+    let sc = container.security_context.as_ref().unwrap();
+    assert_eq!(sc.read_only_root_filesystem, Some(true));
+    let tmp = pod.volumes.as_ref().unwrap().iter().find(|v| v.name == "tmp").unwrap();
+    assert!(tmp.empty_dir.is_some());
+    let mount = container
+        .volume_mounts
+        .as_ref()
+        .unwrap()
+        .iter()
+        .find(|m| m.name == "tmp")
+        .unwrap();
+    assert_eq!(mount.mount_path, "/tmp");
 }
 
 #[test]

@@ -6,9 +6,9 @@
 use std::collections::BTreeMap;
 
 use k8s_openapi::api::core::v1::{
-    Affinity, Capabilities, ConfigMapEnvSource, ConfigMapKeySelector, EnvFromSource, EnvVar, EnvVarSource,
-    ObjectFieldSelector, PodSecurityContext, ResourceRequirements, SeccompProfile, SecretEnvSource, SecretKeySelector,
-    SecurityContext, Toleration, Volume, VolumeMount,
+    Affinity, Capabilities, ConfigMapEnvSource, ConfigMapKeySelector, EmptyDirVolumeSource, EnvFromSource, EnvVar,
+    EnvVarSource, ObjectFieldSelector, PodSecurityContext, ResourceRequirements, SeccompProfile, SecretEnvSource,
+    SecretKeySelector, SecurityContext, Toleration, Volume, VolumeMount,
 };
 use k8s_openapi::apimachinery::pkg::api::resource::Quantity;
 
@@ -35,6 +35,7 @@ pub(crate) fn pod_security_context() -> PodSecurityContext {
 pub(crate) fn container_security_context() -> SecurityContext {
     SecurityContext {
         allow_privilege_escalation: Some(false),
+        read_only_root_filesystem: Some(true),
         capabilities: Some(Capabilities {
             drop: Some(vec!["ALL".into()]),
             ..Default::default()
@@ -63,6 +64,25 @@ pub(crate) fn resource_requirements(spec: &ResourceRequirementsSpec) -> Resource
 
 pub(crate) fn optional_btree_map(map: &BTreeMap<String, String>) -> Option<BTreeMap<String, String>> {
     if map.is_empty() { None } else { Some(map.clone()) }
+}
+
+/// `/tmp` emptyDir + matching mount. `readOnlyRootFilesystem: true` would
+/// otherwise block anything that writes to /tmp (libsqlite WAL, glibc
+/// posix_spawn helper, anything using `tempfile` without an explicit dir).
+/// Kept node-local; the runtime never persists across pod restarts so
+/// memory-medium is safe and avoids hitting node disk quotas.
+pub(crate) fn tmp_volume() -> (Volume, VolumeMount) {
+    let volume = Volume {
+        name: "tmp".into(),
+        empty_dir: Some(EmptyDirVolumeSource::default()),
+        ..Default::default()
+    };
+    let mount = VolumeMount {
+        name: "tmp".into(),
+        mount_path: "/tmp".into(),
+        ..Default::default()
+    };
+    (volume, mount)
 }
 
 pub(crate) fn optional_tolerations(specs: &[TolerationSpec]) -> Option<Vec<Toleration>> {

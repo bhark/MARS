@@ -16,7 +16,7 @@ use crate::children::labels::{
 };
 use crate::children::pod::{
     container_security_context, env_vars, merge_env_from, optional_affinity, optional_btree_map, optional_tolerations,
-    pod_security_context, resource_requirements, runtime_password_env_vars,
+    pod_security_context, resource_requirements, runtime_password_env_vars, tmp_volume,
 };
 use crate::children::pvc::{self, PvcSpec};
 use crate::children::runtime_credentials::RuntimeCredential;
@@ -116,6 +116,11 @@ pub(crate) fn build(
             ..Default::default()
         },
     ];
+
+    // /tmp emptyDir paired with `readOnlyRootFilesystem: true` on the container.
+    let (tmp_vol, tmp_mount) = tmp_volume();
+    volumes.push(tmp_vol);
+    mounts.push(tmp_mount);
 
     if fs_store {
         volumes.push(Volume {

@@ -20,6 +20,7 @@ use crate::children::labels::{
 use crate::children::pod::{
     container_security_context, env_vars, extra_volume_mounts, extra_volumes, merge_env_from, optional_affinity,
     optional_btree_map, optional_tolerations, pod_security_context, resource_requirements, runtime_password_env_vars,
+    tmp_volume,
 };
 use crate::children::runtime_credentials::RuntimeCredential;
 use crate::crd::spec::MarsService;
@@ -97,6 +98,11 @@ pub(crate) fn build(
         },
     ];
 
+    // /tmp emptyDir paired with `readOnlyRootFilesystem: true` on the container.
+    let (tmp_vol, tmp_mount) = tmp_volume();
+    volumes.push(tmp_vol);
+    mounts.push(tmp_mount);
+
     if fs_store {
         volumes.push(Volume {
             name: "artifact-store".into(),
@@ -115,7 +121,7 @@ pub(crate) fn build(
     }
 
     // user-supplied entries appended after the managed ones so reserved
-    // names (`config`, `cache`, `artifact-store`) stay deterministic.
+    // names (`config`, `cache`, `tmp`, `artifact-store`) stay deterministic.
     volumes.extend(extra_volumes(&cr.spec.runtime.extra_volumes)?);
     mounts.extend(extra_volume_mounts(&cr.spec.runtime.extra_volume_mounts)?);
 

@@ -291,6 +291,34 @@ fn build_exposes_metrics_container_port_and_healthz_probe() {
 }
 
 #[test]
+fn build_sets_read_only_root_fs_and_mounts_tmp_emptydir() {
+    let cr = test_support::cr("demo", "svc-ns");
+    let kids = build(
+        &cr,
+        "deadbeef",
+        false,
+        test_support::TEST_IMAGE,
+        &[],
+        test_support::owner_ref(),
+    )
+    .unwrap();
+    let pod = test_support::pod_spec(&kids.deployment);
+    let container = &pod.containers[0];
+    let sc = container.security_context.as_ref().unwrap();
+    assert_eq!(sc.read_only_root_filesystem, Some(true));
+    let tmp = pod.volumes.as_ref().unwrap().iter().find(|v| v.name == "tmp").unwrap();
+    assert!(tmp.empty_dir.is_some());
+    let mount = container
+        .volume_mounts
+        .as_ref()
+        .unwrap()
+        .iter()
+        .find(|m| m.name == "tmp")
+        .unwrap();
+    assert_eq!(mount.mount_path, "/tmp");
+}
+
+#[test]
 fn build_exposes_readiness_probe_against_metrics_port() {
     let cr = test_support::cr("demo", "svc-ns");
     let kids = build(
