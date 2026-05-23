@@ -185,7 +185,12 @@ pub struct TileSinkMetadata {
 /// the common case so the trait is not async (PMTiles streaming finalize and
 /// SQLite both block); callers wrap in `spawn_blocking` when integrating with
 /// a tokio runtime.
-pub trait TileSink: Send + 'static {
+///
+/// Not `Send`: a tile sink is a single-writer chokepoint and some backends
+/// (PMTiles, for instance) hold non-Send compressors internally. Callers that
+/// need to hand the sink across threads should park it on a dedicated worker
+/// thread and drive it via a channel.
+pub trait TileSink: 'static {
     /// Append a tile. Order is arbitrary; sinks that need ordering buffer
     /// internally.
     fn put_tile(&mut self, coord: TileCoord, body: Bytes) -> Result<(), StoreError>;
