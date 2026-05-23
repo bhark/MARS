@@ -1,0 +1,549 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+use super::*;
+
+use crate::ast::{FunctionCall, Opaque};
+
+fn lower(xml_filter: &Filter) -> Result<(String, Vec<SldWarning>), SldError> {
+    let mut warnings = Vec::new();
+    let out = lower_filter(xml_filter, "test/Filter", &mut warnings)?;
+    Ok((out, warnings))
+}
+
+fn cmp(op_variant: fn(BinaryCmp) -> FilterExpr, lhs: FilterOperand, rhs: FilterOperand) -> Filter {
+    Filter {
+        expr: op_variant(BinaryCmp {
+            match_case: None,
+            operands: vec![lhs, rhs],
+        }),
+    }
+}
+
+fn prop(name: &str) -> FilterOperand {
+    FilterOperand::PropertyName(name.into())
+}
+
+fn lit(s: &str) -> FilterOperand {
+    FilterOperand::Literal(s.into())
+}
+
+fn assert_round_trips(source: &str) {
+    let parsed = mars_expr::parse(source).expect("lowered source must reparse");
+    let redisplayed = parsed.to_string();
+    let reparsed = mars_expr::parse(&redisplayed).expect("redisplay must reparse");
+    assert_eq!(
+        parsed, reparsed,
+        "round-trip lost structure: `{source}` -> `{redisplayed}`"
+    );
+}
+
+#[test]
+fn equal_to_int_literal() {
+    let (out, w) = lower(&cmp(FilterExpr::PropertyIsEqualTo, prop("kommune"), lit("101"))).unwrap();
+    assert_eq!(out, "kommune = 101");
+    assert!(w.is_empty());
+    assert_round_trips(&out);
+}
+
+#[test]
+fn not_equal_to_string_literal() {
+    let (out, w) = lower(&cmp(FilterExpr::PropertyIsNotEqualTo, prop("name"), lit("foo"))).unwrap();
+    assert_eq!(out, "name != 'foo'");
+    assert!(w.is_empty());
+    assert_round_trips(&out);
+}
+
+#[test]
+fn less_than_float_literal() {
+    let (out, _) = lower(&cmp(FilterExpr::PropertyIsLessThan, prop("area"), lit("3.5"))).unwrap();
+    assert_eq!(out, "area < 3.5");
+    assert_round_trips(&out);
+}
+
+#[test]
+fn comparison_op_variants() {
+    for (ctor, sym) in [
+        (FilterExpr::PropertyIsLessThanOrEqualTo as fn(_) -> _, "<="),
+        (FilterExpr::PropertyIsGreaterThan as fn(_) -> _, ">"),
+        (FilterExpr::PropertyIsGreaterThanOrEqualTo as fn(_) -> _, ">="),
+    ] {
+        let (out, _) = lower(&cmp(ctor, prop("n"), lit("1"))).unwrap();
+        assert_eq!(out, format!("n {sym} 1"));
+        assert_round_trips(&out);
+    }
+}
+
+#[test]
+fn literal_inference_int_float_string() {
+    let cases = [
+        ("42", "x = 42"),
+        ("-7", "x = -7"),
+        ("3.14", "x = 3.14"),
+        ("1e3", "x = 1000.0"),
+        ("hello", "x = 'hello'"),
+        ("  42  ", "x = 42"),
+    ];
+    for (in_lit, expected) in cases {
+        let (out, _) = lower(&cmp(FilterExpr::PropertyIsEqualTo, prop("x"), lit(in_lit))).unwrap();
+        assert_eq!(out, expected, "input literal: `{in_lit}`");
+        assert_round_trips(&out);
+    }
+}
+
+#[test]
+fn property_name_on_both_sides() {
+    let (out, _) = lower(&cmp(FilterExpr::PropertyIsEqualTo, prop("a"), prop("b"))).unwrap();
+    assert_eq!(out, "a = b");
+    assert_round_trips(&out);
+}
+
+#[test]
+fn match_case_false_emits_warning_but_succeeds() {
+    let mut warnings = Vec::new();
+    let f = Filter {
+        expr: FilterExpr::PropertyIsEqualTo(BinaryCmp {
+            match_case: Some("false".into()),
+            operands: vec![prop("name"), lit("foo")],
+        }),
+    };
+    let out = lower_filter(&f, "rule[0]/Filter", &mut warnings).unwrap();
+    assert_eq!(out, "name = 'foo'");
+    assert_eq!(warnings.len(), 1);
+    assert_eq!(warnings[0].kind, "match-case-dropped");
+    assert_eq!(warnings[0].element_path, "rule[0]/Filter");
+}
+
+#[test]
+fn match_case_true_emits_no_warning() {
+    let mut warnings = Vec::new();
+    let f = Filter {
+        expr: FilterExpr::PropertyIsEqualTo(BinaryCmp {
+            match_case: Some("true".into()),
+            operands: vec![prop("name"), lit("foo")],
+        }),
+    };
+    lower_filter(&f, "p", &mut warnings).unwrap();
+    assert!(warnings.is_empty());
+}
+
+#[test]
+fn between_expands_to_and_of_two_comparisons() {
+    let f = Filter {
+        expr: FilterExpr::PropertyIsBetween(BetweenOp {
+            property_name: Some("scale".into()),
+            lower: Some(Boundary {
+                literal: Some("100".into()),
+                property_name: None,
+            }),
+            upper: Some(Boundary {
+                literal: Some("500".into()),
+                property_name: None,
+            }),
+        }),
+    };
+    let (out, _) = lower(&f).unwrap();
+    assert_eq!(out, "scale >= 100 AND scale <= 500");
+    assert_round_trips(&out);
+}
+
+#[test]
+fn between_with_property_boundaries() {
+    let f = Filter {
+        expr: FilterExpr::PropertyIsBetween(BetweenOp {
+            property_name: Some("x".into()),
+            lower: Some(Boundary {
+                literal: None,
+                property_name: Some("lo".into()),
+            }),
+            upper: Some(Boundary {
+                literal: None,
+                property_name: Some("hi".into()),
+            }),
+        }),
+    };
+    let (out, _) = lower(&f).unwrap();
+    assert_eq!(out, "x >= lo AND x <= hi");
+    assert_round_trips(&out);
+}
+
+#[test]
+fn like_default_wildcards() {
+    let f = Filter {
+        expr: FilterExpr::PropertyIsLike(LikeOp {
+            wild_card: Some("%".into()),
+            single_char: Some("_".into()),
+            escape_char: Some("\\".into()),
+            match_case: None,
+            property_name: Some("name".into()),
+            literal: Some("foo%".into()),
+        }),
+    };
+    let (out, _) = lower(&f).unwrap();
+    assert_eq!(out, "name LIKE 'foo%'");
+    assert_round_trips(&out);
+}
+
+#[test]
+fn like_custom_wildcards_rewritten() {
+    let f = Filter {
+        expr: FilterExpr::PropertyIsLike(LikeOp {
+            wild_card: Some("*".into()),
+            single_char: Some("?".into()),
+            escape_char: Some("!".into()),
+            match_case: None,
+            property_name: Some("name".into()),
+            literal: Some("a*b?c".into()),
+        }),
+    };
+    let (out, _) = lower(&f).unwrap();
+    assert_eq!(out, "name LIKE 'a%b_c'");
+    assert_round_trips(&out);
+}
+
+#[test]
+fn like_escaped_wildcard_becomes_literal() {
+    // SLD pattern "100!%" with escape `!` means "ends with literal %".
+    let f = Filter {
+        expr: FilterExpr::PropertyIsLike(LikeOp {
+            wild_card: Some("*".into()),
+            single_char: Some("?".into()),
+            escape_char: Some("!".into()),
+            match_case: None,
+            property_name: Some("p".into()),
+            literal: Some("100!%".into()),
+        }),
+    };
+    let (out, _) = lower(&f).unwrap();
+    assert_eq!(out, r"p LIKE '100\%'");
+    assert_round_trips(&out);
+}
+
+#[test]
+fn like_literal_percent_in_source_is_escaped() {
+    // SLD author wrote a bare `%` and did not declare it as their wildcard.
+    let f = Filter {
+        expr: FilterExpr::PropertyIsLike(LikeOp {
+            wild_card: Some("*".into()),
+            single_char: Some("?".into()),
+            escape_char: Some("\\".into()),
+            match_case: None,
+            property_name: Some("p".into()),
+            literal: Some("50%off".into()),
+        }),
+    };
+    let (out, _) = lower(&f).unwrap();
+    assert_eq!(out, r"p LIKE '50\%off'");
+    assert_round_trips(&out);
+}
+
+#[test]
+fn like_match_case_false_warns() {
+    let mut warnings = Vec::new();
+    let f = Filter {
+        expr: FilterExpr::PropertyIsLike(LikeOp {
+            wild_card: None,
+            single_char: None,
+            escape_char: None,
+            match_case: Some("false".into()),
+            property_name: Some("p".into()),
+            literal: Some("x".into()),
+        }),
+    };
+    let out = lower_filter(&f, "rule/Filter/PropertyIsLike", &mut warnings).unwrap();
+    assert_eq!(out, "p LIKE 'x'");
+    assert_eq!(warnings.len(), 1);
+    assert_eq!(warnings[0].kind, "match-case-dropped");
+}
+
+#[test]
+fn like_collision_between_wild_and_single_is_malformed() {
+    let f = Filter {
+        expr: FilterExpr::PropertyIsLike(LikeOp {
+            wild_card: Some("*".into()),
+            single_char: Some("*".into()),
+            escape_char: None,
+            match_case: None,
+            property_name: Some("p".into()),
+            literal: Some("x".into()),
+        }),
+    };
+    assert!(matches!(lower(&f), Err(SldError::Malformed(_))));
+}
+
+#[test]
+fn like_multichar_wildcard_attr_is_malformed() {
+    let f = Filter {
+        expr: FilterExpr::PropertyIsLike(LikeOp {
+            wild_card: Some("**".into()),
+            single_char: None,
+            escape_char: None,
+            match_case: None,
+            property_name: Some("p".into()),
+            literal: Some("x".into()),
+        }),
+    };
+    assert!(matches!(lower(&f), Err(SldError::Malformed(_))));
+}
+
+#[test]
+fn like_dangling_escape_is_malformed() {
+    let f = Filter {
+        expr: FilterExpr::PropertyIsLike(LikeOp {
+            wild_card: Some("%".into()),
+            single_char: Some("_".into()),
+            escape_char: Some("!".into()),
+            match_case: None,
+            property_name: Some("p".into()),
+            literal: Some("foo!".into()),
+        }),
+    };
+    assert!(matches!(lower(&f), Err(SldError::Malformed(_))));
+}
+
+#[test]
+fn property_is_null_lowers_to_is_null() {
+    let f = Filter {
+        expr: FilterExpr::PropertyIsNull(NullOp {
+            property_name: Some("name".into()),
+        }),
+    };
+    let (out, _) = lower(&f).unwrap();
+    assert_eq!(out, "name IS NULL");
+    assert_round_trips(&out);
+}
+
+#[test]
+fn not_property_is_null_lowers_to_is_not_null() {
+    let f = Filter {
+        expr: FilterExpr::Not(NotOp {
+            child: Box::new(FilterExpr::PropertyIsNull(NullOp {
+                property_name: Some("name".into()),
+            })),
+        }),
+    };
+    let (out, _) = lower(&f).unwrap();
+    assert_eq!(out, "name IS NOT NULL");
+    assert_round_trips(&out);
+}
+
+#[test]
+fn not_general_expr_lowers_to_not() {
+    let f = Filter {
+        expr: FilterExpr::Not(NotOp {
+            child: Box::new(FilterExpr::PropertyIsEqualTo(BinaryCmp {
+                match_case: None,
+                operands: vec![prop("x"), lit("1")],
+            })),
+        }),
+    };
+    let (out, _) = lower(&f).unwrap();
+    assert_eq!(out, "NOT x = 1");
+    assert_round_trips(&out);
+}
+
+#[test]
+fn and_flattens_pair() {
+    let f = Filter {
+        expr: FilterExpr::And(AstLogicOp {
+            children: vec![
+                FilterExpr::PropertyIsEqualTo(BinaryCmp {
+                    match_case: None,
+                    operands: vec![prop("a"), lit("1")],
+                }),
+                FilterExpr::PropertyIsEqualTo(BinaryCmp {
+                    match_case: None,
+                    operands: vec![prop("b"), lit("2")],
+                }),
+            ],
+        }),
+    };
+    let (out, _) = lower(&f).unwrap();
+    assert_eq!(out, "a = 1 AND b = 2");
+    assert_round_trips(&out);
+}
+
+#[test]
+fn or_with_nested_and_renders_with_parens_via_display() {
+    let f = Filter {
+        expr: FilterExpr::Or(AstLogicOp {
+            children: vec![
+                FilterExpr::And(AstLogicOp {
+                    children: vec![
+                        FilterExpr::PropertyIsEqualTo(BinaryCmp {
+                            match_case: None,
+                            operands: vec![prop("a"), lit("1")],
+                        }),
+                        FilterExpr::PropertyIsEqualTo(BinaryCmp {
+                            match_case: None,
+                            operands: vec![prop("b"), lit("2")],
+                        }),
+                    ],
+                }),
+                FilterExpr::PropertyIsEqualTo(BinaryCmp {
+                    match_case: None,
+                    operands: vec![prop("c"), lit("3")],
+                }),
+            ],
+        }),
+    };
+    let (out, _) = lower(&f).unwrap();
+    // AND inside OR needs no parens: AND binds tighter than OR.
+    assert_eq!(out, "a = 1 AND b = 2 OR c = 3");
+    assert_round_trips(&out);
+}
+
+#[test]
+fn and_over_or_paren_preserves_grouping() {
+    let f = Filter {
+        expr: FilterExpr::And(AstLogicOp {
+            children: vec![
+                FilterExpr::Or(AstLogicOp {
+                    children: vec![
+                        FilterExpr::PropertyIsEqualTo(BinaryCmp {
+                            match_case: None,
+                            operands: vec![prop("a"), lit("1")],
+                        }),
+                        FilterExpr::PropertyIsEqualTo(BinaryCmp {
+                            match_case: None,
+                            operands: vec![prop("b"), lit("2")],
+                        }),
+                    ],
+                }),
+                FilterExpr::PropertyIsEqualTo(BinaryCmp {
+                    match_case: None,
+                    operands: vec![prop("c"), lit("3")],
+                }),
+            ],
+        }),
+    };
+    let (out, _) = lower(&f).unwrap();
+    assert_eq!(out, "(a = 1 OR b = 2) AND c = 3");
+    assert_round_trips(&out);
+}
+
+#[test]
+fn namespaced_property_name_is_rejected() {
+    let f = cmp(FilterExpr::PropertyIsEqualTo, prop("foo:bar"), lit("1"));
+    assert!(matches!(lower(&f), Err(SldError::InvalidIdent(_))));
+}
+
+#[test]
+fn dotted_property_name_is_rejected() {
+    let f = cmp(FilterExpr::PropertyIsEqualTo, prop("foo.bar"), lit("1"));
+    assert!(matches!(lower(&f), Err(SldError::InvalidIdent(_))));
+}
+
+#[test]
+fn empty_property_name_is_rejected() {
+    let f = cmp(FilterExpr::PropertyIsEqualTo, prop(""), lit("1"));
+    assert!(matches!(lower(&f), Err(SldError::InvalidIdent(_))));
+}
+
+#[test]
+fn ident_starting_with_digit_rejected() {
+    let f = cmp(FilterExpr::PropertyIsEqualTo, prop("2foo"), lit("1"));
+    assert!(matches!(lower(&f), Err(SldError::InvalidIdent(_))));
+}
+
+#[test]
+fn function_call_in_outer_filter_is_unsupported() {
+    let f = Filter {
+        expr: FilterExpr::Function(FunctionCall {
+            name: "strConcat".into(),
+            args: vec![],
+        }),
+    };
+    let err = lower(&f).unwrap_err();
+    let SldError::Unsupported { what } = err else {
+        panic!("expected Unsupported, got {err:?}");
+    };
+    assert_eq!(what, "ogc:Function/strConcat");
+}
+
+#[test]
+fn function_call_in_operand_is_unsupported() {
+    let f = cmp(
+        FilterExpr::PropertyIsEqualTo,
+        prop("x"),
+        FilterOperand::Function(FunctionCall {
+            name: "abs".into(),
+            args: vec![],
+        }),
+    );
+    let SldError::Unsupported { what } = lower(&f).unwrap_err() else {
+        panic!("expected Unsupported");
+    };
+    assert_eq!(what, "ogc:Function/abs");
+}
+
+#[test]
+fn arithmetic_operand_is_unsupported() {
+    let f = cmp(
+        FilterExpr::PropertyIsEqualTo,
+        prop("x"),
+        FilterOperand::Add(Opaque::default()),
+    );
+    let SldError::Unsupported { what } = lower(&f).unwrap_err() else {
+        panic!("expected Unsupported");
+    };
+    assert_eq!(what, "ogc:Add");
+}
+
+#[test]
+fn spatial_ops_are_unsupported() {
+    let cases: [(FilterExpr, &str); 11] = [
+        (FilterExpr::Bbox(Opaque::default()), "ogc:BBOX"),
+        (FilterExpr::Intersects(Opaque::default()), "ogc:Intersects"),
+        (FilterExpr::Contains(Opaque::default()), "ogc:Contains"),
+        (FilterExpr::Crosses(Opaque::default()), "ogc:Crosses"),
+        (FilterExpr::Disjoint(Opaque::default()), "ogc:Disjoint"),
+        (FilterExpr::Equals(Opaque::default()), "ogc:Equals"),
+        (FilterExpr::Overlaps(Opaque::default()), "ogc:Overlaps"),
+        (FilterExpr::Touches(Opaque::default()), "ogc:Touches"),
+        (FilterExpr::Within(Opaque::default()), "ogc:Within"),
+        (FilterExpr::DWithin(Opaque::default()), "ogc:DWithin"),
+        (FilterExpr::Beyond(Opaque::default()), "ogc:Beyond"),
+    ];
+    for (variant, tag) in cases {
+        let f = Filter { expr: variant };
+        let SldError::Unsupported { what } = lower(&f).unwrap_err() else {
+            panic!("expected Unsupported for {tag}");
+        };
+        assert_eq!(what, tag);
+    }
+}
+
+#[test]
+fn id_ops_are_unsupported() {
+    let cases: [(FilterExpr, &str); 3] = [
+        (FilterExpr::FeatureId(Opaque::default()), "ogc:FeatureId"),
+        (FilterExpr::GmlObjectId(Opaque::default()), "ogc:GmlObjectId"),
+        (FilterExpr::ResourceId(Opaque::default()), "fes:ResourceId"),
+    ];
+    for (variant, tag) in cases {
+        let f = Filter { expr: variant };
+        let SldError::Unsupported { what } = lower(&f).unwrap_err() else {
+            panic!("expected Unsupported for {tag}");
+        };
+        assert_eq!(what, tag);
+    }
+}
+
+#[test]
+fn empty_logic_group_is_malformed() {
+    let f = Filter {
+        expr: FilterExpr::And(AstLogicOp { children: vec![] }),
+    };
+    assert!(matches!(lower(&f), Err(SldError::Malformed(_))));
+}
+
+#[test]
+fn binary_cmp_wrong_arity_is_malformed() {
+    let f = Filter {
+        expr: FilterExpr::PropertyIsEqualTo(BinaryCmp {
+            match_case: None,
+            operands: vec![prop("x")],
+        }),
+    };
+    assert!(matches!(lower(&f), Err(SldError::Malformed(_))));
+}
