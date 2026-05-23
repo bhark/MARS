@@ -2,17 +2,8 @@
 //! handlers map it to RFC 7807 `application/problem+json` at the edge.
 
 use mars_config::ServiceOp;
+use mars_ogc_common::problem_type_uris;
 use mars_types::LayerId;
-
-// stable problem+json type URIs per variant. operators can later 301 these to
-// their own docs site without breaking clients that pinned the URI.
-const TYPE_URI_MISSING_PARAM: &str = "https://mars.example/errors/ogc-maps/missing-param";
-const TYPE_URI_INVALID_PARAM: &str = "https://mars.example/errors/ogc-maps/invalid-param";
-const TYPE_URI_COLLECTION_NOT_FOUND: &str = "https://mars.example/errors/ogc-maps/collection-not-found";
-const TYPE_URI_STYLE_NOT_FOUND: &str = "https://mars.example/errors/ogc-maps/style-not-found";
-const TYPE_URI_UNSUPPORTED_MEDIA_TYPE: &str = "https://mars.example/errors/ogc-maps/unsupported-media-type";
-const TYPE_URI_OPERATION_NOT_PERMITTED: &str = "https://mars.example/errors/ogc-maps/operation-not-permitted";
-const TYPE_URI_TOO_MANY_COLLECTIONS: &str = "https://mars.example/errors/ogc-maps/too-many-collections";
 
 #[derive(Debug, thiserror::Error)]
 pub enum OgcMapsError {
@@ -32,19 +23,18 @@ pub enum OgcMapsError {
     TooManyCollections { got: usize, max: usize },
 }
 
-impl OgcMapsError {
-    /// Stable RFC 7807 `type` URI for this variant. Per-variant constants so
-    /// clients can dispatch on URI rather than parsing `detail` text.
-    pub fn type_uri(&self) -> &'static str {
-        match self {
-            Self::MissingParam(_) => TYPE_URI_MISSING_PARAM,
-            Self::InvalidParam { .. } => TYPE_URI_INVALID_PARAM,
-            Self::CollectionNotFound(_) => TYPE_URI_COLLECTION_NOT_FOUND,
-            Self::StyleNotFound { .. } => TYPE_URI_STYLE_NOT_FOUND,
-            Self::UnsupportedMediaType(_) => TYPE_URI_UNSUPPORTED_MEDIA_TYPE,
-            Self::OperationNotPermitted { .. } => TYPE_URI_OPERATION_NOT_PERMITTED,
-            Self::TooManyCollections { .. } => TYPE_URI_TOO_MANY_COLLECTIONS,
-        }
+problem_type_uris! {
+    error_enum: OgcMapsError,
+    namespace: "ogc-maps",
+    base: "https://mars.example/errors",
+    arms {
+        TYPE_URI_MISSING_PARAM = "missing-param" => Self::MissingParam(_),
+        TYPE_URI_INVALID_PARAM = "invalid-param" => Self::InvalidParam { .. },
+        TYPE_URI_COLLECTION_NOT_FOUND = "collection-not-found" => Self::CollectionNotFound(_),
+        TYPE_URI_STYLE_NOT_FOUND = "style-not-found" => Self::StyleNotFound { .. },
+        TYPE_URI_UNSUPPORTED_MEDIA_TYPE = "unsupported-media-type" => Self::UnsupportedMediaType(_),
+        TYPE_URI_OPERATION_NOT_PERMITTED = "operation-not-permitted" => Self::OperationNotPermitted { .. },
+        TYPE_URI_TOO_MANY_COLLECTIONS = "too-many-collections" => Self::TooManyCollections { .. },
     }
 }
 

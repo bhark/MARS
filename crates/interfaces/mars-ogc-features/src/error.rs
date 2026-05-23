@@ -2,18 +2,8 @@
 //! handlers map it to RFC 7807 `application/problem+json` at the edge.
 
 use mars_config::ServiceOp;
+use mars_ogc_common::problem_type_uris;
 use mars_types::LayerId;
-
-// stable problem+json type URIs per variant. operators can later 301 these to
-// their own docs site without breaking clients that pinned the URI.
-const TYPE_URI_MISSING_PARAM: &str = "https://mars.example/errors/ogc-features/missing-param";
-const TYPE_URI_INVALID_PARAM: &str = "https://mars.example/errors/ogc-features/invalid-param";
-const TYPE_URI_COLLECTION_NOT_FOUND: &str = "https://mars.example/errors/ogc-features/collection-not-found";
-const TYPE_URI_FEATURE_NOT_FOUND: &str = "https://mars.example/errors/ogc-features/feature-not-found";
-const TYPE_URI_UNSUPPORTED_MEDIA_TYPE: &str = "https://mars.example/errors/ogc-features/unsupported-media-type";
-const TYPE_URI_FILTER_PARSE_ERROR: &str = "https://mars.example/errors/ogc-features/filter-parse-error";
-const TYPE_URI_NOT_IMPLEMENTED: &str = "https://mars.example/errors/ogc-features/not-implemented";
-const TYPE_URI_OPERATION_NOT_PERMITTED: &str = "https://mars.example/errors/ogc-features/operation-not-permitted";
 
 #[derive(Debug, thiserror::Error)]
 pub enum OgcFeaturesError {
@@ -37,22 +27,22 @@ pub enum OgcFeaturesError {
     OperationNotPermitted { layer: LayerId, op: ServiceOp },
 }
 
-impl OgcFeaturesError {
-    /// Stable RFC 7807 `type` URI for this variant. Per-variant constants so
-    /// clients can dispatch on URI rather than parsing `detail` text.
-    #[must_use]
-    pub fn type_uri(&self) -> &'static str {
-        match self {
-            Self::MissingParam(_) => TYPE_URI_MISSING_PARAM,
-            Self::InvalidParam { .. } => TYPE_URI_INVALID_PARAM,
-            // raster-only is an existence-leak-safe variant of collection-not-found
-            Self::CollectionNotFound(_) | Self::RasterOnlyCollection { .. } => TYPE_URI_COLLECTION_NOT_FOUND,
-            Self::FeatureNotFound { .. } => TYPE_URI_FEATURE_NOT_FOUND,
-            Self::UnsupportedMediaType(_) => TYPE_URI_UNSUPPORTED_MEDIA_TYPE,
-            Self::FilterParseError { .. } => TYPE_URI_FILTER_PARSE_ERROR,
-            Self::NotImplemented { .. } => TYPE_URI_NOT_IMPLEMENTED,
-            Self::OperationNotPermitted { .. } => TYPE_URI_OPERATION_NOT_PERMITTED,
-        }
+// raster-only is an existence-leak-safe variant of collection-not-found, so
+// both map to the same problem type URI.
+problem_type_uris! {
+    error_enum: OgcFeaturesError,
+    namespace: "ogc-features",
+    base: "https://mars.example/errors",
+    arms {
+        TYPE_URI_MISSING_PARAM = "missing-param" => Self::MissingParam(_),
+        TYPE_URI_INVALID_PARAM = "invalid-param" => Self::InvalidParam { .. },
+        TYPE_URI_COLLECTION_NOT_FOUND = "collection-not-found"
+            => Self::CollectionNotFound(_) | Self::RasterOnlyCollection { .. },
+        TYPE_URI_FEATURE_NOT_FOUND = "feature-not-found" => Self::FeatureNotFound { .. },
+        TYPE_URI_UNSUPPORTED_MEDIA_TYPE = "unsupported-media-type" => Self::UnsupportedMediaType(_),
+        TYPE_URI_FILTER_PARSE_ERROR = "filter-parse-error" => Self::FilterParseError { .. },
+        TYPE_URI_NOT_IMPLEMENTED = "not-implemented" => Self::NotImplemented { .. },
+        TYPE_URI_OPERATION_NOT_PERMITTED = "operation-not-permitted" => Self::OperationNotPermitted { .. },
     }
 }
 
