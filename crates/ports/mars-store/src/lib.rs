@@ -13,7 +13,7 @@
 use async_trait::async_trait;
 use bytes::Bytes;
 use futures_core::stream::BoxStream;
-use mars_types::{ArtifactKey, ContentHash, MANIFEST_FORMAT_VERSION, Manifest};
+use mars_types::{ArtifactKey, ContentHash, ImageFormat, MANIFEST_FORMAT_VERSION, Manifest};
 use serde::Deserialize;
 
 /// Errors from the storage subsystem.
@@ -123,6 +123,78 @@ pub trait ManifestStore: Send + Sync + 'static {
     /// Stream of `Manifest` snapshots; the stream yields the current manifest
     /// once on subscribe, then again whenever the pointer changes.
     async fn watch(&self) -> Result<BoxStream<'static, Result<Manifest, StoreError>>, StoreError>;
+}
+
+/// Tile pyramid coordinate (TMS), addressed by `(z, x, y)`. `y` follows the
+/// XYZ / TMS axis the caller has already committed to: MBTiles flips at
+/// serialisation time, PMTiles encodes XYZ directly, callers convert at the
+/// seam. The sink itself only stores what it is given.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct TileCoord {
+    /// Zoom level (0..=24 in practice).
+    pub z: u8,
+    /// Tile column.
+    pub x: u32,
+    /// Tile row (XYZ orientation: 0 at the top).
+    pub y: u32,
+}
+
+/// Axis convention for tile row addressing. MBTiles stores rows TMS-flipped
+/// (0 at the bottom); PMTiles, XYZ slippy maps, and most web clients use
+/// XYZ (0 at the top). The sink declares which convention its inputs use so
+/// the writer can flip once at the seam rather than spreading the rule
+/// across call sites.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TileAxis {
+    /// row 0 at the top (XYZ / slippy convention).
+    Xyz,
+    /// row 0 at the bottom (TMS convention).
+    Tms,
+}
+
+/// Pyramid-level metadata written once before any tile, used by sinks that
+/// embed it in the output (e.g. MBTiles `metadata` table, PMTiles header).
+#[derive(Debug, Clone)]
+pub struct TileSinkMetadata {
+    /// Human-readable layer name.
+    pub name: String,
+    /// Encoded tile format. Sinks rely on it to pick a sensible default
+    /// content-type / `format` entry.
+    pub format: ImageFormat,
+    /// Inclusive zoom range. Sinks that store it (PMTiles) consult both
+    /// fields; sinks that derive it from data (MBTiles) treat the bounds as
+    /// a hint and still emit what was actually written.
+    pub min_zoom: u8,
+    /// See `min_zoom`.
+    pub max_zoom: u8,
+    /// WGS84 bounds `(min_lon, min_lat, max_lon, max_lat)`. `None` lets the
+    /// sink skip writing bounds metadata entirely.
+    pub bounds: Option<(f64, f64, f64, f64)>,
+    /// Optional human-readable description.
+    pub description: Option<String>,
+    /// Optional attribution string.
+    pub attribution: Option<String>,
+}
+
+/// Streaming writer for a tile pyramid (MBTiles, PMTiles, ...). Callers
+/// invoke `put_tile` once per tile, then `finish` exactly once; subsequent
+/// `put_tile` after `finish` returns [`StoreError::Backend`].
+///
+/// Sinks own their on-disk layout entirely; the port carries the minimum
+/// (coordinates + bytes) needed to drive that layout. Single-file sinks are
+/// the common case so the trait is not async (PMTiles streaming finalize and
+/// SQLite both block); callers wrap in `spawn_blocking` when integrating with
+/// a tokio runtime.
+pub trait TileSink: Send + 'static {
+    /// Append a tile. Order is arbitrary; sinks that need ordering buffer
+    /// internally.
+    fn put_tile(&mut self, coord: TileCoord, body: Bytes) -> Result<(), StoreError>;
+
+    /// Finalise the output (write footer, vacuum the index, commit). After
+    /// this returns, the sink must not be reused. Always called exactly once
+    /// per writer; dropping a sink without calling `finish` is a bug and may
+    /// leave the on-disk file in a half-written state.
+    fn finish(self: Box<Self>) -> Result<(), StoreError>;
 }
 
 /// In-memory implementations of the store ports for unit / integration tests.
