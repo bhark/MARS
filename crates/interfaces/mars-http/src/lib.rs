@@ -59,6 +59,7 @@ use tower_http::cors::{AllowOrigin, CorsLayer};
 use tower_http::limit::RequestBodyLimitLayer;
 use tower_http::timeout::TimeoutLayer;
 
+mod cache_support;
 mod capabilities;
 mod capabilities_cache;
 mod config;
