@@ -8,8 +8,8 @@ use deadpool_postgres::Pool;
 use futures_core::stream::BoxStream;
 use futures_util::StreamExt;
 use mars_source::{
-    AttrValue, BucketProjection, DimensionSpec, DimensionTuple, DimensionValue, RowBytes, SourceBinding, SourceError,
-    SourceRowKey,
+    AttrSchema, AttrTypeHint, AttrValue, BucketProjection, DimensionSpec, DimensionTuple, DimensionValue, RowBytes,
+    SourceBinding, SourceError, SourceRowKey,
 };
 use tokio_postgres::types::{ToSql, Type};
 
@@ -478,6 +478,103 @@ fn decode_attr(row: &tokio_postgres::Row, idx: usize) -> Result<AttrValue, Sourc
 
 fn map_decode_err(label: &'static str) -> impl Fn(tokio_postgres::Error) -> SourceError {
     move |e| SourceError::backend(label, e)
+}
+
+/// Map an `information_schema.columns.udt_name` value to [`AttrTypeHint`].
+/// `udt_name` is the underlying pg type name (e.g. `int4`, `varchar`,
+/// `timestamptz`, `uuid`) - stable across pg versions and matches
+/// `tokio_postgres::Type` names case-insensitively.
+pub(crate) fn pg_udt_name_to_hint(udt: &str) -> AttrTypeHint {
+    match udt.to_ascii_lowercase().as_str() {
+        "bool" => AttrTypeHint::Bool,
+        "int2" | "int4" | "int8" => AttrTypeHint::Int,
+        "float4" | "float8" => AttrTypeHint::Float,
+        "text" | "varchar" | "bpchar" => AttrTypeHint::String,
+        "bytea" => AttrTypeHint::Bytes,
+        "timestamp" | "timestamptz" => AttrTypeHint::Timestamp,
+        "date" => AttrTypeHint::Date,
+        "uuid" => AttrTypeHint::Uuid,
+        _ => AttrTypeHint::Unknown,
+    }
+}
+
+/// Build the AttrSchema vec for a binding from the column metadata of its
+/// backing table. View-shaped (`sql:`) bindings whose `from` is a
+/// parenthesised inline SELECT have no catalog entry - the caller is
+/// expected to short-circuit to `AttrSchema::unknown`-filled defaults
+/// rather than calling this.
+pub(crate) async fn introspect_attribute_schemas(
+    pool: &Pool,
+    binding: &SourceBinding,
+) -> Result<Vec<AttrSchema>, SourceError> {
+    // inline SELECT bindings cannot be resolved against information_schema;
+    // surface a safe permissive fallback so callers don't need a special-case.
+    if binding.from.starts_with('(') {
+        return Ok(binding.attribute_names().map(AttrSchema::unknown).collect());
+    }
+    let (schema, table) = split_schema_table(&binding.from);
+    let attr_names: Vec<String> = binding.attribute_names().map(str::to_owned).collect();
+    if attr_names.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let client = pool
+        .get()
+        .await
+        .map_err(|e| SourceError::backend("pool checkout for introspect", e))?;
+    let rows = client
+        .query(
+            "SELECT column_name, udt_name, is_nullable \
+               FROM information_schema.columns \
+              WHERE table_schema = $1 \
+                AND table_name = $2 \
+                AND column_name = ANY($3::text[])",
+            &[&schema, &table, &attr_names],
+        )
+        .await
+        .map_err(|e| SourceError::backend("information_schema.columns", e))?;
+
+    let mut meta: std::collections::HashMap<String, (String, String)> =
+        std::collections::HashMap::with_capacity(rows.len());
+    for row in &rows {
+        let name: String = row
+            .try_get(0)
+            .map_err(|e| SourceError::backend("introspect column_name", e))?;
+        let udt: String = row
+            .try_get(1)
+            .map_err(|e| SourceError::backend("introspect udt_name", e))?;
+        let is_nullable: String = row
+            .try_get(2)
+            .map_err(|e| SourceError::backend("introspect is_nullable", e))?;
+        meta.insert(name, (udt, is_nullable));
+    }
+
+    // emit in binding's declared order so the AttrSchema vec lines up with
+    // the existing projection. attributes the catalog cannot resolve (e.g.
+    // generated columns suppressed from information_schema, computed exprs)
+    // fall back to Unknown/nullable rather than failing the binding open.
+    Ok(attr_names
+        .iter()
+        .map(|name| match meta.get(name) {
+            Some((udt, is_nullable)) => AttrSchema {
+                name: name.clone(),
+                type_hint: pg_udt_name_to_hint(udt),
+                nullable: !is_nullable.eq_ignore_ascii_case("NO"),
+            },
+            None => AttrSchema::unknown(name),
+        })
+        .collect())
+}
+
+/// Split a `schema.table` locator into `(schema, table)`, defaulting the
+/// schema to `"public"` for bare-table forms. Kept private here to avoid
+/// re-exporting the same split used in `quote.rs` - the catalog query takes
+/// raw strings, not quoted identifiers.
+fn split_schema_table(from: &str) -> (String, String) {
+    match from.split_once('.') {
+        Some((s, t)) => (s.to_string(), t.to_string()),
+        None => ("public".to_string(), from.to_string()),
+    }
 }
 
 // `SqlParam` -> `ToSql` so it can drive both `client.query` and unit tests.

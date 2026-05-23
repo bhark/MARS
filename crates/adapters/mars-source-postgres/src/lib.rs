@@ -18,7 +18,8 @@ use async_trait::async_trait;
 use deadpool_postgres::{Hook, HookError, Pool, Runtime};
 use futures_core::stream::BoxStream;
 use mars_source::{
-    BindingHealth, ChangeFeed, ChangeSubscription, CompileSession, RowBytes, Source, SourceBinding, SourceError,
+    AttrSchema, BindingHealth, ChangeFeed, ChangeSubscription, CompileSession, RowBytes, Source, SourceBinding,
+    SourceError,
 };
 use tokio_postgres::NoTls;
 
@@ -205,6 +206,24 @@ impl PgSource {
     #[must_use]
     pub fn config(&self) -> &PgConfig {
         &self.cfg
+    }
+
+    /// Discover per-attribute type hints for `binding` by querying
+    /// `information_schema.columns` on the binding's backing relation.
+    /// Returns one [`AttrSchema`] per `binding.attribute_names()` entry, in
+    /// the same order. Attributes the catalog cannot resolve (computed
+    /// exprs, view projections suppressed from `information_schema`, etc.)
+    /// fall back to `AttrTypeHint::Unknown` and `nullable = true` rather
+    /// than failing the binding open. `sql:` bindings (whose `from` is an
+    /// inline parenthesised SELECT) short-circuit to the same `Unknown`
+    /// fallback because their projection is not catalog-resolvable.
+    ///
+    /// Callers should invoke this once at binding-open time and cache the
+    /// result on the binding (or wherever they stash binding metadata) -
+    /// the query is cheap but not per-request cheap.
+    pub async fn introspect_attribute_schemas(&self, binding: &SourceBinding) -> Result<Vec<AttrSchema>, SourceError> {
+        let pool = self.pool_for(binding)?;
+        fetch::introspect_attribute_schemas(&pool, binding).await
     }
 }
 

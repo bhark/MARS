@@ -138,3 +138,38 @@ fn dimension_bucket_lands_in_feature_ids_query_too() {
     let (sql, _) = build_feature_ids_query(&b).unwrap();
     assert!(sql.contains("date_trunc('hour', \"valid_at\")"), "{sql}");
 }
+
+#[test]
+fn udt_name_maps_pg_scalars_to_attr_type_hints() {
+    use mars_source::AttrTypeHint;
+    let cases = [
+        ("bool", AttrTypeHint::Bool),
+        ("int2", AttrTypeHint::Int),
+        ("int4", AttrTypeHint::Int),
+        ("int8", AttrTypeHint::Int),
+        ("float4", AttrTypeHint::Float),
+        ("float8", AttrTypeHint::Float),
+        ("text", AttrTypeHint::String),
+        ("varchar", AttrTypeHint::String),
+        ("bpchar", AttrTypeHint::String),
+        ("bytea", AttrTypeHint::Bytes),
+        ("timestamp", AttrTypeHint::Timestamp),
+        ("timestamptz", AttrTypeHint::Timestamp),
+        ("date", AttrTypeHint::Date),
+        ("uuid", AttrTypeHint::Uuid),
+        // unsupported scalars degrade to Unknown rather than blocking the binding
+        ("json", AttrTypeHint::Unknown),
+        ("numeric", AttrTypeHint::Unknown),
+        ("geometry", AttrTypeHint::Unknown),
+    ];
+    for (udt, expected) in cases {
+        assert_eq!(pg_udt_name_to_hint(udt), expected, "udt {udt}");
+    }
+}
+
+#[test]
+fn udt_name_match_is_case_insensitive() {
+    use mars_source::AttrTypeHint;
+    assert_eq!(pg_udt_name_to_hint("INT8"), AttrTypeHint::Int);
+    assert_eq!(pg_udt_name_to_hint("TimestampTZ"), AttrTypeHint::Timestamp);
+}
