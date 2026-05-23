@@ -117,7 +117,7 @@ fn ogc_cfg() -> OgcMapsConfig {
 
 fn parsed_min(collection: &str) -> ParsedGetMap {
     ParsedGetMap {
-        collection: collection.to_owned(),
+        collections: vec![collection.to_owned()],
         style: None,
         bbox: Some("0,0,1000,1000".into()),
         bbox_crs: None,

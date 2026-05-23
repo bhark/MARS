@@ -320,7 +320,7 @@ async fn render_map(
         return r;
     }
     let kvp = parse_kvp(raw_query.unwrap_or(""));
-    let parsed = match ogc::parse_get_map(collection_id, style_id, &kvp) {
+    let parsed = match ogc::parse_get_map(&[collection_id], style_id, &kvp) {
         Ok(p) => p,
         Err(e) => return ogc_maps_error_response(&e),
     };

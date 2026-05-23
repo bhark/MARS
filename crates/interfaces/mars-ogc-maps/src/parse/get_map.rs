@@ -26,16 +26,25 @@ const RESERVED_QUERY_KEYS: &[&str] = &[
     "transparent",
     "bgcolor",
     "subset",
+    "collections",
+    "styles",
 ];
 
 /// Option-heavy GetMap shape produced by the parser. The resolver applies
 /// allowlist / gating / CRS lookup / bbox math against an [`crate::OgcMapsConfig`]
 /// and emits a validated [`crate::ResolvedGetMap`].
+///
+/// `collections` carries one entry for the per-collection URL form
+/// (`/collections/{id}/map`) and N entries (in wire order) for the
+/// dataset-level form (`/map?collections=a,b,c`). order is the drawing /
+/// z-order so the runtime renders the last entry on top, mirroring WMS
+/// `LAYERS=` semantics.
 #[derive(Debug, Clone)]
 pub struct ParsedGetMap {
-    pub collection: String,
+    pub collections: Vec<String>,
     /// `Some` when the request came in via the styled-variant URL
     /// (`.../styles/{styleId}/map`); `None` on the default-style URL.
+    /// Applied uniformly to every entry in `collections` at resolve time.
     pub style: Option<String>,
     pub bbox: Option<String>,
     pub bbox_crs: Option<String>,
@@ -51,10 +60,19 @@ pub struct ParsedGetMap {
     pub dimensions: BTreeMap<DimensionName, DimensionValue>,
 }
 
-/// Parse a GetMap request. `collection` and `style` come from the captured
-/// URL segments; everything else from the parsed KVP query.
-pub fn parse_get_map(collection: &str, style: Option<&str>, query: &Kvp) -> Result<ParsedGetMap, OgcMapsError> {
-    if collection.is_empty() {
+/// Parse a GetMap request. `collections` lists the layers in z-order (length
+/// 1 for the per-collection URL, N for the dataset-level URL) and `style`
+/// comes from the captured URL segment; everything else from the parsed KVP
+/// query.
+pub fn parse_get_map(
+    collections: &[&str],
+    style: Option<&str>,
+    query: &Kvp,
+) -> Result<ParsedGetMap, OgcMapsError> {
+    if collections.is_empty() {
+        return Err(OgcMapsError::MissingParam("collections"));
+    }
+    if collections.iter().any(|c| c.is_empty()) {
         return Err(OgcMapsError::MissingParam("collectionId"));
     }
     // `subset=` is reserved-but-rejected; interval subsetting is deferred.
@@ -89,7 +107,7 @@ pub fn parse_get_map(collection: &str, style: Option<&str>, query: &Kvp) -> Resu
     };
     let dimensions = parse_ogc_dimensions::<DimensionParseError>(query, RESERVED_QUERY_KEYS).map_err(map_dim_error)?;
     Ok(ParsedGetMap {
-        collection: collection.to_owned(),
+        collections: collections.iter().map(|s| (*s).to_owned()).collect(),
         style: style.filter(|s| !s.is_empty()).map(str::to_owned),
         bbox: nonempty(query, "bbox"),
         bbox_crs: nonempty(query, "bbox-crs"),

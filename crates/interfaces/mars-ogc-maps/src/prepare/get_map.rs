@@ -37,33 +37,41 @@ pub fn resolve_get_map(
     ogc_cfg: &OgcMapsConfig,
     cfg: &Config,
 ) -> Result<ResolvedGetMap, OgcMapsError> {
-    // layer
-    let layer_id = LayerId::new(parsed.collection.clone());
-    let layer_exists = cfg.layers.iter().any(|l| l.name == layer_id);
-    if !layer_exists {
-        return Err(OgcMapsError::CollectionNotFound(parsed.collection.clone()));
+    // collections: existence, gating, optional dataset-style allowlist. one
+    // pass per collection in wire order; fail-fast on the first offender so
+    // a problem+json response names a single concrete cause.
+    if parsed.collections.is_empty() {
+        return Err(OgcMapsError::MissingParam("collections"));
     }
-    if !ogc_cfg.permits(&layer_id, ServiceOp::OgcMapsGetMap) {
-        return Err(OgcMapsError::OperationNotPermitted {
-            layer: layer_id,
-            op: ServiceOp::OgcMapsGetMap,
-        });
-    }
-
-    // style allowlist (path-form only; default-style url omits this segment)
-    let styles = match &parsed.style {
-        None => vec![None],
-        Some(name) => {
-            let advertised = ogc_cfg.layer_styles.get(&layer_id).map(Vec::as_slice).unwrap_or(&[]);
-            if !advertised.iter().any(|s| s == name) {
-                return Err(OgcMapsError::StyleNotFound {
-                    collection: parsed.collection.clone(),
-                    style: name.clone(),
-                });
-            }
-            vec![Some(name.clone())]
+    let mut layer_ids: Vec<LayerId> = Vec::with_capacity(parsed.collections.len());
+    let mut styles: Vec<Option<String>> = Vec::with_capacity(parsed.collections.len());
+    for name in &parsed.collections {
+        let layer_id = LayerId::new(name.clone());
+        if !cfg.layers.iter().any(|l| l.name == layer_id) {
+            return Err(OgcMapsError::CollectionNotFound(name.clone()));
         }
-    };
+        if !ogc_cfg.permits(&layer_id, ServiceOp::OgcMapsGetMap) {
+            return Err(OgcMapsError::OperationNotPermitted {
+                layer: layer_id,
+                op: ServiceOp::OgcMapsGetMap,
+            });
+        }
+        let style = match &parsed.style {
+            None => None,
+            Some(want) => {
+                let advertised = ogc_cfg.layer_styles.get(&layer_id).map(Vec::as_slice).unwrap_or(&[]);
+                if !advertised.iter().any(|s| s == want) {
+                    return Err(OgcMapsError::StyleNotFound {
+                        collection: name.clone(),
+                        style: want.clone(),
+                    });
+                }
+                Some(want.clone())
+            }
+        };
+        layer_ids.push(layer_id);
+        styles.push(style);
+    }
 
     // format: explicit > configured default > first configured. once chosen,
     // must be in the configured set (when non-empty).
@@ -134,7 +142,7 @@ pub fn resolve_get_map(
     // surface as a typed runtime error the http edge maps to 400.
     Ok(ResolvedGetMap {
         plan: RenderPlan {
-            layers: vec![layer_id],
+            layers: layer_ids,
             bbox,
             width,
             height,
