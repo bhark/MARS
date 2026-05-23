@@ -17,18 +17,11 @@ pub(crate) fn build(cr: &MarsService, owner_ref: OwnerReference) -> Result<Servi
     let ns = cr.metadata.namespace.clone();
     let labels_map = labels::labels(&svc, COMPONENT_RUNTIME);
 
-    // scrape defaults first; user-supplied annotations win on key collision.
-    let mut annotations_map = std::collections::BTreeMap::new();
-    if cr.spec.runtime.service.metrics_scrape {
-        annotations_map.insert("prometheus.io/scrape".into(), "true".into());
-        annotations_map.insert("prometheus.io/port".into(), cr.spec.runtime.service.port.to_string());
-        annotations_map.insert("prometheus.io/path".into(), "/metrics".into());
-    }
-    annotations_map.extend(cr.spec.runtime.service.annotations.clone());
-    let annotations = if annotations_map.is_empty() {
+    let user_annotations = cr.spec.runtime.service.annotations.clone();
+    let annotations = if user_annotations.is_empty() {
         None
     } else {
-        Some(annotations_map)
+        Some(user_annotations)
     };
 
     Ok(Service {

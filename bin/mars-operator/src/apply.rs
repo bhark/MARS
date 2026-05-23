@@ -1,16 +1,23 @@
 //! Thin SSA wrappers around the kube API. Each function patches one resource
-//! kind using the operator's shared field manager; `runtime_pdb` additionally
-//! garbage-collects its sibling when the spec field is absent.
+//! kind using the operator's shared field manager; `runtime_pdb` and
+//! `service_monitor` additionally garbage-collect their sibling when the
+//! spec field is absent or disabled.
+
+use std::sync::OnceLock;
+use std::time::{Duration, Instant};
 
 use k8s_openapi::api::apps::v1::Deployment;
 use k8s_openapi::api::core::v1::{ConfigMap, PersistentVolumeClaim, Service};
 use k8s_openapi::api::policy::v1::PodDisruptionBudget;
 use kube::api::{Api, Patch, PatchParams};
 use serde_json::json;
+use tokio::sync::Mutex;
+use tracing::warn;
 
 use crate::children::labels;
 use crate::cluster_reconcile::ClusterCtx;
 use crate::crd::cluster::{MarsServiceCluster, MarsServiceClusterStatus};
+use crate::crd::external::service_monitor::ServiceMonitor;
 use crate::crd::spec::MarsService;
 use crate::error::Result;
 use crate::reconcile::Ctx;
@@ -89,6 +96,69 @@ pub(crate) async fn runtime_pdb(ctx: &Ctx, ns: &str, svc_name: &str, pdb: Option
         },
     }
     Ok(())
+}
+
+/// Apply when present, garbage-collect when absent. Gated by a cached
+/// discovery probe so a misconfigured `serviceMonitor: enabled: true` on a
+/// cluster without the `monitoring.coreos.com` CRD logs a warn and skips
+/// instead of spamming reconcile errors. The probe re-runs once per TTL so
+/// installing the CRD post-startup heals automatically. Keyed on the SM's
+/// own name so the same lane services both runtime and compiler siblings.
+pub(crate) async fn service_monitor(ctx: &Ctx, ns: &str, name: &str, sm: Option<&ServiceMonitor>) -> Result<()> {
+    if !service_monitor_crd_present(&ctx.client).await {
+        if sm.is_some() {
+            warn!(
+                ns = %ns, name = %name,
+                "monitoring.coreos.com/v1/ServiceMonitor CRD not registered; skipping ServiceMonitor apply"
+            );
+        }
+        // no apply, and no delete - touching the API would just 404.
+        return Ok(());
+    }
+
+    let api: Api<ServiceMonitor> = Api::namespaced(ctx.client.clone(), ns);
+    match sm {
+        Some(obj) => {
+            api.patch(
+                name,
+                &PatchParams::apply(crate::controller::FIELD_MANAGER).force(),
+                &Patch::Apply(obj),
+            )
+            .await?;
+        }
+        None => match api.delete(name, &Default::default()).await {
+            Ok(_) => {}
+            Err(kube::Error::Api(e)) if e.code == 404 => {}
+            Err(e) => return Err(e.into()),
+        },
+    }
+    Ok(())
+}
+
+/// 5-min TTL discovery cache for the prometheus-operator CRD. Installing the
+/// CRD post-startup is picked up on the next reconcile cycle that crosses the
+/// TTL boundary, without bouncing the operator.
+const SERVICE_MONITOR_CRD_TTL: Duration = Duration::from_secs(300);
+
+async fn service_monitor_crd_present(client: &kube::Client) -> bool {
+    static CACHE: OnceLock<Mutex<Option<(bool, Instant)>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| Mutex::new(None));
+    let mut guard = cache.lock().await;
+    if let Some((v, at)) = *guard
+        && at.elapsed() < SERVICE_MONITOR_CRD_TTL
+    {
+        return v;
+    }
+    let present = probe_service_monitor_crd(client).await;
+    *guard = Some((present, Instant::now()));
+    present
+}
+
+async fn probe_service_monitor_crd(client: &kube::Client) -> bool {
+    match client.list_api_group_resources("monitoring.coreos.com/v1").await {
+        Ok(list) => list.resources.iter().any(|r| r.kind == "ServiceMonitor"),
+        Err(_) => false,
+    }
 }
 
 pub(crate) async fn patch_status(

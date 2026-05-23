@@ -43,6 +43,10 @@ pub(crate) fn runtime_service_name(svc: &str) -> String {
     format!("{svc}-runtime")
 }
 
+pub(crate) fn compiler_service_name(svc: &str) -> String {
+    format!("{svc}-compiler")
+}
+
 pub(crate) fn runtime_pdb_name(svc: &str) -> String {
     format!("{svc}-runtime")
 }

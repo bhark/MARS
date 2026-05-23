@@ -4,6 +4,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::k8s::{EnvFromSourceSpec, EnvVarSpec, ResourceRequirementsSpec, TolerationSpec};
+use super::service_monitor::ServiceMonitorSpec;
 
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, Default)]
 #[serde(rename_all = "camelCase")]
@@ -16,6 +17,13 @@ pub(crate) struct CompilerSpec {
 
     #[serde(default)]
     pub(crate) storage: CompilerStorageSpec,
+
+    /// Metrics-only Service exposed in front of the compiler pod. Decoupled
+    /// from the runtime Service so the operator can wire an opt-in
+    /// ServiceMonitor for Prometheus scrape discovery against the compiler's
+    /// own /metrics endpoint.
+    #[serde(default)]
+    pub(crate) service: CompilerServiceSpec,
 
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) env: Vec<EnvVarSpec>,
@@ -44,6 +52,45 @@ pub(crate) struct CompilerSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(schema_with = "super::schema::preserve_unknown_fields_optional")]
     pub(crate) affinity: Option<serde_json::Value>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct CompilerServiceSpec {
+    #[serde(default = "default_compiler_service_type")]
+    pub(crate) service_type: String,
+    #[serde(default = "default_compiler_service_port")]
+    pub(crate) port: i32,
+    /// Extra annotations to set on the compiler Service. Passed through
+    /// verbatim.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub(crate) annotations: std::collections::BTreeMap<String, String>,
+    /// Optional `monitoring.coreos.com/v1/ServiceMonitor` sibling for the
+    /// compiler Service. Absent or `enabled: false` means the operator does
+    /// not create one. The operator probes the cluster for the CRD before
+    /// applying so this is safe to leave configured on clusters where
+    /// prometheus-operator is not installed yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) service_monitor: Option<ServiceMonitorSpec>,
+}
+
+impl Default for CompilerServiceSpec {
+    fn default() -> Self {
+        Self {
+            service_type: default_compiler_service_type(),
+            port: default_compiler_service_port(),
+            annotations: std::collections::BTreeMap::new(),
+            service_monitor: None,
+        }
+    }
+}
+
+fn default_compiler_service_type() -> String {
+    "ClusterIP".into()
+}
+
+fn default_compiler_service_port() -> i32 {
+    9090
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]

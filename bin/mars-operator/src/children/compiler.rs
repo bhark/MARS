@@ -4,10 +4,11 @@ use std::collections::BTreeMap;
 
 use k8s_openapi::api::apps::v1::{Deployment, DeploymentSpec, DeploymentStrategy};
 use k8s_openapi::api::core::v1::{
-    ConfigMapVolumeSource, Container, PersistentVolumeClaim, PersistentVolumeClaimVolumeSource, PodSpec,
-    PodTemplateSpec, Volume, VolumeMount,
+    ConfigMapVolumeSource, Container, ContainerPort, HTTPGetAction, PersistentVolumeClaim,
+    PersistentVolumeClaimVolumeSource, PodSpec, PodTemplateSpec, Probe, Volume, VolumeMount,
 };
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::{LabelSelector, ObjectMeta, OwnerReference};
+use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 
 use crate::children::labels::{
     self, COMPONENT_COMPILER, CONFIG_CHECKSUM_ANNOTATION, compiler_cache_pvc_name, compiler_deployment_name,
@@ -149,6 +150,17 @@ pub(crate) fn build(
         });
     }
 
+    let probe_liveness = Probe {
+        http_get: Some(HTTPGetAction {
+            path: Some("/healthz".into()),
+            port: IntOrString::String("metrics".into()),
+            ..Default::default()
+        }),
+        period_seconds: Some(10),
+        failure_threshold: Some(6),
+        ..Default::default()
+    };
+
     let container = Container {
         name: "compiler".into(),
         image: Some(image.to_string()),
@@ -163,6 +175,13 @@ pub(crate) fn build(
             cr.spec.artifact_store_credentials_ref.as_ref(),
             &cr.spec.compiler.env_from,
         )),
+        ports: Some(vec![ContainerPort {
+            name: Some("metrics".into()),
+            container_port: cr.spec.compiler.service.port,
+            protocol: Some("TCP".into()),
+            ..Default::default()
+        }]),
+        liveness_probe: Some(probe_liveness),
         resources: cr.spec.compiler.resources.as_ref().map(resource_requirements),
         security_context: Some(container_security_context()),
         volume_mounts: Some(mounts),

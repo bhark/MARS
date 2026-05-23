@@ -262,6 +262,53 @@ fn build_omits_artifact_store_credentials_envfrom_when_unset() {
 }
 
 #[test]
+fn build_exposes_metrics_container_port_and_healthz_probe() {
+    let cr = test_support::cr("demo", "svc-ns");
+    let kids = build(
+        &cr,
+        "deadbeef",
+        false,
+        test_support::TEST_IMAGE,
+        &[],
+        test_support::owner_ref(),
+    )
+    .unwrap();
+    let container = &test_support::pod_spec(&kids.deployment).containers[0];
+    let ports = container.ports.as_ref().unwrap();
+    assert_eq!(ports.len(), 1);
+    assert_eq!(ports[0].name.as_deref(), Some("metrics"));
+    assert_eq!(ports[0].container_port, 9090);
+    let probe = container.liveness_probe.as_ref().unwrap();
+    let http_get = probe.http_get.as_ref().unwrap();
+    assert_eq!(http_get.path.as_deref(), Some("/healthz"));
+    let port_name = match &http_get.port {
+        k8s_openapi::apimachinery::pkg::util::intstr::IntOrString::String(s) => s.as_str(),
+        _ => panic!("expected named port"),
+    };
+    assert_eq!(port_name, "metrics");
+    assert_eq!(probe.period_seconds, Some(10));
+    assert_eq!(probe.failure_threshold, Some(6));
+}
+
+#[test]
+fn build_respects_user_overridden_metrics_port() {
+    let mut cr = test_support::cr("demo", "svc-ns");
+    cr.spec.compiler.service.port = 9100;
+    let kids = build(
+        &cr,
+        "deadbeef",
+        false,
+        test_support::TEST_IMAGE,
+        &[],
+        test_support::owner_ref(),
+    )
+    .unwrap();
+    let container = &test_support::pod_spec(&kids.deployment).containers[0];
+    let ports = container.ports.as_ref().unwrap();
+    assert_eq!(ports[0].container_port, 9100);
+}
+
+#[test]
 fn build_surfaces_malformed_affinity_as_json_error() {
     let mut cr = test_support::cr("demo", "svc-ns");
     cr.spec.compiler.affinity = Some(serde_json::json!({ "nodeAffinity": 42 }));

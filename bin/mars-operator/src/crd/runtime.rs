@@ -4,6 +4,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::k8s::{EnvFromSourceSpec, EnvVarSpec, ResourceRequirementsSpec, TolerationSpec};
+use super::service_monitor::ServiceMonitorSpec;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -110,16 +111,16 @@ pub(crate) struct RuntimeServiceSpec {
     #[serde(default = "default_service_port")]
     pub(crate) port: i32,
     /// Extra annotations to set on the runtime Service. Useful for ingress
-    /// controllers, scrape overrides, cloud-LB hints. Merged on top of any
-    /// operator-managed defaults (user keys win on collision).
+    /// controllers or cloud-LB hints. Passed through verbatim.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub(crate) annotations: std::collections::BTreeMap<String, String>,
-    /// Emit the standard `prometheus.io/{scrape,port,path}` annotations on
-    /// the runtime Service so Prometheus pod/service-monitor scrape discovers
-    /// it out of the box. User-supplied `annotations` win on key collision,
-    /// so this stays compatible with non-Prometheus stacks (Datadog, etc.).
-    #[serde(default = "super::defaults::default_true")]
-    pub(crate) metrics_scrape: bool,
+    /// Optional `monitoring.coreos.com/v1/ServiceMonitor` sibling for the
+    /// runtime Service. Absent or `enabled: false` means the operator does
+    /// not create one. The operator probes the cluster for the CRD before
+    /// applying so this is safe to leave configured on clusters where
+    /// prometheus-operator is not installed yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) service_monitor: Option<ServiceMonitorSpec>,
 }
 
 impl Default for RuntimeServiceSpec {
@@ -128,7 +129,7 @@ impl Default for RuntimeServiceSpec {
             service_type: default_service_type(),
             port: default_service_port(),
             annotations: std::collections::BTreeMap::new(),
-            metrics_scrape: true,
+            service_monitor: None,
         }
     }
 }

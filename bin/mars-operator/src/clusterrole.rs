@@ -102,6 +102,20 @@ const RULES: &[Section] = &[
     },
     Section {
         comment: &[
+            "Sibling ServiceMonitor for Prometheus scrape discovery. Optional -",
+            "only created when `{runtime,compiler}.service.serviceMonitor.enabled`",
+            "is true. When the monitoring.coreos.com CRD is absent the operator",
+            "probes discovery, skips the apply path, and surfaces a warning log",
+            "line.",
+        ],
+        rules: &[Rule {
+            api_groups: &["monitoring.coreos.com"],
+            resources: &["servicemonitors"],
+            verbs: &["get", "list", "watch", "create", "update", "patch", "delete"],
+        }],
+    },
+    Section {
+        comment: &[
             "Secrets. Reads cover BYO admin/runtime Secrets the user references via",
             "bootstrap.adminSecretRef / bootstrap.runtimePasswordSecretRef; writes",
             "cover operator-managed Secrets (<svc>-runtime-credentials and",

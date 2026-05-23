@@ -362,6 +362,72 @@ spec:
                           type: string
                         type: object
                     type: object
+                  service:
+                    default:
+                      port: 9090
+                      serviceType: ClusterIP
+                    description: |-
+                      Metrics-only Service exposed in front of the compiler pod. Decoupled
+                      from the runtime Service so the operator can wire an opt-in
+                      ServiceMonitor for Prometheus scrape discovery against the compiler's
+                      own /metrics endpoint.
+                    properties:
+                      annotations:
+                        additionalProperties:
+                          type: string
+                        description: |-
+                          Extra annotations to set on the compiler Service. Passed through
+                          verbatim.
+                        type: object
+                      port:
+                        default: 9090
+                        format: int32
+                        type: integer
+                      serviceMonitor:
+                        description: |-
+                          Optional `monitoring.coreos.com/v1/ServiceMonitor` sibling for the
+                          compiler Service. Absent or `enabled: false` means the operator does
+                          not create one. The operator probes the cluster for the CRD before
+                          applying so this is safe to leave configured on clusters where
+                          prometheus-operator is not installed yet.
+                        nullable: true
+                        properties:
+                          enabled:
+                            default: false
+                            type: boolean
+                          interval:
+                            description: |-
+                              Scrape interval (e.g. `"30s"`, `"1m"`). Falls back to the Prometheus
+                              instance's global default when unset.
+                            nullable: true
+                            type: string
+                          jobLabel:
+                            description: |-
+                              Name of a Service label to use as the scraped metrics' `job` label.
+                              When unset, prometheus-operator synthesises one from the namespace and
+                              service name.
+                            nullable: true
+                            type: string
+                          labels:
+                            additionalProperties:
+                              type: string
+                            description: |-
+                              Extra labels stamped on the ServiceMonitor metadata. Prometheus
+                              instances pick ServiceMonitors up via `serviceMonitorSelector`, so
+                              this is usually where you set things like `release: kube-prometheus-stack`.
+                              Merged on top of operator-managed labels (user wins on collision).
+                            type: object
+                          scrapeTimeout:
+                            description: |-
+                              Per-scrape timeout (must be <= interval). Falls back to the Prometheus
+                              instance's global default when unset.
+                            nullable: true
+                            type: string
+                        type: object
+                      serviceType:
+                        default: ClusterIP
+                        type: string
+                    type: object
                   storage:
                     default:
                       cacheSize: 1Gi
@@ -709,7 +775,6 @@ spec:
                     type: object
                   service:
                     default:
-                      metricsScrape: true
                       port: 8080
                       serviceType: ClusterIP
                     properties:
@@ -718,21 +783,53 @@ spec:
                           type: string
                         description: |-
                           Extra annotations to set on the runtime Service. Useful for ingress
-                          controllers, scrape overrides, cloud-LB hints. Merged on top of any
-                          operator-managed defaults (user keys win on collision).
+                          controllers or cloud-LB hints. Passed through verbatim.
                         type: object
-                      metricsScrape:
-                        default: true
-                        description: |-
-                          Emit the standard `prometheus.io/{scrape,port,path}` annotations on
-                          the runtime Service so Prometheus pod/service-monitor scrape discovers
-                          it out of the box. User-supplied `annotations` win on key collision,
-                          so this stays compatible with non-Prometheus stacks (Datadog, etc.).
-                        type: boolean
                       port:
                         default: 8080
                         format: int32
                         type: integer
+                      serviceMonitor:
+                        description: |-
+                          Optional `monitoring.coreos.com/v1/ServiceMonitor` sibling for the
+                          runtime Service. Absent or `enabled: false` means the operator does
+                          not create one. The operator probes the cluster for the CRD before
+                          applying so this is safe to leave configured on clusters where
+                          prometheus-operator is not installed yet.
+                        nullable: true
+                        properties:
+                          enabled:
+                            default: false
+                            type: boolean
+                          interval:
+                            description: |-
+                              Scrape interval (e.g. `"30s"`, `"1m"`). Falls back to the Prometheus
+                              instance's global default when unset.
+                            nullable: true
+                            type: string
+                          jobLabel:
+                            description: |-
+                              Name of a Service label to use as the scraped metrics' `job` label.
+                              When unset, prometheus-operator synthesises one from the namespace and
+                              service name.
+                            nullable: true
+                            type: string
+                          labels:
+                            additionalProperties:
+                              type: string
+                            description: |-
+                              Extra labels stamped on the ServiceMonitor metadata. Prometheus
+                              instances pick ServiceMonitors up via `serviceMonitorSelector`, so
+                              this is usually where you set things like `release: kube-prometheus-stack`.
+                              Merged on top of operator-managed labels (user wins on collision).
+                            type: object
+                          scrapeTimeout:
+                            description: |-
+                              Per-scrape timeout (must be <= interval). Falls back to the Prometheus
+                              instance's global default when unset.
+                            nullable: true
+                            type: string
+                        type: object
                       serviceType:
                         default: ClusterIP
                         type: string

@@ -16,7 +16,7 @@ use crate::bootstrap_gate::{self, Gate, PendingReason};
 use crate::children::labels::{self, artifact_store_pvc_name};
 use crate::children::pvc::{self, PvcSpec};
 use crate::children::runtime_credentials;
-use crate::children::{compiler, configmap, pdb, runtime, service};
+use crate::children::{compiler, compiler_service, configmap, pdb, runtime, service, service_monitor};
 use crate::compose::ComposeError;
 use crate::crd::spec::{MarsService, SpecValidationError, validate_spec};
 use crate::effective_config::{self, ResolvedDefinition};
@@ -208,6 +208,18 @@ async fn reconcile_inner(cr: Arc<MarsService>, ctx: Arc<Ctx>) -> Result<Action> 
     apply::pvc(&ctx, &ns, &compiler_children.work_pvc).await?;
     apply::deployment(&ctx, &ns, &compiler_children.deployment).await?;
 
+    let compiler_svc = compiler_service::build(&cr, owner_ref.clone())?;
+    apply::service(&ctx, &ns, &compiler_svc).await?;
+
+    let compiler_sm = service_monitor::build_compiler(&cr, owner_ref.clone())?;
+    apply::service_monitor(
+        &ctx,
+        &ns,
+        &labels::compiler_service_name(&svc_name),
+        compiler_sm.as_ref(),
+    )
+    .await?;
+
     let runtime_deployment = runtime::build(
         &cr,
         &checksum,
@@ -220,6 +232,9 @@ async fn reconcile_inner(cr: Arc<MarsService>, ctx: Arc<Ctx>) -> Result<Action> 
 
     let runtime_service = service::build(&cr, owner_ref.clone())?;
     apply::service(&ctx, &ns, &runtime_service).await?;
+
+    let runtime_sm = service_monitor::build_runtime(&cr, owner_ref.clone())?;
+    apply::service_monitor(&ctx, &ns, &labels::runtime_service_name(&svc_name), runtime_sm.as_ref()).await?;
 
     let runtime_pdb = pdb::build(&cr, owner_ref)?;
     apply::runtime_pdb(&ctx, &ns, &svc_name, runtime_pdb.as_ref()).await?;

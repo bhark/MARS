@@ -48,6 +48,15 @@ rules:
     resources: ["poddisruptionbudgets"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
 
+  # Sibling ServiceMonitor for Prometheus scrape discovery. Optional -
+  # only created when `{runtime,compiler}.service.serviceMonitor.enabled`
+  # is true. When the monitoring.coreos.com CRD is absent the operator
+  # probes discovery, skips the apply path, and surfaces a warning log
+  # line.
+  - apiGroups: ["monitoring.coreos.com"]
+    resources: ["servicemonitors"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+
   # Secrets. Reads cover BYO admin/runtime Secrets the user references via
   # bootstrap.adminSecretRef / bootstrap.runtimePasswordSecretRef; writes
   # cover operator-managed Secrets (<svc>-runtime-credentials and
