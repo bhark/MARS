@@ -30,6 +30,7 @@ use axum::extract::{Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
+use axum::serve::ListenerExt;
 use serde::Deserialize;
 use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
@@ -68,7 +69,12 @@ pub(crate) async fn serve(listen: Option<&str>, shutdown: CancellationToken) -> 
 
     let listener = tokio::net::TcpListener::bind(addr)
         .await
-        .map_err(|e| anyhow!("bind debug listener {addr}: {e}"))?;
+        .map_err(|e| anyhow!("bind debug listener {addr}: {e}"))?
+        .tap_io(|s| {
+            if let Err(err) = s.set_nodelay(true) {
+                tracing::warn!(error = %err, "pprof: set_nodelay failed on accepted connection");
+            }
+        });
     tracing::warn!(addr = %addr, "pprof debug listener active; do not expose to untrusted networks");
     axum::serve(listener, app)
         .with_graceful_shutdown(async move {

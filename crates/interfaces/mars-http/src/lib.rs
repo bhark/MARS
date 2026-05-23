@@ -21,6 +21,7 @@ use std::time::Duration;
 use axum::Router;
 use axum::http::StatusCode;
 use axum::routing::get;
+use axum::serve::ListenerExt;
 use mars_config::CorsConfig;
 use mars_observability::Metrics;
 use mars_runtime::Runtime;
@@ -157,9 +158,17 @@ pub async fn serve(
     shutdown: CancellationToken,
 ) -> Result<(), HttpError> {
     let app = router(runtime, capabilities, interfaces, metrics);
+    // TCP_NODELAY on accepted sockets: axum::serve does not set it; without
+    // it, Nagle + downstream delayed-ACK adds ~40-100ms per request on warm
+    // keep-alive connections (e.g. behind Traefik).
     let listener = tokio::net::TcpListener::bind(cfg.listen)
         .await
-        .map_err(|e| HttpError::Listen(format!("bind {}: {e}", cfg.listen)))?;
+        .map_err(|e| HttpError::Listen(format!("bind {}: {e}", cfg.listen)))?
+        .tap_io(|s| {
+            if let Err(err) = s.set_nodelay(true) {
+                tracing::warn!(error = %err, "http: set_nodelay failed on accepted connection");
+            }
+        });
     tracing::info!(addr = %cfg.listen, "http: listening");
     // ConnectInfo<SocketAddr> is required by the forwarded resolver
     // middleware. without into_make_service_with_connect_info the peer
