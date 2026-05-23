@@ -22,7 +22,10 @@ use crate::{
     CmpOp, Expr, ExprError, GeometryLit, GeometryRef, Literal, LogicOp, SpatialOp, TemporalLit, TemporalOp, TemporalRef,
 };
 
+mod json;
 mod lexer;
+
+pub use json::parse_cql2_json;
 
 use lexer::{Spanned, Tok, tokenize};
 

@@ -82,7 +82,7 @@ pub enum ParsedFilterLang {
     /// `cql2-text` (default).
     #[default]
     Cql2Text,
-    /// `cql2-json` (Phase 1 not implemented; rejected at parse time).
+    /// `cql2-json` per OGC 21-065 Part 3 Annex B.
     Cql2Json,
 }
 
@@ -158,11 +158,10 @@ pub fn parse_items_query(query: &str) -> Result<ParsedItemsQuery, OgcFeaturesErr
             mars_expr::cql2::parse_cql2_text(raw)
                 .map_err(|e| OgcFeaturesError::FilterParseError { reason: e.to_string() })?,
         ),
-        (Some(_), ParsedFilterLang::Cql2Json) => {
-            return Err(OgcFeaturesError::NotImplemented {
-                what: "filter-lang=cql2-json".into(),
-            });
-        }
+        (Some(raw), ParsedFilterLang::Cql2Json) => Some(
+            mars_expr::cql2::parse_cql2_json(raw)
+                .map_err(|e| OgcFeaturesError::FilterParseError { reason: e.to_string() })?,
+        ),
     };
     let sortby = parse_sortby(&kvp);
     let properties = kvp
