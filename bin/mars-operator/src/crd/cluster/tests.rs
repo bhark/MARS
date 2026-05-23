@@ -63,6 +63,7 @@ fn default_spec_serialises_without_required_payloads() {
         ClusterDefaults {
             compiler: None,
             render: None,
+            interfaces: None,
         }
     ));
 }

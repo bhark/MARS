@@ -57,6 +57,14 @@ pub(crate) struct MarsServiceSpec {
     #[schemars(schema_with = "super::schema::preserve_unknown_fields_optional")]
     pub(crate) reprojection: Option<serde_json::Value>,
 
+    /// Opaque `mars_config::Interfaces` overlay. When set, replaces the cluster
+    /// default and the render-definition's own `interfaces` block entirely
+    /// (whole-value overwrite). Use to flip per-service toggles like
+    /// `wfs.enabled` or `ogc_features.enabled` from the operator boundary.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(schema_with = "super::schema::preserve_unknown_fields_optional")]
+    pub(crate) interfaces: Option<serde_json::Value>,
+
     /// Optional reference to a Secret carrying artifact-store writer
     /// credentials (e.g. `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` /
     /// `AWS_REGION`). When set, the operator projects the Secret via

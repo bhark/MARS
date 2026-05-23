@@ -72,6 +72,13 @@ pub(crate) struct ClusterDefaults {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(schema_with = "super::schema::preserve_unknown_fields_optional")]
     pub(crate) render: Option<serde_json::Value>,
+
+    /// Opaque `mars_config::Interfaces` overlay applied to every service that
+    /// composes against this cluster. Per-service
+    /// `MarsService.spec.interfaces` overrides it (whole-value overwrite).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(schema_with = "super::schema::preserve_unknown_fields_optional")]
+    pub(crate) interfaces: Option<serde_json::Value>,
 }
 
 // secret-ref + teardown-policy types consumed by
