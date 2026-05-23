@@ -37,6 +37,9 @@ pub async fn handle_ogc_features_landing(
     let req_id = request_id(&state, &headers);
     let span = tracing::info_span!("ogc_features_landing", req_id = %req_id);
     async move {
+        if let Some(r) = disabled_response(&state) {
+            return r;
+        }
         let Some(rs) = state.runtime.current_state() else {
             return ogc_features_service_unavailable("service not ready");
         };
@@ -61,6 +64,9 @@ pub async fn handle_ogc_features_conformance(State(state): State<AppState>, head
     let req_id = request_id(&state, &headers);
     let span = tracing::info_span!("ogc_features_conformance", req_id = %req_id);
     async move {
+        if let Some(r) = disabled_response(&state) {
+            return r;
+        }
         let body = ogc::build_conformance_json(&state.ogc_features_cfg);
         metadata_json_response(
             &state,
@@ -81,6 +87,9 @@ pub async fn handle_ogc_features_collections(
     let req_id = request_id(&state, &headers);
     let span = tracing::info_span!("ogc_features_collections", req_id = %req_id);
     async move {
+        if let Some(r) = disabled_response(&state) {
+            return r;
+        }
         let Some(rs) = state.runtime.current_state() else {
             return ogc_features_service_unavailable("service not ready");
         };
@@ -110,6 +119,9 @@ pub async fn handle_ogc_features_collection(
     let req_id = request_id(&state, &headers);
     let span = tracing::info_span!("ogc_features_collection", req_id = %req_id);
     async move {
+        if let Some(r) = disabled_response(&state) {
+            return r;
+        }
         let Some(rs) = state.runtime.current_state() else {
             return ogc_features_service_unavailable("service not ready");
         };
@@ -141,6 +153,9 @@ pub async fn handle_ogc_features_queryables(
     let req_id = request_id(&state, &headers);
     let span = tracing::info_span!("ogc_features_queryables", req_id = %req_id);
     async move {
+        if let Some(r) = disabled_response(&state) {
+            return r;
+        }
         let Some(rs) = state.runtime.current_state() else {
             return ogc_features_service_unavailable("service not ready");
         };
@@ -172,6 +187,9 @@ pub async fn handle_ogc_features_schema(
     let req_id = request_id(&state, &headers);
     let span = tracing::info_span!("ogc_features_schema", req_id = %req_id);
     async move {
+        if let Some(r) = disabled_response(&state) {
+            return r;
+        }
         let Some(rs) = state.runtime.current_state() else {
             return ogc_features_service_unavailable("service not ready");
         };
@@ -204,6 +222,9 @@ pub async fn handle_ogc_features_items(
     let req_id = request_id(&state, &headers);
     let span = tracing::info_span!("ogc_features_items", req_id = %req_id);
     async move {
+        if let Some(r) = disabled_response(&state) {
+            return r;
+        }
         let raw = raw_query.unwrap_or_default();
         let path = match ogc::parse_items_path(&collection_id) {
             Ok(p) => p,
@@ -294,6 +315,9 @@ pub async fn handle_ogc_features_item(
     let req_id = request_id(&state, &headers);
     let span = tracing::info_span!("ogc_features_item", req_id = %req_id);
     async move {
+        if let Some(r) = disabled_response(&state) {
+            return r;
+        }
         let raw = raw_query.unwrap_or_default();
         let path = match ogc::parse_item_path(&collection_id, &feature_id) {
             Ok(p) => p,
@@ -498,4 +522,11 @@ pub(crate) fn rt_err_label(e: &RuntimeError) -> &'static str {
         RuntimeError::NotReady => "not_ready",
         _ => "other",
     }
+}
+
+/// 503 short-circuit for every features route when `interfaces.ogc_features`
+/// is `enabled: false`. Wire shape is shared with the other OGC API surfaces
+/// via `crate::disabled::interface_disabled`.
+fn disabled_response(state: &AppState) -> Option<Response> {
+    (!state.ogc_features_cfg.enabled).then(|| crate::disabled::interface_disabled("ogc-features", "Features"))
 }

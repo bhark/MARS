@@ -65,6 +65,9 @@ pub async fn handle_ogc_tiles_landing(
     let req_id = request_id(&state, &headers);
     let span = tracing::info_span!("ogc_tiles_landing", req_id = %req_id);
     async move {
+        if let Some(r) = disabled_response(&state) {
+            return r;
+        }
         let Some(rs) = state.runtime.current_state() else {
             return ogc_tiles_runtime_error_response(&RuntimeError::NotReady);
         };
@@ -92,6 +95,9 @@ pub async fn handle_ogc_tiles_conformance(State(state): State<AppState>, headers
     let req_id = request_id(&state, &headers);
     let span = tracing::info_span!("ogc_tiles_conformance", req_id = %req_id);
     async move {
+        if let Some(r) = disabled_response(&state) {
+            return r;
+        }
         let body = ogc::build_conformance_json();
         metadata_json_response(&state, &headers, body)
     }
@@ -111,6 +117,9 @@ pub async fn handle_ogc_tiles_openapi(State(state): State<AppState>, headers: He
     let req_id = request_id(&state, &headers);
     let span = tracing::info_span!("ogc_tiles_openapi", req_id = %req_id);
     async move {
+        if let Some(r) = disabled_response(&state) {
+            return r;
+        }
         let doc = <crate::openapi::OgcTilesApiDoc as utoipa::OpenApi>::openapi();
         let bytes = serde_json::to_vec(&doc).unwrap_or_else(|_| b"{}".to_vec());
         let etag = metadata_etag(&bytes);
@@ -150,6 +159,9 @@ pub async fn handle_ogc_tiles_collections(
     let req_id = request_id(&state, &headers);
     let span = tracing::info_span!("ogc_tiles_collections", req_id = %req_id);
     async move {
+        if let Some(r) = disabled_response(&state) {
+            return r;
+        }
         let Some(rs) = state.runtime.current_state() else {
             return ogc_tiles_runtime_error_response(&RuntimeError::NotReady);
         };
@@ -190,6 +202,9 @@ pub async fn handle_ogc_tiles_collection(
     let req_id = request_id(&state, &headers);
     let span = tracing::info_span!("ogc_tiles_collection", req_id = %req_id);
     async move {
+        if let Some(r) = disabled_response(&state) {
+            return r;
+        }
         let Some(rs) = state.runtime.current_state() else {
             return ogc_tiles_runtime_error_response(&RuntimeError::NotReady);
         };
@@ -229,6 +244,9 @@ pub async fn handle_ogc_tiles_tilesets(
     let req_id = request_id(&state, &headers);
     let span = tracing::info_span!("ogc_tiles_tilesets", req_id = %req_id);
     async move {
+        if let Some(r) = disabled_response(&state) {
+            return r;
+        }
         let Some(rs) = state.runtime.current_state() else {
             return ogc_tiles_runtime_error_response(&RuntimeError::NotReady);
         };
@@ -269,6 +287,9 @@ pub async fn handle_ogc_tiles_tileset(
     let req_id = request_id(&state, &headers);
     let span = tracing::info_span!("ogc_tiles_tileset", req_id = %req_id);
     async move {
+        if let Some(r) = disabled_response(&state) {
+            return r;
+        }
         let Some(rs) = state.runtime.current_state() else {
             return ogc_tiles_runtime_error_response(&RuntimeError::NotReady);
         };
@@ -315,6 +336,9 @@ pub async fn handle_ogc_tiles_tilematrixsets(
     let req_id = request_id(&state, &headers);
     let span = tracing::info_span!("ogc_tiles_tilematrixsets", req_id = %req_id);
     async move {
+        if let Some(r) = disabled_response(&state) {
+            return r;
+        }
         let Some(rs) = state.runtime.current_state() else {
             return ogc_tiles_runtime_error_response(&RuntimeError::NotReady);
         };
@@ -352,6 +376,9 @@ pub async fn handle_ogc_tiles_tilematrixset(
     let req_id = request_id(&state, &headers);
     let span = tracing::info_span!("ogc_tiles_tilematrixset", req_id = %req_id);
     async move {
+        if let Some(r) = disabled_response(&state) {
+            return r;
+        }
         let Some(rs) = state.runtime.current_state() else {
             return ogc_tiles_runtime_error_response(&RuntimeError::NotReady);
         };
@@ -399,6 +426,9 @@ pub async fn handle_ogc_tiles_get_tile(
     let req_id = request_id(&state, &headers);
     let span = tracing::info_span!("ogc_tiles_get_tile", req_id = %req_id);
     async move {
+        if let Some(r) = disabled_response(&state) {
+            return r;
+        }
         let kvp = parse_kvp(raw_query.as_deref().unwrap_or(""));
         let parsed = match ogc::parse_get_tile_path(&collection_id, &tms_id, &z, &row, &col, &kvp) {
             Ok(p) => p,
@@ -457,4 +487,11 @@ fn metadata_json_response(state: &AppState, headers: &HeaderMap, body: serde_jso
     h.insert(header::CONTENT_TYPE, HeaderValue::from_static("application/json"));
     apply_validators(h, &etag, max_age);
     resp
+}
+
+/// 503 short-circuit for every tiles route when `interfaces.ogc_tiles` is
+/// `enabled: false`. Wire shape is shared with the other OGC API surfaces
+/// via `crate::disabled::interface_disabled`.
+fn disabled_response(state: &AppState) -> Option<Response> {
+    (!state.ogc_tiles_cfg.enabled).then(|| crate::disabled::interface_disabled("ogc-tiles", "Tiles"))
 }

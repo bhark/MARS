@@ -488,12 +488,10 @@ fn metadata_json_response(state: &AppState, headers: &HeaderMap, body: serde_jso
 }
 
 /// 503 short-circuit for every maps route when `interfaces.ogc_maps` is
-/// absent or `enabled: false`.
+/// absent or `enabled: false`. Wire shape is shared with the other OGC API
+/// surfaces via `crate::disabled::interface_disabled`.
 fn disabled_response(state: &AppState) -> Option<Response> {
-    if state.ogc_maps_cfg.enabled {
-        return None;
-    }
-    Some(ogc_maps_runtime_error_response(&RuntimeError::NotReady))
+    (!state.ogc_maps_cfg.enabled).then(|| crate::disabled::interface_disabled("ogc-maps", "Maps"))
 }
 
 /// Unused but referenced by utoipa surface; keeps the type accessible if a

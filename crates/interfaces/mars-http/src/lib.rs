@@ -63,6 +63,7 @@ mod cache_support;
 mod capabilities;
 mod capabilities_cache;
 mod config;
+mod disabled;
 mod errors;
 mod errors_ogc_features;
 mod errors_ogc_maps;
@@ -154,10 +155,11 @@ pub fn router(
         feature_source,
         resolver,
     } = interfaces;
-    // a feature endpoint without a backing source is a misconfiguration; the
+    // a wfs endpoint without a backing source is a misconfiguration; the
     // wire surface stays unmounted so probes get a clean 404 from axum.
+    // ogc features routes always mount; the handler gates on enabled / source
+    // so a disabled-by-config response matches the other ogc api surfaces.
     let wfs_enabled = wfs_cfg.enabled && capabilities.wfs.is_some() && feature_source.is_some();
-    let features_enabled = ogc_features_cfg.enabled && feature_source.is_some();
     let state = AppState {
         runtime,
         wms_capabilities: capabilities.wms,
@@ -243,33 +245,31 @@ pub fn router(
     if wfs_enabled {
         router = router.route("/wfs", get(handle_wfs));
     }
-    if features_enabled {
-        router = router
-            .route("/ogc/features", get(handle_ogc_features_landing_redirect))
-            .route("/ogc/features/", get(handle_ogc_features_landing))
-            .route("/ogc/features/conformance", get(handle_ogc_features_conformance))
-            .route("/ogc/features/collections", get(handle_ogc_features_collections))
-            .route(
-                "/ogc/features/collections/{collection_id}",
-                get(handle_ogc_features_collection),
-            )
-            .route(
-                "/ogc/features/collections/{collection_id}/queryables",
-                get(handle_ogc_features_queryables),
-            )
-            .route(
-                "/ogc/features/collections/{collection_id}/schema",
-                get(handle_ogc_features_schema),
-            )
-            .route(
-                "/ogc/features/collections/{collection_id}/items",
-                get(handle_ogc_features_items),
-            )
-            .route(
-                "/ogc/features/collections/{collection_id}/items/{feature_id}",
-                get(handle_ogc_features_item),
-            );
-    }
+    router = router
+        .route("/ogc/features", get(handle_ogc_features_landing_redirect))
+        .route("/ogc/features/", get(handle_ogc_features_landing))
+        .route("/ogc/features/conformance", get(handle_ogc_features_conformance))
+        .route("/ogc/features/collections", get(handle_ogc_features_collections))
+        .route(
+            "/ogc/features/collections/{collection_id}",
+            get(handle_ogc_features_collection),
+        )
+        .route(
+            "/ogc/features/collections/{collection_id}/queryables",
+            get(handle_ogc_features_queryables),
+        )
+        .route(
+            "/ogc/features/collections/{collection_id}/schema",
+            get(handle_ogc_features_schema),
+        )
+        .route(
+            "/ogc/features/collections/{collection_id}/items",
+            get(handle_ogc_features_items),
+        )
+        .route(
+            "/ogc/features/collections/{collection_id}/items/{feature_id}",
+            get(handle_ogc_features_item),
+        );
     let mut router = router
         .with_state(state.clone())
         .layer(axum::middleware::from_fn_with_state(state, observe_request))
