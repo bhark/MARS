@@ -50,6 +50,14 @@ spec:
                     nullable: true
                     type: object
                     x-kubernetes-preserve-unknown-fields: true
+                  interfaces:
+                    description: |-
+                      Opaque `mars_config::Interfaces` overlay applied to every service that
+                      composes against this cluster. Per-service
+                      `MarsService.spec.interfaces` overrides it (whole-value overwrite).
+                    nullable: true
+                    type: object
+                    x-kubernetes-preserve-unknown-fields: true
                   render:
                     nullable: true
                     type: object
@@ -597,6 +605,15 @@ spec:
                     - region
                     type: object
                 type: object
+              interfaces:
+                description: |-
+                  Opaque `mars_config::Interfaces` overlay. When set, replaces the cluster
+                  default and the render-definition's own `interfaces` block entirely
+                  (whole-value overwrite). Use to flip per-service toggles like
+                  `wfs.enabled` or `ogc_features.enabled` from the operator boundary.
+                nullable: true
+                type: object
+                x-kubernetes-preserve-unknown-fields: true
               reprojection:
                 description: |-
                   Service-side reprojection narrowing. Intersected against the cluster
