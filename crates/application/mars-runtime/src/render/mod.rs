@@ -306,16 +306,18 @@ async fn render_one_layer(
         let out = render_layer_pages(
             deps,
             state,
-            layer_id,
-            binding,
+            LayerRenderContext {
+                layer_id,
+                binding,
+                label_survival: layer_cfg.label_survival,
+                placement: &placement,
+                class_active: &class_active,
+                denom,
+            },
             &pages,
             plan,
-            layer_cfg.label_survival,
-            &placement,
             deps.renderer.as_ref(),
             page_fetch_concurrency,
-            &class_active,
-            denom,
         )
         .await?;
         Ok((idx, Some(out)))
@@ -375,21 +377,38 @@ struct LayerOutput {
     pages: usize,
 }
 
-#[allow(clippy::too_many_arguments)]
+/// Borrows that describe one resolved layer for the current render:
+/// identity (`layer_id`), the chosen binding metadata, label/placement
+/// behaviour, the per-class scale-gating mask, and the request denom.
+/// Holds borrows for everything heap-sized; field-by-field destructure
+/// inside the function so individual fields can be captured into the
+/// per-page fetch closures without lifetime gymnastics.
+struct LayerRenderContext<'a> {
+    layer_id: &'a LayerId,
+    binding: &'a BindingMetadata,
+    label_survival: LabelSurvival,
+    placement: &'a Placement,
+    class_active: &'a [bool],
+    denom: u32,
+}
+
 async fn render_layer_pages(
     deps: &Deps,
     state: &RuntimeState,
-    layer_id: &LayerId,
-    binding: &BindingMetadata,
+    ctx: LayerRenderContext<'_>,
     pages: &[&PageEntry],
     plan: &RenderPlan,
-    label_survival: LabelSurvival,
-    placement: &Placement,
     renderer: &dyn Renderer,
     page_fetch_concurrency: usize,
-    class_active: &[bool],
-    denom: u32,
 ) -> Result<LayerOutput, RuntimeError> {
+    let LayerRenderContext {
+        layer_id,
+        binding,
+        label_survival,
+        placement,
+        class_active,
+        denom,
+    } = ctx;
     // ordered-and-bounded fan-out: fetch up to `page_fetch_concurrency`
     // pages in parallel but emit in input (page-key) order so draw-op
     // sequencing and equal-priority label collisions stay deterministic.
