@@ -107,6 +107,7 @@ fn layer(name: &str, sources: Vec<SourceBinding>) -> mars_config::Layer {
             scale: None,
             style: ClassStyle::Inline(Box::default()),
             label: None,
+            is_else: false,
         }],
         label: None,
         label_survival: mars_config::LabelSurvival::Independent,
@@ -242,6 +243,7 @@ fn layer_plan_parses_when_clauses_and_resolves_inline_style_ref() {
                 scale: None,
                 style: ClassStyle::Inline(Box::default()),
                 label: None,
+                is_else: false,
             },
             mars_config::Class {
                 name: "default".into(),
@@ -250,6 +252,7 @@ fn layer_plan_parses_when_clauses_and_resolves_inline_style_ref() {
                 scale: None,
                 style: ClassStyle::Inline(Box::default()),
                 label: None,
+                is_else: false,
             },
         ],
         label: None,
@@ -457,6 +460,7 @@ fn rejects_conflicting_layer_classes() {
         scale: None,
         style: ClassStyle::Inline(Box::default()),
         label: None,
+        is_else: false,
     }];
     let cfg = config_with(vec![l1, l2]);
     let err = build_bootstrap_plan(&cfg).unwrap_err();
@@ -562,6 +566,7 @@ fn class_label_lands_on_class_plan_with_scoped_style_ref() {
                 scale: None,
                 style: ClassStyle::Inline(Box::default()),
                 label: Some(inline.clone()),
+                is_else: false,
             },
             mars_config::Class {
                 name: "default".into(),
@@ -570,6 +575,7 @@ fn class_label_lands_on_class_plan_with_scoped_style_ref() {
                 scale: None,
                 style: ClassStyle::Inline(Box::default()),
                 label: None,
+                is_else: false,
             },
         ],
         label: Some(inline),

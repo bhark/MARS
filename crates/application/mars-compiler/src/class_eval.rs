@@ -51,21 +51,59 @@ fn attr_to_literal(v: AttrValue) -> Literal {
     }
 }
 
-/// walk classes top-down, first match wins. an entry with `None` is a
-/// catch-all. returns the class index, or `None` when no class matches
-/// (the renderer skips the feature). class index is bounded by `u16` so
-/// it fits the wire format of the class-assignment sidecar; we surface
-/// `None` for layers with `> u16::MAX` classes rather than truncate.
+/// one class's match predicate, evaluated top-down by [`assign_class`].
+/// kept as a flat enum so the eval loop branches once per class with no
+/// hidden allocations.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ClassPredicate {
+    /// typed `when:` expression; matches when eval returns `Bool(true)`.
+    When(Expr),
+    /// catch-all (no `when:`, not flagged else): always matches.
+    Always,
+    /// explicit "else" branch: matches only if no prior class matched. when
+    /// multiple else classes appear, only the first in source order fires
+    /// (it consumes the no-prior-match condition).
+    Else,
+}
+
+/// build a `ClassPredicate` from a `ClassPlan`'s pre-parsed `when` + the
+/// authored `is_else` flag. when both `when` and `is_else` are set the
+/// config validator already rejected the class, so this prefers `Else`
+/// defensively so the eval path stays deterministic if validation is ever
+/// bypassed.
 #[must_use]
-pub fn assign_class<A: AttributeAccess>(when_clauses: &[Option<Expr>], attrs: &A) -> Option<u16> {
-    for (idx, when) in when_clauses.iter().enumerate() {
+pub fn class_predicate_from_plan(when: &Option<Expr>, is_else: bool) -> ClassPredicate {
+    if is_else {
+        ClassPredicate::Else
+    } else {
+        match when {
+            Some(expr) => ClassPredicate::When(expr.clone()),
+            None => ClassPredicate::Always,
+        }
+    }
+}
+
+/// walk classes top-down, first match wins. `Always` always matches;
+/// `When(expr)` matches when the expression evaluates `true`; `Else` fires
+/// iff no prior class matched (a "fall-through" branch). returns the class
+/// index, or `None` when no class matches (the renderer skips the feature).
+/// class index is bounded by `u16` so it fits the wire format of the
+/// class-assignment sidecar; we surface `None` for layers with `> u16::MAX`
+/// classes rather than truncate.
+#[must_use]
+pub fn assign_class<A: AttributeAccess>(predicates: &[ClassPredicate], attrs: &A) -> Option<u16> {
+    for (idx, pred) in predicates.iter().enumerate() {
         let class_index: u16 = match u16::try_from(idx) {
             Ok(v) => v,
             Err(_) => return None,
         };
-        let matches = match when {
-            None => true,
-            Some(expr) => matches!(eval(expr, attrs), Ok(Literal::Bool(true))),
+        let matches = match pred {
+            ClassPredicate::Always => true,
+            ClassPredicate::When(expr) => matches!(eval(expr, attrs), Ok(Literal::Bool(true))),
+            // else takes the no-prior-match slot. since the loop returns on
+            // any prior match, reaching this arm implies all prior classes
+            // missed - so else fires unconditionally here.
+            ClassPredicate::Else => true,
         };
         if matches {
             return Some(class_index);

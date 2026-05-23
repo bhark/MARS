@@ -121,6 +121,7 @@ fn class_ref(style: &str) -> Class {
         scale: None,
         style: ClassStyle::Ref { name: style.to_owned() },
         label: None,
+        is_else: false,
     }
 }
 

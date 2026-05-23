@@ -121,6 +121,7 @@ pub(crate) fn class_inline(name: &str, when: Option<&str>) -> Class {
         scale: None,
         style: ClassStyle::Inline(Box::default()),
         label: None,
+        is_else: false,
     }
 }
 

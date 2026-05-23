@@ -176,5 +176,6 @@ pub(super) fn default_main_class() -> Class {
         scale: None,
         style: ClassStyle::Inline(Box::new(default_style())),
         label: None,
+        is_else: false,
     }
 }

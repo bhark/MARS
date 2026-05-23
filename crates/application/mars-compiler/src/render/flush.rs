@@ -9,7 +9,7 @@ use mars_artifact::{
 };
 use mars_types::{Bbox, DecimationLevel, DimensionTuple, HilbertKey, LayerSidecarEntry, PageEntry, PageId, PageKey};
 
-use crate::class_eval::{RowAttrs, assign_class};
+use crate::class_eval::{ClassPredicate, RowAttrs, assign_class, class_predicate_from_plan};
 use crate::external_sort::external_sort_page;
 use crate::memory_governor::MemoryGovernor;
 use crate::plan::{BindingPlan, LayerPlan};
@@ -187,9 +187,14 @@ pub(crate) fn filter_unmatched_rows(rows: Vec<KeyedRow>, layers: &[&LayerPlan]) 
         // everything; runtime stays defensive via the unstyled counter.
         return (rows, 0);
     }
-    let per_layer: Vec<Vec<Option<mars_expr::Expr>>> = layers
+    let per_layer: Vec<Vec<ClassPredicate>> = layers
         .iter()
-        .map(|l| l.classes.iter().map(|c| c.when.clone()).collect())
+        .map(|l| {
+            l.classes
+                .iter()
+                .map(|c| class_predicate_from_plan(&c.when, c.is_else))
+                .collect()
+        })
         .collect();
     let mut dropped: u64 = 0;
     let kept: Vec<KeyedRow> = rows

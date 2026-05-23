@@ -225,6 +225,38 @@ fn class_with_label_roundtrips_through_yaml() {
 }
 
 #[test]
+fn rejects_class_with_both_when_and_is_else() {
+    let mut cfg = minimal_config();
+    let mut l = layer("roads");
+    let mut c = class_inline("else", Some("kind = 'major'"));
+    c.is_else = true;
+    l.classes = vec![c];
+    cfg.layers = vec![l];
+    let err = validate(&mut cfg, Path::new(".")).unwrap_err();
+    match err {
+        ConfigError::Invalid(s) => {
+            assert!(
+                s.contains("when") && s.contains("is_else"),
+                "expected both-when-and-is_else error: {s}"
+            );
+        }
+        _ => panic!("unexpected error: {err:?}"),
+    }
+}
+
+#[test]
+fn accepts_class_marked_is_else_without_when() {
+    let mut cfg = minimal_config();
+    let mut l = layer("roads");
+    let main = class_inline("major", Some("kind = 'major'"));
+    let mut tail = class_inline("rest", None);
+    tail.is_else = true;
+    l.classes = vec![main, tail];
+    cfg.layers = vec![l];
+    validate(&mut cfg, Path::new(".")).expect("is_else without when should validate");
+}
+
+#[test]
 fn rejects_duplicate_class_names_within_layer() {
     let mut cfg = minimal_config();
     let mut l = layer("roads");

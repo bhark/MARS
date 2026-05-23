@@ -201,6 +201,7 @@ fn rule_to_class(
             passes: rule.passes.clone(),
         },
         label: rule_label_to_layer_label(rule),
+        is_else: false,
     }
 }
 

@@ -8,7 +8,7 @@ use mars_artifact::{ArtifactKind, ArtifactWriter, LabelCandidate, compute_conten
 use mars_style::{Colour, FillSpec};
 use mars_types::{Bbox, LayerSidecarEntry, LayerSidecarKind, PageEntry};
 
-use crate::class_eval::{LabelSpec, RowAttrs, assign_class, emit_label_candidate};
+use crate::class_eval::{ClassPredicate, LabelSpec, RowAttrs, assign_class, class_predicate_from_plan, emit_label_candidate};
 use crate::plan::{LayerPlan, LevelPlan};
 use crate::{CompilerError, Deps};
 
@@ -42,7 +42,11 @@ pub(super) async fn emit_layer_sidecars(
             .iter()
             .any(|c| c.fill_passes.iter().any(|f| matches!(f, Some(FillSpec::Computed(_)))));
 
-        let when_clauses: Vec<Option<mars_expr::Expr>> = layer.classes.iter().map(|c| c.when.clone()).collect();
+        let when_clauses: Vec<ClassPredicate> = layer
+            .classes
+            .iter()
+            .map(|c| class_predicate_from_plan(&c.when, c.is_else))
+            .collect();
         let LayerStyleRefs {
             style_refs_full,
             class_label_indices,

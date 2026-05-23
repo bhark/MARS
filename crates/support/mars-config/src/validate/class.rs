@@ -11,7 +11,20 @@ pub(super) fn validate_classes(layer: &Layer, styles: &BTreeMap<String, StyleEnt
         validate_class_style_ref(layer, class, styles)?;
         validate_class_passes(layer, class)?;
         validate_class_when(layer, class)?;
+        validate_class_else(layer, class)?;
         validate_class_scale(layer, class)?;
+    }
+    Ok(())
+}
+
+fn validate_class_else(layer: &Layer, class: &crate::model::Class) -> Result<(), ConfigError> {
+    // mutually exclusive: an "else" class fires only when no prior class
+    // matched, so a `when:` on the same class is contradictory.
+    if class.is_else && class.when.is_some() {
+        return Err(ConfigError::Invalid(format!(
+            "layer {} class {:?} sets both `when` and `is_else`; choose one",
+            layer.name, class.name
+        )));
     }
     Ok(())
 }

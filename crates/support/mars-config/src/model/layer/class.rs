@@ -29,6 +29,12 @@ pub struct Class {
     /// CLASS-level LABEL blocks.
     #[serde(default)]
     pub label: Option<LayerLabel>,
+    /// "Else" branch: fires only when no prior class (in source order)
+    /// matched. mutually exclusive with `when:` (validator rejects classes
+    /// that set both). Mirrors MapServer's `CLASS EXPRESSION /./` /
+    /// `EXPRESSION "*"` idiom and SLD's `ElseFilter`.
+    #[serde(default)]
+    pub is_else: bool,
 }
 
 /// Style attachment for a class. Wire form is internally tagged on `type:`:

@@ -255,6 +255,7 @@ fn layer_with_styles(name: &str, style_names: &[&str]) -> Layer {
             scale: None,
             style: ClassStyle::Ref { name: (*s).to_owned() },
             label: None,
+            is_else: false,
         })
         .collect();
     l

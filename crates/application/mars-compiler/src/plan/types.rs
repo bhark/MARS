@@ -5,7 +5,7 @@
 use mars_config::{MissingPagePolicy, SimplifierKind, SourceId};
 use mars_expr::{Expr, Template};
 use mars_style::{LabelStyle, LabelSurvival, Placement};
-use mars_types::{BindingId, CrsCode, DecimationLevel, DimensionSpec, LayerId, RasterLayerEntry};
+use mars_types::{BindingId, CrsCode, DecimationLevel, DimensionSpec, FeatureIdKind, LayerId, RasterLayerEntry};
 
 /// One (level, decimation rules) entry on a [`BindingPlan`].
 #[derive(Debug, Clone, PartialEq)]
@@ -69,6 +69,10 @@ pub struct BindingPlan {
     /// emitted row carries a bucketed `dim_tuple`. Empty for dimension-free
     /// bindings - dimension-free output is byte-identical to today.
     pub dimensions: Vec<DimensionSpec>,
+    /// Discriminator advertising which `FeatureId` variant rows on this
+    /// binding will carry. Defaults to `I64`; adapters that decode UUID /
+    /// text labels override this at bind time.
+    pub feature_id_kind: FeatureIdKind,
 }
 
 /// One pre-parsed class entry on a [`LayerPlan`]. `when` parses once at
@@ -86,6 +90,12 @@ pub struct BindingPlan {
 pub struct ClassPlan {
     pub name: String,
     pub when: Option<Expr>,
+    /// "else" branch: matches iff no prior class (in source order) matched.
+    /// mutually exclusive with `when:` at config-load time, so this and
+    /// `when` together describe three states: typed predicate (`when` set),
+    /// catch-all (`when` None, `is_else` false), and explicit-else
+    /// (`is_else` true).
+    pub is_else: bool,
     pub style_ref: String,
     pub label: Option<LayerLabelPlan>,
     /// per-pass fill specs lifted from the class's geometry style so the

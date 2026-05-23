@@ -46,6 +46,7 @@ pub(super) fn build_layer_plan(cfg: &Config, layer: &CfgLayer, binding_id: &Bind
         classes.push(ClassPlan {
             name: class.name.clone(),
             when,
+            is_else: class.is_else,
             style_ref,
             label,
             fill_passes,

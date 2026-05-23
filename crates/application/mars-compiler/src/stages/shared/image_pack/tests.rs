@@ -70,6 +70,7 @@ fn collect_from_inline_styles_is_sorted_and_dedup() {
             scale: None,
             style: ClassStyle::Inline(Box::new(style)),
             label: None,
+            is_else: false,
         }
     }
     let layer = Layer {

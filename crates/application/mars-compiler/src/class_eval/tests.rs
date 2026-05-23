@@ -11,7 +11,11 @@ fn feature(user_id: u64, geom: GeomKind, bbox: [f32; 4]) -> FeatureGeom {
 fn first_match_wins() {
     let when0 = parse("kind = 'major'").unwrap();
     let when1 = parse("kind = 'minor'").unwrap();
-    let clauses = vec![Some(when0), Some(when1), None];
+    let clauses = vec![
+        ClassPredicate::When(when0),
+        ClassPredicate::When(when1),
+        ClassPredicate::Always,
+    ];
 
     let row = vec![("kind".to_string(), AttrValue::String("minor".into()))];
     let attrs = RowAttrs::new(&row);
@@ -26,10 +30,57 @@ fn first_match_wins() {
 #[test]
 fn assign_class_returns_none_when_no_match_and_no_catch_all() {
     let when0 = parse("kind = 'major'").unwrap();
-    let clauses = vec![Some(when0)];
+    let clauses = vec![ClassPredicate::When(when0)];
     let row = vec![("kind".to_string(), AttrValue::String("minor".into()))];
     let attrs = RowAttrs::new(&row);
     assert_eq!(assign_class(&clauses, &attrs), None);
+}
+
+#[test]
+fn else_fires_when_no_prior_class_matched() {
+    let when0 = parse("kind = 'major'").unwrap();
+    let clauses = vec![ClassPredicate::When(when0), ClassPredicate::Else];
+    let row = vec![("kind".to_string(), AttrValue::String("minor".into()))];
+    let attrs = RowAttrs::new(&row);
+    assert_eq!(assign_class(&clauses, &attrs), Some(1));
+}
+
+#[test]
+fn else_does_not_fire_when_prior_class_matched() {
+    let when0 = parse("kind = 'major'").unwrap();
+    let clauses = vec![ClassPredicate::When(when0), ClassPredicate::Else];
+    let row = vec![("kind".to_string(), AttrValue::String("major".into()))];
+    let attrs = RowAttrs::new(&row);
+    // first-match-wins: the typed when matches before else is considered
+    assert_eq!(assign_class(&clauses, &attrs), Some(0));
+}
+
+#[test]
+fn only_first_else_in_source_order_fires() {
+    let when0 = parse("kind = 'major'").unwrap();
+    let clauses = vec![
+        ClassPredicate::When(when0),
+        ClassPredicate::Else,
+        ClassPredicate::Else,
+    ];
+    let row = vec![("kind".to_string(), AttrValue::String("minor".into()))];
+    let attrs = RowAttrs::new(&row);
+    assert_eq!(assign_class(&clauses, &attrs), Some(1));
+}
+
+#[test]
+fn class_predicate_from_plan_prefers_else_over_when() {
+    let expr = parse("a = 1").unwrap();
+    assert_eq!(class_predicate_from_plan(&None, true), ClassPredicate::Else);
+    assert_eq!(
+        class_predicate_from_plan(&Some(expr.clone()), true),
+        ClassPredicate::Else
+    );
+    assert_eq!(
+        class_predicate_from_plan(&Some(expr.clone()), false),
+        ClassPredicate::When(expr)
+    );
+    assert_eq!(class_predicate_from_plan(&None, false), ClassPredicate::Always);
 }
 
 #[test]

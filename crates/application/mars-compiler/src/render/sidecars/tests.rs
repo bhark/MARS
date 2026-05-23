@@ -13,6 +13,7 @@ fn layer_with_classes(name: &str, when_exprs: &[Option<&str>]) -> crate::plan::L
         .map(|(i, w)| crate::plan::ClassPlan {
             name: format!("c{i}"),
             when: w.map(|s| mars_expr::parse(s).unwrap()),
+            is_else: false,
             style_ref: format!("{name}__c{i}"),
             label: None,
             fill_passes: Vec::new(),
