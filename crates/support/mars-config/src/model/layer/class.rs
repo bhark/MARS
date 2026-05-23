@@ -32,8 +32,10 @@ pub struct Class {
     /// "Else" branch: fires only when no prior class (in source order)
     /// matched. mutually exclusive with `when:` (validator rejects classes
     /// that set both). Mirrors MapServer's `CLASS EXPRESSION /./` /
-    /// `EXPRESSION "*"` idiom and SLD's `ElseFilter`.
-    #[serde(default)]
+    /// `EXPRESSION "*"` idiom and SLD's `ElseFilter`. omitted on the wire
+    /// when false so existing configs and golden fixtures stay
+    /// byte-identical.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub is_else: bool,
 }
 

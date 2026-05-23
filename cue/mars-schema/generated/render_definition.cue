@@ -136,6 +136,16 @@ import "list"
 
 	// Layer class.
 	#Class: {
+		// "Else" branch: fires only when no prior class (in source order)
+		// matched. mutually exclusive with `when:` (validator rejects
+		// classes
+		// that set both). Mirrors MapServer's `CLASS EXPRESSION /./` /
+		// `EXPRESSION "*"` idiom and SLD's `ElseFilter`. omitted on the
+		// wire
+		// when false so existing configs and golden fixtures stay
+		// byte-identical.
+		is_else?: bool
+
 		// Per-class label override. When a class matches, this label
 		// fully
 		// replaces the layer-level `Layer.label` for the matched feature.
@@ -948,6 +958,12 @@ import "list"
 		// `Cache-Control: max-age=...` value on map image responses.
 		map_cache_max_age_seconds?: int & >=0
 
+		// Maximum number of collections per dataset map request. None =
+		// unlimited.
+		// Mirrors `WmsConfig::max_layers` semantics for the
+		// `GET /ogc/maps/map?collections=a,b,c` dataset endpoint.
+		max_collections?: null | int & >=0
+
 		// Maximum width or height in pixels per request. Adapter default
 		// applies
 		// when unset.
@@ -1530,7 +1546,27 @@ import "list"
 		// mapserver's `COMPOSITE OPACITY <n>`.
 		opacity?: null | number
 		stroke?: matchN(>=1, [#Colour, null])
+
+		// Per-segment polyline colours. When set together with
+		// `stroke_dasharray`, the renderer emits one stroke pass per
+		// colour with
+		// phase shifted by `k * cycle_len / N` so the N colours
+		// distribute
+		// evenly across the dash cycle (typical use: 2-colour railway
+		// pattern
+		// over a `[on, off]` dasharray). Ignored when `stroke_dasharray`
+		// is
+		// unset. Backward compatible: unset means single-colour stroke as
+		// before.
+		stroke_dash_colors?: null | [...#Colour]
 		stroke_dasharray?: null | [...number]
+
+		// Phase offset into the dash cycle in pixels. Forwarded to
+		// tiny-skia's
+		// `StrokeDash::new` dash_offset. ignored when `stroke_dasharray`
+		// is unset.
+		// mirrors svg `stroke-dashoffset`.
+		stroke_dashoffset_px?: null | number
 
 		// Marker stamp policy along the path. Each stamp uses
 		// `Style::marker`

@@ -24,6 +24,8 @@
                     5.0,
                     3.0
                   ],
+                  "stroke_dashoffset_px": null,
+                  "stroke_dash_colors": null,
                   "stroke_linecap": "round",
                   "stroke_linejoin": null,
                   "marker": null,

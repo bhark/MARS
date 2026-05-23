@@ -289,6 +289,16 @@ import "list"
 
 	// Layer class.
 	#Class: {
+		// "Else" branch: fires only when no prior class (in source order)
+		// matched. mutually exclusive with `when:` (validator rejects
+		// classes
+		// that set both). Mirrors MapServer's `CLASS EXPRESSION /./` /
+		// `EXPRESSION "*"` idiom and SLD's `ElseFilter`. omitted on the
+		// wire
+		// when false so existing configs and golden fixtures stay
+		// byte-identical.
+		is_else?: bool
+
 		// Per-class label override. When a class matches, this label
 		// fully
 		// replaces the layer-level `Layer.label` for the matched feature.
@@ -1217,15 +1227,27 @@ import "list"
 
 	// Observability settings.
 	#Observability: {
+		// Opt-in escape hatch: allow `debug_pprof_listen` to bind a
+		// non-loopback
+		// address. Off by default; setting `true` emits a WARN log at
+		// startup
+		// naming the explicit policy override. Use only when an external
+		// network
+		// policy or auth layer in front of MARS gates access to the pprof
+		// port.
+		debug_pprof_allow_non_loopback?: bool
+
 		// Debug profiling listen address (e.g. `127.0.0.1:9095`). When
 		// `Some` and
 		// the binary is built with the `pprof` cargo feature, the runtime
 		// binds
 		// a second listener exposing `/debug/pprof/profile` and
-		// `/debug/pprof/flamegraph`. Intended for cluster-internal access
-		// only;
-		// the operator is responsible for not exposing this address via
-		// Ingress.
+		// `/debug/pprof/flamegraph`. Validation refuses non-loopback
+		// addresses
+		// unless `debug_pprof_allow_non_loopback` is set; pprof reveals
+		// stack
+		// traces and memory layouts, so the default keeps it
+		// cluster-internal.
 		debug_pprof_listen?: null | string
 
 		// `json` or `text`.
@@ -1236,6 +1258,13 @@ import "list"
 
 		// Prometheus listen address.
 		metrics_listen?: null | string
+
+		// Register `mars_layer_render_seconds{layer}`. Off by default:
+		// layer is
+		// an unbounded label and dense catalogs balloon the time-series
+		// count.
+		// Enable for a diagnosis window, not as a steady-state setting.
+		per_layer_render_histogram?: bool
 
 		// OTLP tracing config.
 		tracing?: matchN(>=1, [#TracingConfig, null])
@@ -1300,6 +1329,12 @@ import "list"
 
 		// `Cache-Control: max-age=...` value on map image responses.
 		map_cache_max_age_seconds?: int & >=0
+
+		// Maximum number of collections per dataset map request. None =
+		// unlimited.
+		// Mirrors `WmsConfig::max_layers` semantics for the
+		// `GET /ogc/maps/map?collections=a,b,c` dataset endpoint.
+		max_collections?: null | int & >=0
 
 		// Maximum width or height in pixels per request. Adapter default
 		// applies
@@ -2038,7 +2073,27 @@ import "list"
 		// mapserver's `COMPOSITE OPACITY <n>`.
 		opacity?: null | number
 		stroke?: matchN(>=1, [#Colour, null])
+
+		// Per-segment polyline colours. When set together with
+		// `stroke_dasharray`, the renderer emits one stroke pass per
+		// colour with
+		// phase shifted by `k * cycle_len / N` so the N colours
+		// distribute
+		// evenly across the dash cycle (typical use: 2-colour railway
+		// pattern
+		// over a `[on, off]` dasharray). Ignored when `stroke_dasharray`
+		// is
+		// unset. Backward compatible: unset means single-colour stroke as
+		// before.
+		stroke_dash_colors?: null | [...#Colour]
 		stroke_dasharray?: null | [...number]
+
+		// Phase offset into the dash cycle in pixels. Forwarded to
+		// tiny-skia's
+		// `StrokeDash::new` dash_offset. ignored when `stroke_dasharray`
+		// is unset.
+		// mirrors svg `stroke-dashoffset`.
+		stroke_dashoffset_px?: null | number
 
 		// Marker stamp policy along the path. Each stamp uses
 		// `Style::marker`

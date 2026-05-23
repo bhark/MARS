@@ -177,6 +177,9 @@ _#SourceBindingCommon: {
 	style: #ClassStyle
 	// per-class label override.
 	label?: #LayerLabel
+	// "else" branch: matches only when no prior class did. mutually
+	// exclusive with `when:` (validated in rust).
+	is_else?: bool | *false
 }
 
 // style attachment for a class. tagged on `type:`.

@@ -71,6 +71,8 @@ fn styledef_to_style(st: &StyleDef) -> Style {
         stroke: st.stroke,
         stroke_width: st.stroke_width.map(ScaledSize::from_px),
         stroke_dasharray: st.stroke_dasharray.clone(),
+        stroke_dashoffset_px: None,
+        stroke_dash_colors: None,
         stroke_linecap: st.stroke_linecap.and_then(parse_line_cap),
         stroke_linejoin: st.stroke_linejoin.and_then(parse_line_join),
         marker: st.marker.as_ref().map(emit_marker_to_symbol),
@@ -239,6 +241,7 @@ pub(super) fn class_skel_to_class(cls: &ClassSkeleton) -> Class {
         },
         style,
         label: cls.label.as_ref().map(label_skel_to_layer_label),
+        is_else: false,
     }
 }
 
