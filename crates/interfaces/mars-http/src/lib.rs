@@ -78,7 +78,19 @@ mod wfs;
 #[cfg(test)]
 mod test_support;
 #[cfg(test)]
-mod tests;
+mod tests_cors;
+#[cfg(test)]
+mod tests_format_negotiation;
+#[cfg(test)]
+mod tests_health;
+#[cfg(test)]
+mod tests_metrics;
+#[cfg(test)]
+mod tests_ogc_disabled;
+#[cfg(test)]
+mod tests_wms;
+#[cfg(test)]
+mod tests_wmts;
 
 pub use capabilities_cache::{
     CapabilitiesBundle, CapabilitiesCache, RenderError, WfsCapabilitiesCache, WmsCapabilitiesCache,

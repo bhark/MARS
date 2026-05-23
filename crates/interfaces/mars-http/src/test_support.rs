@@ -14,8 +14,8 @@ use axum::body::Body;
 use axum::http::{Request, header};
 use axum::response::Response;
 use mars_config::{
-    ArtifactCache, ArtifactStore, Artifacts, Band, BindingKind, Compiler, Config, Interfaces, Layer, LayerOws,
-    LayerWms, Observability, PostgisBackend, Render, Scales, ServiceMeta, ServiceOp, Source, SourceBackend,
+    ArtifactCache, ArtifactStore, Artifacts, Band, BindingKind, Compiler, Config, CorsConfig, Interfaces, Layer,
+    LayerOws, LayerWms, Observability, PostgisBackend, Render, Scales, ServiceMeta, ServiceOp, Source, SourceBackend,
     SourceBinding, SourceId, TileMatrixLevel, TileMatrixSet,
 };
 use mars_features::FeatureSource;
@@ -32,6 +32,7 @@ use mars_types::{CrsCode, ImageFormat, LayerId, Manifest};
 use mars_wfs::WfsConfig;
 use mars_wms::{GfiTemplates, WmsConfig};
 use mars_wmts::WmtsConfig;
+use parking_lot::Mutex;
 use serde_json::Value;
 use tower::ServiceExt;
 
@@ -467,6 +468,141 @@ pub(crate) fn router_from_with_caps(
             ogc_features: cfgs.ogc_features,
             wfs: cfgs.wfs,
             feature_source: cfgs.feature_source,
+            cors: None,
+            gfi_templates: GfiTemplates::default(),
+            resolver: test_resolver(),
+        },
+        metrics,
+    )
+}
+
+// --- unit-suite helpers (manifest-less runtime, WMTS dk_25832 default) ---
+
+pub(crate) const WMS_VERSIONS: &[&str] = &["1.3.0", "1.1.1"];
+
+pub(crate) fn test_manifest() -> Arc<Manifest> {
+    Arc::new(Manifest::empty(1, "test"))
+}
+
+/// cache whose render closure reads `body` on every render. lets tests model
+/// manifest reload: mutate `body` then call `cache.invalidate`.
+pub(crate) fn mutable_cache(body: Arc<Mutex<String>>) -> Arc<CapabilitiesCache> {
+    let b = body;
+    Arc::new(CapabilitiesCache::new(test_manifest(), move |_m, _p| {
+        Ok(b.lock().clone())
+    }))
+}
+
+pub(crate) fn ready_state() -> RuntimeState {
+    RuntimeState::empty(1, "test")
+}
+
+/// build a `/wms?...` URI for a parametric test body. `extra` carries
+/// neutral logical keys (`"crs"`, `"i"`, `"j"`); rewritten to the
+/// version-appropriate wire keys (`"srs"`, `"x"`, `"y"`) under 1.1.1 so
+/// call sites read identically across versions.
+pub(crate) fn wms_uri(version: &str, request: &str, extra: &[(&str, &str)]) -> String {
+    let mut out = format!("/wms?service=WMS&version={version}&request={request}");
+    for (k, v) in extra {
+        let key = match (*k, version) {
+            ("crs", "1.1.1") => "srs",
+            ("i", "1.1.1") => "x",
+            ("j", "1.1.1") => "y",
+            _ => k,
+        };
+        out.push('&');
+        out.push_str(key);
+        out.push('=');
+        out.push_str(v);
+    }
+    out
+}
+
+/// router over a manifest-less runtime with the dk_25832 WMTS and all OGC
+/// surfaces disabled. the default scaffold for the unit suites.
+pub(crate) fn empty_router() -> Router {
+    router_with_cors(None)
+}
+
+pub(crate) fn router_with_cors(cors: Option<CorsConfig>) -> Router {
+    let metrics = Metrics::new().unwrap();
+    router(
+        empty_runtime(&metrics),
+        CapabilitiesBundle {
+            wms: WmsCapabilitiesCache {
+                v111: fixed_cache("<wmscaps111/>"),
+                v130: fixed_cache("<wmscaps/>"),
+            },
+            wmts: fixed_cache("<wmtscaps/>"),
+            wfs: None,
+        },
+        InterfacesConfig {
+            wms: test_wms_cfg(),
+            wmts: test_wmts_cfg_with("dk_25832"),
+            ogc_tiles: test_ogc_tiles_cfg_disabled(),
+            ogc_maps: test_ogc_maps_cfg_disabled(),
+            ogc_styles: test_ogc_styles_cfg_disabled(),
+            ogc_features: test_ogc_features_cfg_disabled(),
+            wfs: test_wfs_cfg_disabled(),
+            feature_source: None,
+            cors,
+            gfi_templates: GfiTemplates::default(),
+            resolver: test_resolver(),
+        },
+        metrics,
+    )
+}
+
+pub(crate) fn router_with_wms_cfg(wms_cfg: WmsConfig) -> Router {
+    let metrics = Metrics::new().unwrap();
+    router(
+        empty_runtime(&metrics),
+        CapabilitiesBundle {
+            wms: WmsCapabilitiesCache {
+                v111: fixed_cache("<wmscaps111/>"),
+                v130: fixed_cache("<wmscaps/>"),
+            },
+            wmts: fixed_cache("<wmtscaps/>"),
+            wfs: None,
+        },
+        InterfacesConfig {
+            wms: wms_cfg,
+            wmts: test_wmts_cfg_with("dk_25832"),
+            ogc_tiles: test_ogc_tiles_cfg_disabled(),
+            ogc_maps: test_ogc_maps_cfg_disabled(),
+            ogc_styles: test_ogc_styles_cfg_disabled(),
+            ogc_features: test_ogc_features_cfg_disabled(),
+            wfs: test_wfs_cfg_disabled(),
+            feature_source: None,
+            cors: None,
+            gfi_templates: GfiTemplates::default(),
+            resolver: test_resolver(),
+        },
+        metrics,
+    )
+}
+
+pub(crate) fn router_with_wmts_cfg(wmts_cfg: WmtsConfig) -> Router {
+    let metrics = Metrics::new().unwrap();
+    router(
+        empty_runtime(&metrics),
+        CapabilitiesBundle {
+            wms: WmsCapabilitiesCache {
+                v111: fixed_cache("<wmscaps111/>"),
+                v130: fixed_cache("<wmscaps/>"),
+            },
+            wmts: fixed_cache("<wmtscaps/>"),
+            wfs: None,
+        },
+        InterfacesConfig {
+            wms: test_wms_cfg(),
+            wmts: wmts_cfg,
+            ogc_tiles: test_ogc_tiles_cfg_disabled(),
+            ogc_maps: test_ogc_maps_cfg_disabled(),
+            ogc_styles: test_ogc_styles_cfg_disabled(),
+            ogc_features: test_ogc_features_cfg_disabled(),
+            wfs: test_wfs_cfg_disabled(),
+            feature_source: None,
             cors: None,
             gfi_templates: GfiTemplates::default(),
             resolver: test_resolver(),
