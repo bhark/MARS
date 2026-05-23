@@ -4,9 +4,6 @@
 //! `#rgba`), and the 147 SVG 1.1 named colours plus `transparent`. Named
 //! lookup is case-insensitive.
 
-// consumed by sibling lowering modules landed in parallel work packages.
-#![allow(dead_code)]
-
 use std::str::FromStr;
 
 use mars_style::Colour;

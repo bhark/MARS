@@ -7,9 +7,6 @@
 //! container-specific knobs (`PerpendicularOffset`, `GraphicStroke`,
 //! `Geometry`).
 
-// consumed by lower::polygon (A8) and bin/mars-import-sld (A10).
-#![allow(dead_code)]
-
 use mars_style::{Colour, LineCap, LineJoin, ScaledSize, StrokeGap, Style};
 
 use crate::ast;

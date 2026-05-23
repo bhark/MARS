@@ -15,9 +15,6 @@
 //! real-world fixtures the AST and this normaliser need to be lifted onto
 //! [`crate::svg_param`] in lockstep.
 
-// consumed by lower::point / lower::polygon as they land.
-#![allow(dead_code)]
-
 use mars_style::{Colour, MarkerShape, MarkerSymbol, NumericField, ScaledSize};
 
 use crate::ast;

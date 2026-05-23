@@ -11,9 +11,6 @@
 //! `CssParameter` during prefix stripping in [`crate::ast`], so we only see
 //! one shape at this layer.
 
-// consumed by sibling lowering modules landing in later packages.
-#![allow(dead_code)]
-
 use crate::ast;
 
 /// Normalised parameter-value body.

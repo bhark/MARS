@@ -8,9 +8,6 @@
 //! [`crate::lower::line::lower_stroke`] so the SVG-style stroke knobs live
 //! in one place.
 
-// consumed by lower::mod once A9 lands.
-#![allow(dead_code)]
-
 use mars_style::{Colour, FillPaint, Style};
 
 use crate::GeomKindHint;

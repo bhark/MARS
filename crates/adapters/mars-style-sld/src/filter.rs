@@ -11,10 +11,6 @@
 //!   operands) surface as [`SldError::Unsupported`] with a stable `what` tag
 //!   so the caller can demote to a warning if it wants lenient mode.
 
-// consumed by lower::* modules landing in A6-A9; ship the lowering surface
-// ahead of those consumers.
-#![allow(dead_code)]
-
 use mars_expr::{CmpOp, Expr, Literal, LogicOp};
 
 use crate::ast::{

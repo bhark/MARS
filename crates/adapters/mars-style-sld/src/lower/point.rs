@@ -12,9 +12,6 @@
 //! Drops `Geometry`, `AnchorPoint`, `Displacement` with stable-tag warnings;
 //! these are recoverable lossy mappings, not errors.
 
-// consumed by lower::mod once A9 lands.
-#![allow(dead_code)]
-
 use mars_style::{FillPaint, ScaledSize, Style};
 
 use crate::GeomKindHint;
