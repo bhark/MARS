@@ -3,15 +3,18 @@
 use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
 
+use mars_features::FeatureSource;
 use mars_observability::Metrics;
+use mars_ogc_features::OgcFeaturesConfig;
 use mars_ogc_maps::OgcMapsConfig;
 use mars_ogc_styles::OgcStylesConfig;
 use mars_ogc_tiles::OgcTilesConfig;
 use mars_runtime::Runtime;
+use mars_wfs::WfsConfig;
 use mars_wms::{GfiTemplates, WmsConfig};
 use mars_wmts::WmtsConfig;
 
-use crate::capabilities_cache::{CapabilitiesBundle, WmsCapabilitiesCache};
+use crate::capabilities_cache::{CapabilitiesBundle, WfsCapabilitiesCache, WmsCapabilitiesCache};
 
 /// Capabilities document with a precomputed strong ETag. `body` is held as
 /// `Bytes` so the per-request response can clone a refcount instead of the
@@ -39,11 +42,16 @@ pub struct AppState {
     pub(crate) runtime: Arc<Runtime>,
     pub(crate) wms_capabilities: WmsCapabilitiesCache,
     pub(crate) wmts_capabilities: Arc<crate::capabilities_cache::CapabilitiesCache>,
+    /// WFS 2.0.0 capabilities cache. `None` when WFS is disabled at router
+    /// construction; the handler then short-circuits to a typed exception.
+    pub(crate) wfs_capabilities: Option<WfsCapabilitiesCache>,
     pub(crate) wms_cfg: Arc<WmsConfig>,
     pub(crate) wmts_cfg: Arc<WmtsConfig>,
     pub(crate) ogc_tiles_cfg: Arc<OgcTilesConfig>,
     pub(crate) ogc_styles_cfg: Arc<OgcStylesConfig>,
     pub(crate) ogc_maps_cfg: Arc<OgcMapsConfig>,
+    pub(crate) ogc_features_cfg: Arc<OgcFeaturesConfig>,
+    pub(crate) wfs_cfg: Arc<WfsConfig>,
     /// Stable per-config component of every tile ETag. Combined with the
     /// runtime's current manifest version inside the tile handler. Set once
     /// at router construction.
@@ -52,6 +60,10 @@ pub struct AppState {
     /// runtime's current manifest version inside the map handler.
     pub(crate) ogc_maps_config_etag_seed: u64,
     pub(crate) gfi_templates: Arc<GfiTemplates>,
+    /// Live `FeatureSource` adapter for WFS / OGC API - Features. `None`
+    /// when neither protocol is enabled; the router does not mount the
+    /// matching routes in that case.
+    pub(crate) feature_source: Option<Arc<dyn FeatureSource>>,
     pub(crate) metrics: Metrics,
     pub(crate) request_counter: Arc<AtomicU64>,
 }
@@ -65,6 +77,7 @@ impl AppState {
         CapabilitiesBundle {
             wms: self.wms_capabilities.clone(),
             wmts: self.wmts_capabilities.clone(),
+            wfs: self.wfs_capabilities.clone(),
         }
     }
 }

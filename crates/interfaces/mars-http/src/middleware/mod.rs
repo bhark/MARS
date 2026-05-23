@@ -37,10 +37,18 @@ fn interface_label(path: &str) -> &'static str {
         "metrics"
     } else if path.starts_with("/ogc/tiles") {
         "ogc-tiles"
+    } else if path.starts_with("/ogc/maps") {
+        "ogc-maps"
+    } else if path.starts_with("/ogc/styles") {
+        "ogc-styles"
+    } else if path.starts_with("/ogc/features") {
+        "ogc-features"
     } else if path.starts_with("/wms") {
         "wms"
     } else if path.starts_with("/wmts") {
         "wmts"
+    } else if path.starts_with("/wfs") {
+        "wfs"
     } else {
         "other"
     }

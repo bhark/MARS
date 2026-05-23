@@ -127,6 +127,28 @@ impl WmsCapabilitiesCache {
     }
 }
 
+/// Per-version WFS caches. Phase 1 ships 2.0.0 only; the wrapper exists so
+/// adding 1.1.0 / 1.0.0 is a one-field extension matching the WMS shape.
+#[derive(Clone)]
+pub struct WfsCapabilitiesCache {
+    pub v200: Arc<CapabilitiesCache>,
+}
+
+impl WfsCapabilitiesCache {
+    /// Pick the cache for `version`.
+    #[must_use]
+    pub fn for_version(&self, version: mars_wfs::WfsVersion) -> &CapabilitiesCache {
+        match version {
+            mars_wfs::WfsVersion::V200 => &self.v200,
+        }
+    }
+
+    /// Drop all cached docs and swap in `new_manifest`.
+    pub fn invalidate(&self, new_manifest: Arc<Manifest>) {
+        self.v200.invalidate(new_manifest);
+    }
+}
+
 /// Bundle of per-protocol caches threaded into [`crate::serve`]. Mirrors
 /// the previous `CapabilitiesBundle` shape so the public surface stays
 /// recognisable.
@@ -134,6 +156,9 @@ impl WmsCapabilitiesCache {
 pub struct CapabilitiesBundle {
     pub wms: WmsCapabilitiesCache,
     pub wmts: Arc<CapabilitiesCache>,
+    /// WFS 2.0.0 capabilities cache. `None` disables the WFS endpoint at
+    /// router construction; matching `interfaces.wfs.enabled: false`.
+    pub wfs: Option<WfsCapabilitiesCache>,
 }
 
 impl CapabilitiesBundle {
@@ -141,7 +166,10 @@ impl CapabilitiesBundle {
     /// manifest. Called by the rebuild loop on each manifest reload.
     pub fn invalidate(&self, new_manifest: Arc<Manifest>) {
         self.wms.invalidate(new_manifest.clone());
-        self.wmts.invalidate(new_manifest);
+        self.wmts.invalidate(new_manifest.clone());
+        if let Some(wfs) = &self.wfs {
+            wfs.invalidate(new_manifest);
+        }
     }
 }
 

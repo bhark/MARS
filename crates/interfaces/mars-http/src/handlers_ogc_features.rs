@@ -1,0 +1,501 @@
+//! OGC API - Features 1.0 handlers. Each handler hands off to the pure
+//! builder / resolver in `mars-ogc-features`, then frames the response with
+//! the right MIME (GeoJSON, GML 3.2, HTML, problem+json) and applies
+//! ETag + Cache-Control validators.
+//!
+//! Items + Item are the only paths that touch the live `FeatureSource`;
+//! metadata endpoints render straight from `Config` + `Manifest`.
+
+use axum::extract::{Extension, Path, RawQuery, State};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::response::{IntoResponse, Redirect, Response};
+use mars_features::RowBytes;
+use mars_ogc_features as ogc;
+use mars_runtime::RuntimeError;
+use mars_types::CrsCode;
+use tracing::Instrument;
+
+use crate::errors_ogc_features::{
+    ogc_features_collection_not_found, ogc_features_error_response, ogc_features_feature_not_found,
+    ogc_features_service_unavailable,
+};
+use crate::handlers_wfs::{reproject_rows, resolve_port_binding};
+use crate::middleware::{ResolvedPublicUrl, request_id};
+use crate::ogc_features_cache::{apply_validators, body_etag, if_none_match_hits, not_modified_response};
+use crate::state::AppState;
+
+/// 308 redirect from `/ogc/features` to `/ogc/features/`.
+pub async fn handle_ogc_features_landing_redirect() -> Redirect {
+    Redirect::permanent("/ogc/features/")
+}
+
+pub async fn handle_ogc_features_landing(
+    State(state): State<AppState>,
+    Extension(public): Extension<ResolvedPublicUrl>,
+    headers: HeaderMap,
+) -> Response {
+    let req_id = request_id(&state, &headers);
+    let span = tracing::info_span!("ogc_features_landing", req_id = %req_id);
+    async move {
+        let Some(rs) = state.runtime.current_state() else {
+            return ogc_features_service_unavailable("service not ready");
+        };
+        let cfg = match rs.config_or_err() {
+            Ok(c) => c,
+            Err(_) => return ogc_features_service_unavailable("service not ready"),
+        };
+        let base = public.url.join("/ogc/features");
+        let body = ogc::build_landing_json(cfg, &state.ogc_features_cfg, &base);
+        metadata_json_response(
+            &state,
+            &headers,
+            body,
+            state.ogc_features_cfg.metadata_cache_max_age_seconds,
+        )
+    }
+    .instrument(span)
+    .await
+}
+
+pub async fn handle_ogc_features_conformance(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let req_id = request_id(&state, &headers);
+    let span = tracing::info_span!("ogc_features_conformance", req_id = %req_id);
+    async move {
+        let body = ogc::build_conformance_json(&state.ogc_features_cfg);
+        metadata_json_response(
+            &state,
+            &headers,
+            body,
+            state.ogc_features_cfg.metadata_cache_max_age_seconds,
+        )
+    }
+    .instrument(span)
+    .await
+}
+
+pub async fn handle_ogc_features_collections(
+    State(state): State<AppState>,
+    Extension(public): Extension<ResolvedPublicUrl>,
+    headers: HeaderMap,
+) -> Response {
+    let req_id = request_id(&state, &headers);
+    let span = tracing::info_span!("ogc_features_collections", req_id = %req_id);
+    async move {
+        let Some(rs) = state.runtime.current_state() else {
+            return ogc_features_service_unavailable("service not ready");
+        };
+        let cfg = match rs.config_or_err() {
+            Ok(c) => c,
+            Err(_) => return ogc_features_service_unavailable("service not ready"),
+        };
+        let base = public.url.join("/ogc/features");
+        let body = ogc::build_collections_json(cfg, &state.ogc_features_cfg, &rs.manifest, &base);
+        metadata_json_response(
+            &state,
+            &headers,
+            body,
+            state.ogc_features_cfg.metadata_cache_max_age_seconds,
+        )
+    }
+    .instrument(span)
+    .await
+}
+
+pub async fn handle_ogc_features_collection(
+    State(state): State<AppState>,
+    Extension(public): Extension<ResolvedPublicUrl>,
+    Path(collection_id): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    let req_id = request_id(&state, &headers);
+    let span = tracing::info_span!("ogc_features_collection", req_id = %req_id);
+    async move {
+        let Some(rs) = state.runtime.current_state() else {
+            return ogc_features_service_unavailable("service not ready");
+        };
+        let cfg = match rs.config_or_err() {
+            Ok(c) => c,
+            Err(_) => return ogc_features_service_unavailable("service not ready"),
+        };
+        let base = public.url.join("/ogc/features");
+        match ogc::build_collection_json(cfg, &state.ogc_features_cfg, &rs.manifest, &base, &collection_id) {
+            Some(body) => metadata_json_response(
+                &state,
+                &headers,
+                body,
+                state.ogc_features_cfg.metadata_cache_max_age_seconds,
+            ),
+            None => ogc_features_collection_not_found(&collection_id),
+        }
+    }
+    .instrument(span)
+    .await
+}
+
+pub async fn handle_ogc_features_queryables(
+    State(state): State<AppState>,
+    Extension(public): Extension<ResolvedPublicUrl>,
+    Path(collection_id): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    let req_id = request_id(&state, &headers);
+    let span = tracing::info_span!("ogc_features_queryables", req_id = %req_id);
+    async move {
+        let Some(rs) = state.runtime.current_state() else {
+            return ogc_features_service_unavailable("service not ready");
+        };
+        let cfg = match rs.config_or_err() {
+            Ok(c) => c,
+            Err(_) => return ogc_features_service_unavailable("service not ready"),
+        };
+        let base = public.url.join("/ogc/features");
+        match ogc::build_queryables_json(cfg, &base, &collection_id) {
+            Some(body) => metadata_json_response(
+                &state,
+                &headers,
+                body,
+                state.ogc_features_cfg.metadata_cache_max_age_seconds,
+            ),
+            None => ogc_features_collection_not_found(&collection_id),
+        }
+    }
+    .instrument(span)
+    .await
+}
+
+pub async fn handle_ogc_features_schema(
+    State(state): State<AppState>,
+    Extension(public): Extension<ResolvedPublicUrl>,
+    Path(collection_id): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    let req_id = request_id(&state, &headers);
+    let span = tracing::info_span!("ogc_features_schema", req_id = %req_id);
+    async move {
+        let Some(rs) = state.runtime.current_state() else {
+            return ogc_features_service_unavailable("service not ready");
+        };
+        let cfg = match rs.config_or_err() {
+            Ok(c) => c,
+            Err(_) => return ogc_features_service_unavailable("service not ready"),
+        };
+        let base = public.url.join("/ogc/features");
+        match ogc::build_schema_json(cfg, &base, &collection_id) {
+            Some(body) => metadata_json_response(
+                &state,
+                &headers,
+                body,
+                state.ogc_features_cfg.metadata_cache_max_age_seconds,
+            ),
+            None => ogc_features_collection_not_found(&collection_id),
+        }
+    }
+    .instrument(span)
+    .await
+}
+
+pub async fn handle_ogc_features_items(
+    State(state): State<AppState>,
+    Extension(public): Extension<ResolvedPublicUrl>,
+    Path(collection_id): Path<String>,
+    RawQuery(raw_query): RawQuery,
+    headers: HeaderMap,
+) -> Response {
+    let req_id = request_id(&state, &headers);
+    let span = tracing::info_span!("ogc_features_items", req_id = %req_id);
+    async move {
+        let raw = raw_query.unwrap_or_default();
+        let path = match ogc::parse_items_path(&collection_id) {
+            Ok(p) => p,
+            Err(e) => return ogc_features_error_response(&e),
+        };
+        let query = match ogc::parse_items_query(&raw) {
+            Ok(q) => q,
+            Err(e) => return ogc_features_error_response(&e),
+        };
+        let Some(rs) = state.runtime.current_state() else {
+            return ogc_features_service_unavailable("service not ready");
+        };
+        let cfg = match rs.config_or_err() {
+            Ok(c) => c,
+            Err(_) => return ogc_features_service_unavailable("service not ready"),
+        };
+        let base = public.url.join("/ogc/features");
+        let resolved = match ogc::resolve_items(&path, query, cfg, &state.ogc_features_cfg, &base) {
+            Ok(r) => r,
+            Err(e) => return ogc_features_error_response(&e),
+        };
+
+        let Some(feature_source) = state.feature_source.as_ref() else {
+            return ogc_features_service_unavailable("features endpoint not enabled");
+        };
+
+        let (binding, native_crs) = match resolve_port_binding(cfg, &resolved.layer) {
+            Ok(b) => b,
+            Err(_) => return ogc_features_collection_not_found(&collection_id),
+        };
+
+        let started = std::time::Instant::now();
+        let page = match feature_source.query_items(&binding, &resolved.query).await {
+            Ok(p) => p,
+            Err(e) => {
+                tracing::error!(error = %e, "ogc_features query_items failed");
+                return ogc_features_error_response(&ogc::OgcFeaturesError::NotImplemented {
+                    what: format!("feature backend: {e}"),
+                });
+            }
+        };
+        let _query_duration = started.elapsed();
+
+        let rows = match reproject_rows(page.rows, &native_crs, &resolved.query.crs_out) {
+            Ok(r) => r,
+            Err(detail) => {
+                tracing::error!(detail, "ogc_features reproject failed");
+                return ogc_features_error_response(&ogc::OgcFeaturesError::NotImplemented {
+                    what: format!("reproject: {detail}"),
+                });
+            }
+        };
+
+        match resolved.format {
+            ogc::parse::FeaturesOutputFormat::GeoJson => emit_items_geojson(
+                &state,
+                &headers,
+                rows,
+                page.matched_total,
+                &resolved.query.crs_out,
+                &resolved.links,
+            ),
+            ogc::parse::FeaturesOutputFormat::Gml32 => emit_items_gml32(
+                &state,
+                &headers,
+                &collection_id,
+                rows,
+                page.matched_total,
+                &resolved.query.crs_out,
+            ),
+            ogc::parse::FeaturesOutputFormat::Html => {
+                let body = ogc::html::render_items_html(&base, &collection_id, &rows);
+                html_response(&state, &headers, body)
+            }
+        }
+    }
+    .instrument(span)
+    .await
+}
+
+pub async fn handle_ogc_features_item(
+    State(state): State<AppState>,
+    Extension(public): Extension<ResolvedPublicUrl>,
+    Path((collection_id, feature_id)): Path<(String, String)>,
+    RawQuery(raw_query): RawQuery,
+    headers: HeaderMap,
+) -> Response {
+    let req_id = request_id(&state, &headers);
+    let span = tracing::info_span!("ogc_features_item", req_id = %req_id);
+    async move {
+        let raw = raw_query.unwrap_or_default();
+        let path = match ogc::parse_item_path(&collection_id, &feature_id) {
+            Ok(p) => p,
+            Err(e) => return ogc_features_error_response(&e),
+        };
+        let query = match ogc::parse_items_query(&raw) {
+            Ok(q) => q,
+            Err(e) => return ogc_features_error_response(&e),
+        };
+        let Some(rs) = state.runtime.current_state() else {
+            return ogc_features_service_unavailable("service not ready");
+        };
+        let cfg = match rs.config_or_err() {
+            Ok(c) => c,
+            Err(_) => return ogc_features_service_unavailable("service not ready"),
+        };
+        let resolved = match ogc::resolve_item(&path, query.format, cfg, &state.ogc_features_cfg) {
+            Ok(r) => r,
+            Err(e) => return ogc_features_error_response(&e),
+        };
+
+        let Some(feature_source) = state.feature_source.as_ref() else {
+            return ogc_features_service_unavailable("features endpoint not enabled");
+        };
+
+        let id_int: i64 = match resolved.feature_id.parse() {
+            Ok(n) => n,
+            Err(_) => return ogc_features_feature_not_found(&collection_id, &feature_id),
+        };
+
+        let (binding, native_crs) = match resolve_port_binding(cfg, &resolved.layer) {
+            Ok(b) => b,
+            Err(_) => return ogc_features_collection_not_found(&collection_id),
+        };
+
+        let row = match feature_source.get_item(&binding, id_int).await {
+            Ok(Some(r)) => r,
+            Ok(None) => return ogc_features_feature_not_found(&collection_id, &feature_id),
+            Err(e) => {
+                tracing::error!(error = %e, "ogc_features get_item failed");
+                return ogc_features_error_response(&ogc::OgcFeaturesError::NotImplemented {
+                    what: format!("feature backend: {e}"),
+                });
+            }
+        };
+
+        let crs_out = query.crs.clone().unwrap_or_else(|| native_crs.clone());
+        let rows = match reproject_rows(vec![row], &native_crs, &crs_out) {
+            Ok(r) => r,
+            Err(detail) => {
+                tracing::error!(detail, "ogc_features reproject failed");
+                return ogc_features_error_response(&ogc::OgcFeaturesError::NotImplemented {
+                    what: format!("reproject: {detail}"),
+                });
+            }
+        };
+        let row = match rows.into_iter().next() {
+            Some(r) => r,
+            None => return ogc_features_feature_not_found(&collection_id, &feature_id),
+        };
+
+        // resolve format the same way items does so f=html / accept negotiation
+        // stays consistent.
+        let base = public.url.join("/ogc/features");
+        match resolved.format {
+            ogc::parse::FeaturesOutputFormat::GeoJson => emit_single_feature_geojson(&state, &headers, &row),
+            ogc::parse::FeaturesOutputFormat::Gml32 => {
+                emit_single_feature_gml32(&state, &headers, &collection_id, &row, &crs_out)
+            }
+            ogc::parse::FeaturesOutputFormat::Html => {
+                let body = ogc::html::render_items_html(&base, &collection_id, &[row]);
+                html_response(&state, &headers, body)
+            }
+        }
+    }
+    .instrument(span)
+    .await
+}
+
+// ----- emit helpers -----
+
+fn emit_items_geojson(
+    state: &AppState,
+    headers: &HeaderMap,
+    rows: Vec<RowBytes>,
+    total: Option<u64>,
+    crs_out: &CrsCode,
+    links: &[mars_ogc_features::dto::links::Link],
+) -> Response {
+    let mut buf = Vec::with_capacity(rows.len() * 256);
+    if let Err(e) =
+        mars_ogc_features::encode::geojson::write_feature_collection_geojson(&mut buf, rows, total, crs_out, links)
+    {
+        tracing::error!(error = %e, "ogc_features geojson encode failed");
+        return (StatusCode::INTERNAL_SERVER_ERROR, "encode failed").into_response();
+    }
+    body_response(
+        state,
+        headers,
+        buf,
+        mars_ogc_common::media::MEDIA_GEOJSON,
+        state.ogc_features_cfg.items_cache_max_age_seconds,
+    )
+}
+
+fn emit_items_gml32(
+    state: &AppState,
+    headers: &HeaderMap,
+    type_name: &str,
+    rows: Vec<RowBytes>,
+    total: Option<u64>,
+    crs_out: &CrsCode,
+) -> Response {
+    let mut buf = Vec::with_capacity(rows.len() * 256);
+    if let Err(e) =
+        mars_ogc_features::encode::gml32::write_feature_collection_gml32(&mut buf, type_name, rows, total, crs_out)
+    {
+        tracing::error!(error = %e, "ogc_features gml encode failed");
+        return (StatusCode::INTERNAL_SERVER_ERROR, "encode failed").into_response();
+    }
+    body_response(
+        state,
+        headers,
+        buf,
+        mars_ogc_common::media::MEDIA_GML32,
+        state.ogc_features_cfg.items_cache_max_age_seconds,
+    )
+}
+
+fn emit_single_feature_geojson(state: &AppState, headers: &HeaderMap, row: &RowBytes) -> Response {
+    let mut buf: Vec<u8> = Vec::with_capacity(512);
+    if let Err(e) = mars_ogc_features::encode::geojson::write_feature(&mut buf, row) {
+        tracing::error!(error = %e, "ogc_features single-feature geojson encode failed");
+        return (StatusCode::INTERNAL_SERVER_ERROR, "encode failed").into_response();
+    }
+    body_response(
+        state,
+        headers,
+        buf,
+        mars_ogc_common::media::MEDIA_GEOJSON,
+        state.ogc_features_cfg.items_cache_max_age_seconds,
+    )
+}
+
+fn emit_single_feature_gml32(
+    state: &AppState,
+    headers: &HeaderMap,
+    type_name: &str,
+    row: &RowBytes,
+    crs_out: &CrsCode,
+) -> Response {
+    let mut buf: Vec<u8> = Vec::with_capacity(512);
+    if let Err(e) = mars_wfs::encode::gml32::write_feature(&mut buf, type_name, row, crs_out) {
+        tracing::error!(error = %e, "ogc_features single-feature gml encode failed");
+        return (StatusCode::INTERNAL_SERVER_ERROR, "encode failed").into_response();
+    }
+    body_response(
+        state,
+        headers,
+        buf,
+        mars_ogc_common::media::MEDIA_GML32,
+        state.ogc_features_cfg.items_cache_max_age_seconds,
+    )
+}
+
+fn metadata_json_response(state: &AppState, headers: &HeaderMap, body: serde_json::Value, max_age: u32) -> Response {
+    let bytes = serde_json::to_vec(&body).unwrap_or_else(|_| b"null".to_vec());
+    body_response(state, headers, bytes, "application/json", max_age)
+}
+
+fn html_response(state: &AppState, headers: &HeaderMap, body: String) -> Response {
+    body_response(
+        state,
+        headers,
+        body.into_bytes(),
+        mars_ogc_common::media::MEDIA_HTML,
+        state.ogc_features_cfg.items_cache_max_age_seconds,
+    )
+}
+
+/// Frame a response body with strong body-hash ETag, content-type, and
+/// Cache-Control; short-circuit 304 on If-None-Match.
+fn body_response(state: &AppState, headers: &HeaderMap, body: Vec<u8>, mime: &str, max_age: u32) -> Response {
+    let _ = state; // reserved for metric / observability hooks
+    let etag = body_etag(&body);
+    if if_none_match_hits(headers, &etag) {
+        return not_modified_response(&etag, max_age);
+    }
+    let mut resp = (StatusCode::OK, body).into_response();
+    let h = resp.headers_mut();
+    if let Ok(v) = HeaderValue::from_str(mime) {
+        h.insert(header::CONTENT_TYPE, v);
+    }
+    apply_validators(h, &etag, max_age);
+    resp
+}
+
+// helper used by tests + future GFI parity if needed.
+#[allow(dead_code)]
+pub(crate) fn rt_err_label(e: &RuntimeError) -> &'static str {
+    match e {
+        RuntimeError::NotReady => "not_ready",
+        _ => "other",
+    }
+}

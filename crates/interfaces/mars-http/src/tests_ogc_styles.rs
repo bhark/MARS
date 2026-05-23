@@ -98,6 +98,32 @@ fn empty_runtime(metrics: &Metrics) -> Arc<Runtime> {
     }))
 }
 
+fn test_ogc_features_cfg() -> mars_ogc_features::OgcFeaturesConfig {
+    mars_ogc_features::OgcFeaturesConfig {
+        enabled: false,
+        formats: Vec::new(),
+        default_format: None,
+        max_features: 10_000,
+        count_default: 1_000,
+        declared_crs: Vec::new(),
+        metadata_cache_max_age_seconds: 300,
+        items_cache_max_age_seconds: 60,
+        html: true,
+    }
+}
+
+fn test_wfs_cfg() -> mars_wfs::WfsConfig {
+    mars_wfs::WfsConfig {
+        enabled: false,
+        versions: vec!["2.0.0".to_owned()],
+        formats: vec!["application/geo+json".to_owned()],
+        default_format: None,
+        max_features: 10_000,
+        count_default: 1_000,
+        declared_crs: Vec::new(),
+    }
+}
+
 fn test_wms_cfg() -> WmsConfig {
     WmsConfig {
         allowlist_crs: vec![CrsCode::new("EPSG:25832")],

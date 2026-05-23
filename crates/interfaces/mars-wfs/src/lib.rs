@@ -27,7 +27,7 @@ pub use parse::{
     DescribeFeatureTypeParams, DescribeStoredQueriesParams, GetCapabilitiesParams, GetFeatureParams,
     GetPropertyValueParams, WfsRequest, parse_request, version_for_error_response,
 };
-pub use prepare::{ResolvedGetFeature, resolve_get_feature};
+pub use prepare::{ResolvedGetFeature, ResolvedLayerQuery, resolve_get_feature};
 
 /// WFS protocol version negotiated for a single request. Only 2.0.0 is
 /// implemented; 1.0.0 and 1.1.0 wire forms reject at parse time with a

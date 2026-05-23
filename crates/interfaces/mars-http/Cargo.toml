@@ -22,7 +22,12 @@ mars-wmts          = { workspace = true }
 mars-ogc-tiles     = { workspace = true }
 mars-ogc-maps      = { workspace = true }
 mars-ogc-styles    = { workspace = true }
+mars-ogc-features  = { workspace = true }
+mars-ogc-common    = { workspace = true }
 mars-ows-common    = { workspace = true }
+mars-features      = { workspace = true }
+mars-source        = { workspace = true }
+mars-wfs           = { workspace = true }
 mars-style         = { workspace = true }
 mars-types         = { workspace = true }
 mars-observability = { workspace = true }
@@ -48,3 +53,4 @@ mars-render-port   = { workspace = true }
 mars-store         = { workspace = true }
 mars-test-support  = { workspace = true }
 serde_yaml_ng      = { workspace = true }
+async-trait        = { workspace = true }

@@ -4,7 +4,7 @@
 
 mod get_feature;
 
-pub use get_feature::{ResolvedGetFeature, resolve_get_feature};
+pub use get_feature::{ResolvedGetFeature, ResolvedLayerQuery, resolve_get_feature};
 
 #[cfg(test)]
 mod tests;
