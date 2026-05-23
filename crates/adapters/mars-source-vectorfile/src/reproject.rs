@@ -27,7 +27,7 @@ const WKB_GEOMETRYCOLLECTION: u32 = 7;
 
 /// Reproject a WKB geometry. Returns a fresh `Bytes` with all coordinate
 /// pairs transformed; structure (rings, parts) is preserved verbatim.
-pub fn reproject_wkb(wkb: &[u8], xform: &Transformer) -> Result<Bytes, ReprojectError> {
+pub(crate) fn reproject_wkb(wkb: &[u8], xform: &Transformer) -> Result<Bytes, ReprojectError> {
     // collect all (x,y) into one flat buffer, transform in one ffi call,
     // then write a fresh wkb with the new coords stitched back in. avoids
     // per-point ffi hops on large rings.
@@ -40,7 +40,7 @@ pub fn reproject_wkb(wkb: &[u8], xform: &Transformer) -> Result<Bytes, Reproject
 }
 
 /// Resolve a transformer for `from -> to`. Wraps `mars_proj::cached_transformer`.
-pub fn transformer(from: &CrsCode, to: &CrsCode) -> Result<Rc<Transformer>, ReprojectError> {
+pub(crate) fn transformer(from: &CrsCode, to: &CrsCode) -> Result<Rc<Transformer>, ReprojectError> {
     mars_proj::cached_transformer(from, to).map_err(ReprojectError::Proj)
 }
 

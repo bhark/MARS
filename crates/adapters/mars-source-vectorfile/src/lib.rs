@@ -42,12 +42,12 @@ use futures_core::stream::BoxStream;
 use mars_source::{BindingHealth, RowBytes, Source, SourceBinding, SourceCollectionId, SourceError};
 use mars_types::CrsCode;
 
-pub mod cache;
-pub mod decoder;
-pub mod error;
-pub mod fetch;
-pub mod fragment;
-pub mod reproject;
+pub(crate) mod cache;
+pub(crate) mod decoder;
+pub(crate) mod error;
+pub(crate) mod fetch;
+pub(crate) mod fragment;
+pub(crate) mod reproject;
 
 pub use error::VectorFileError;
 
@@ -182,8 +182,6 @@ impl Source for VectorFileSource {
         collections: &[SourceCollectionId],
     ) -> Result<Vec<BindingHealth>, SourceError> {
         // adapter has no notion of publication membership; report all healthy.
-        // wiring the URI map at construct time and HEADing each here is the
-        // upgrade path once the bin-shared factory threads bindings through.
         Ok(collections.iter().cloned().map(BindingHealth::Healthy).collect())
     }
 }

@@ -22,7 +22,7 @@ use crate::error::VectorFileError;
 
 /// Per-`(scheme, authority)` ObjectStore cache. Resolves a new backend
 /// on first use of a host and reuses it for subsequent fetches.
-pub struct Fetcher {
+pub(crate) struct Fetcher {
     stores: RwLock<HashMap<StoreKey, Arc<dyn ObjectStore>>>,
     allow_http: bool,
 }
@@ -52,7 +52,7 @@ impl Fetcher {
     /// `http://` URIs are routed through the HTTP backend; default-false is
     /// the secure-by-default posture (object_store rejects http otherwise).
     #[must_use]
-    pub fn new(allow_http: bool) -> Self {
+    pub(crate) fn new(allow_http: bool) -> Self {
         Self {
             stores: RwLock::new(HashMap::new()),
             allow_http,
@@ -61,7 +61,7 @@ impl Fetcher {
 
     /// Pull `uri` through the cache. Returns the cached bytes on hit;
     /// fetches+caches+returns on miss.
-    pub async fn fetch_cached(&self, uri: &str, cache: &DiskCache) -> Result<Bytes, VectorFileError> {
+    pub(crate) async fn fetch_cached(&self, uri: &str, cache: &DiskCache) -> Result<Bytes, VectorFileError> {
         let parsed = ParsedUri::parse(uri)?;
         let store = self.resolve(&parsed).await?;
         let path = OsPath::from(parsed.object_path.as_str());
@@ -89,18 +89,6 @@ impl Fetcher {
         })?;
         cache.put(uri, &etag, &bytes).await?;
         Ok(bytes)
-    }
-
-    /// HEAD the URI and return its current etag. Used by the change feed.
-    pub async fn head_etag(&self, uri: &str) -> Result<Option<String>, VectorFileError> {
-        let parsed = ParsedUri::parse(uri)?;
-        let store = self.resolve(&parsed).await?;
-        let path = OsPath::from(parsed.object_path.as_str());
-        let head = store.head(&path).await.map_err(|e| VectorFileError::ObjectStore {
-            what: "head",
-            source: e,
-        })?;
-        Ok(head.e_tag)
     }
 
     async fn resolve(&self, parsed: &ParsedUri) -> Result<Arc<dyn ObjectStore>, VectorFileError> {

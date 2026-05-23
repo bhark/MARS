@@ -34,7 +34,7 @@ use super::{DecodedFeature, Decoder};
 use crate::error::DecoderError;
 
 /// Shapefile decoder. Bytes (zip archive) -> per-feature `DecodedFeature`.
-pub struct ShapefileDecoder;
+pub(crate) struct ShapefileDecoder;
 
 impl Decoder for ShapefileDecoder {
     fn name(&self) -> &'static str {

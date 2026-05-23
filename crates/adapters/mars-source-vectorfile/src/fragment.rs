@@ -23,7 +23,7 @@ use mars_types::CrsCode;
 
 /// Parsed locator: URI body plus optional decoder hint and source CRS.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ParsedLocator {
+pub(crate) struct ParsedLocator {
     /// URI body with the fragment stripped (the value passed to object_store).
     pub uri: String,
     /// Decoder hint. Inferred from extension when the fragment omits it.
@@ -35,7 +35,7 @@ pub struct ParsedLocator {
 
 /// Parse error.
 #[derive(Debug, thiserror::Error)]
-pub enum FragmentError {
+pub(crate) enum FragmentError {
     /// Fragment carried a `format=` whose value is not a known variant.
     #[error("unknown format hint: {0:?}")]
     UnknownFormat(String),
@@ -61,7 +61,7 @@ pub enum FragmentError {
 }
 
 /// Parse a locator string into URI + decoder hint + optional source CRS.
-pub fn parse(locator: &str) -> Result<ParsedLocator, FragmentError> {
+pub(crate) fn parse(locator: &str) -> Result<ParsedLocator, FragmentError> {
     let (uri_part, frag_part) = match locator.split_once('#') {
         Some((u, f)) => (u, Some(f)),
         None => (locator, None),

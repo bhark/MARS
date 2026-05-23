@@ -17,7 +17,7 @@ use super::{DecodedFeature, Decoder};
 use crate::error::DecoderError;
 
 /// FlatGeobuf decoder. Bytes -> per-feature `DecodedFeature`.
-pub struct FlatGeobufDecoder;
+pub(crate) struct FlatGeobufDecoder;
 
 impl Decoder for FlatGeobufDecoder {
     fn name(&self) -> &'static str {

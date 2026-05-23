@@ -16,7 +16,7 @@ use super::{DecodedFeature, Decoder};
 use crate::error::DecoderError;
 
 /// Pure-Rust GeoJSON decoder. RFC 7946 FeatureCollection or single Feature.
-pub struct GeoJsonDecoder;
+pub(crate) struct GeoJsonDecoder;
 
 impl Decoder for GeoJsonDecoder {
     fn name(&self) -> &'static str {

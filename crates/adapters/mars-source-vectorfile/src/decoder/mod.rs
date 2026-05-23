@@ -19,10 +19,10 @@ use mars_config::VectorFileFormat;
 use mars_source::{AttrValue, RowBytes, SourceBinding, SourceError, SourceRowKey};
 use mars_types::CrsCode;
 
-pub mod flatgeobuf;
-pub mod geojson;
-pub mod geopackage;
-pub mod shapefile;
+pub(crate) mod flatgeobuf;
+pub(crate) mod geojson;
+pub(crate) mod geopackage;
+pub(crate) mod shapefile;
 
 use crate::BindingPlan;
 use crate::error::DecoderError;
@@ -30,7 +30,7 @@ use crate::reproject;
 
 /// One decoded feature as produced by a decoder, prior to reprojection
 /// and attribute filtering.
-pub struct DecodedFeature {
+pub(crate) struct DecodedFeature {
     /// stable feature id (native FID when available; else 0-based row index).
     pub feature_id: u64,
     /// geometry in `source_crs` as ogc wkb.
@@ -43,7 +43,7 @@ pub struct DecodedFeature {
 /// Decoder seam. Implementations parse bytes for one [`VectorFileFormat`]
 /// and emit a [`DecodedFeature`] stream synchronously through the supplied
 /// sink. Returning early from `decode` (cancel) is up to the caller.
-pub trait Decoder: Send + Sync {
+pub(crate) trait Decoder: Send + Sync {
     /// Identifier for diagnostics / metric labels.
     fn name(&self) -> &'static str;
 
@@ -57,7 +57,7 @@ pub trait Decoder: Send + Sync {
 }
 
 /// Registry. Holds decoders in registration order; first match wins.
-pub struct Registry {
+pub(crate) struct Registry {
     decoders: Vec<Box<dyn Decoder>>,
 }
 
@@ -70,16 +70,10 @@ impl std::fmt::Debug for Registry {
 }
 
 impl Registry {
-    /// Empty registry. Tests use this then `with()` to install a stub.
-    #[must_use]
-    pub fn new() -> Self {
-        Self { decoders: Vec::new() }
-    }
-
     /// Registry pre-populated with this adapter's pure-Rust decoders.
     #[must_use]
-    pub fn with_builtin() -> Self {
-        let mut r = Self::new();
+    pub(crate) fn with_builtin() -> Self {
+        let mut r = Self { decoders: Vec::new() };
         r.decoders.push(Box::new(flatgeobuf::FlatGeobufDecoder));
         r.decoders.push(Box::new(geojson::GeoJsonDecoder));
         r.decoders.push(Box::new(shapefile::ShapefileDecoder));
@@ -87,14 +81,8 @@ impl Registry {
         r
     }
 
-    /// Install an additional decoder. Order matters: earlier entries win.
-    pub fn with(mut self, d: Box<dyn Decoder>) -> Self {
-        self.decoders.push(d);
-        self
-    }
-
     /// Resolve the first decoder that supports `format`.
-    pub fn resolve(&self, format: VectorFileFormat) -> Result<&dyn Decoder, DecoderError> {
+    pub(crate) fn resolve(&self, format: VectorFileFormat) -> Result<&dyn Decoder, DecoderError> {
         self.decoders
             .iter()
             .find(|d| d.supports(format))

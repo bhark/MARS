@@ -30,7 +30,7 @@ use super::{DecodedFeature, Decoder};
 use crate::error::DecoderError;
 
 /// GeoPackage decoder. Bytes (.gpkg blob) -> per-feature `DecodedFeature`.
-pub struct GeoPackageDecoder;
+pub(crate) struct GeoPackageDecoder;
 
 impl Decoder for GeoPackageDecoder {
     fn name(&self) -> &'static str {

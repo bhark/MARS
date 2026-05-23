@@ -13,7 +13,6 @@
 //! the budget loop - a one-shot warn flags the mis-sized cap.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::time::SystemTime;
 
 use bytes::Bytes;
@@ -92,7 +91,7 @@ impl EntryKey {
 /// `(uri, etag)`. `cap_bytes` is enforced via lru eviction on every
 /// successful put; `None` disables the budget.
 #[derive(Debug)]
-pub struct DiskCache {
+pub(crate) struct DiskCache {
     root: PathBuf,
     state: Mutex<CacheState>,
 }
@@ -101,7 +100,7 @@ impl DiskCache {
     /// Open (or create) the cache root, scan existing entries to seed
     /// the lru, and trim down to budget if the on-disk footprint already
     /// exceeds the cap.
-    pub async fn open(root: impl Into<PathBuf>, cap_bytes: Option<u64>) -> Result<Self, VectorFileError> {
+    pub(crate) async fn open(root: impl Into<PathBuf>, cap_bytes: Option<u64>) -> Result<Self, VectorFileError> {
         let root = root.into();
         fs::create_dir_all(&root).await.map_err(|e| VectorFileError::Io {
             what: "cache create_dir_all",
@@ -123,15 +122,9 @@ impl DiskCache {
         Ok(cache)
     }
 
-    /// Borrow the cache root.
-    #[must_use]
-    pub fn root(&self) -> &Path {
-        &self.root
-    }
-
     /// Lookup the cached body for `(uri, etag)`. Returns `None` on miss.
     /// On hit, refreshes the entry's lru position.
-    pub async fn get(&self, uri: &str, etag: &str) -> Result<Option<Bytes>, VectorFileError> {
+    pub(crate) async fn get(&self, uri: &str, etag: &str) -> Result<Option<Bytes>, VectorFileError> {
         let key = EntryKey::new(uri, etag);
         let path = key.to_path(&self.root);
         match fs::read(&path).await {
@@ -150,7 +143,7 @@ impl DiskCache {
     /// Write `bytes` under `(uri, etag)` via a temp-file-and-rename so
     /// readers never see a partial write. Updates lru accounting and
     /// unlinks evicted files outside the state lock.
-    pub async fn put(&self, uri: &str, etag: &str, bytes: &Bytes) -> Result<(), VectorFileError> {
+    pub(crate) async fn put(&self, uri: &str, etag: &str, bytes: &Bytes) -> Result<(), VectorFileError> {
         let key = EntryKey::new(uri, etag);
         let final_path = key.to_path(&self.root);
         let parent = final_path
@@ -212,7 +205,8 @@ impl DiskCache {
 
     /// Build the entry path for `(uri, etag)`. Pulled apart so tests can
     /// assert the layout.
-    pub fn entry_path(&self, uri: &str, etag: &str) -> PathBuf {
+    #[cfg(test)]
+    pub(crate) fn entry_path(&self, uri: &str, etag: &str) -> PathBuf {
         EntryKey::new(uri, etag).to_path(&self.root)
     }
 
@@ -354,14 +348,6 @@ mod hex {
             out.push(ALPH[(v & 0x0f) as usize] as char);
         }
         out
-    }
-}
-
-impl DiskCache {
-    /// Wrap in an `Arc`. Useful in adapter composition.
-    #[must_use]
-    pub fn arc(self) -> Arc<Self> {
-        Arc::new(self)
     }
 }
 
