@@ -146,6 +146,18 @@ fn landing_lists_self_and_self_data_links() {
 }
 
 #[test]
+fn landing_advertises_dataset_map_link() {
+    let v = build_landing_json(&cfg(vec![]), "https://h/ogc/maps");
+    let link = v["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["rel"] == "http://www.opengis.net/def/rel/ogc/1.0/map")
+        .expect("dataset map link missing");
+    assert_eq!(link["href"], "https://h/ogc/maps/map");
+}
+
+#[test]
 fn conformance_contains_maps_core() {
     let v = build_conformance_json();
     let uris: Vec<&str> = v
