@@ -9,7 +9,9 @@ use std::sync::Arc;
 use futures_util::StreamExt;
 use mars_artifact::{FeatureGeom, compute_content_hash, wkb_to_feature_geom};
 use mars_source::RowBytes;
-use mars_types::{ArtifactEntry, BindingMetadata, DimensionTuple, LayerSidecarEntry, LevelMetadata, PageEntry, PageId};
+use mars_types::{
+    ArtifactEntry, AttrSchema, BindingMetadata, DimensionTuple, LayerSidecarEntry, LevelMetadata, PageEntry, PageId,
+};
 
 use crate::decimate::{passes_min_size, simplify};
 use crate::disk_governor::DiskGovernor;
@@ -22,8 +24,7 @@ use crate::{CompilerError, Deps};
 use super::flush::flush_one_page;
 use super::page_accumulator::PageAccumulator;
 use super::{
-    BindingOutput, KeyedRow, attr_schemas_from_plan, compute_row_fingerprint_from_wkb, empty_level_metadata,
-    membership_sidecar_object_key,
+    BindingOutput, KeyedRow, compute_row_fingerprint_from_wkb, empty_level_metadata, membership_sidecar_object_key,
 };
 
 /// Accumulator for one binding's pass-2 output. Owns the per-level page
@@ -117,6 +118,7 @@ pub async fn rebuild_binding_from_plan<'a>(
     binding_plan: &BindingPlan,
     page_plan: &PagePlan,
     session: &mut (dyn mars_source::CompileSession + 'a),
+    attribute_schemas: Vec<AttrSchema>,
     working_set_bytes: u64,
     in_flight_budget_bytes: u64,
     spill_dir: &std::path::Path,
@@ -136,7 +138,7 @@ pub async fn rebuild_binding_from_plan<'a>(
                 page_membership_sidecar: None,
                 cycles_since_reconcile: 0,
                 last_reconcile_at: None,
-                attribute_schemas: attr_schemas_from_plan(binding_plan),
+                attribute_schemas,
             },
             pages: Vec::new(),
             class_sidecars: Vec::new(),
@@ -388,7 +390,7 @@ pub async fn rebuild_binding_from_plan<'a>(
         }),
         cycles_since_reconcile: 0,
         last_reconcile_at: None,
-        attribute_schemas: attr_schemas_from_plan(binding_plan),
+        attribute_schemas,
     };
     let output = BindingOutput {
         meta,

@@ -6,7 +6,7 @@
 #![cfg(feature = "integration")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use mars_source::{AttrSchema, AttrTypeHint, SourceBinding, SourceCollectionId};
+use mars_source::{AttrSchema, AttrTypeHint, Source, SourceBinding, SourceCollectionId};
 use mars_source_postgres::{PgConfig, PgSource};
 use mars_types::CrsCode;
 use rand::distr::{Alphanumeric, SampleString};

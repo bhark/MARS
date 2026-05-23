@@ -74,6 +74,7 @@ pub(super) async fn rebuild_binding_truncate(
     .with_dsn(binding_plan.dsn.clone())
     .with_dimensions(binding_plan.dimensions.clone());
     let source = deps.source_for(binding_plan)?;
+    let attribute_schemas = source.introspect_attribute_schemas(&port_binding).await?;
     let mut session = source.open_compile_session(&port_binding).await?;
     let work = async {
         let page_plan = compute_page_plan(session.as_mut(), binding_plan, plan_budget_bytes, spill_dir).await?;
@@ -83,6 +84,7 @@ pub(super) async fn rebuild_binding_truncate(
             binding_plan,
             &page_plan,
             session.as_mut(),
+            attribute_schemas,
             working_set_bytes,
             in_flight_budget_bytes,
             spill_dir,

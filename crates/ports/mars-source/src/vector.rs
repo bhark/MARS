@@ -4,7 +4,7 @@
 use async_trait::async_trait;
 use bytes::Bytes;
 use futures_core::stream::BoxStream;
-use mars_types::DimensionTuple;
+use mars_types::{AttrSchema, DimensionTuple};
 
 use crate::{BindingHealth, SourceBinding, SourceCollectionId, SourceError};
 
@@ -91,6 +91,16 @@ pub trait Source: Send + Sync + 'static {
         collections: &[SourceCollectionId],
     ) -> Result<Vec<BindingHealth>, SourceError> {
         Ok(collections.iter().cloned().map(BindingHealth::Healthy).collect())
+    }
+
+    /// Discover per-attribute schemas (type hints + nullability) for
+    /// `binding` from the backend catalog. Adapters that can interrogate
+    /// their store override this with real type info; the default falls
+    /// back to whatever the binding already carries (typically `Unknown`).
+    /// Called once at compile-session-open time so downstream emitters
+    /// (json schema, WFS XSD, etc.) can use the typed shape.
+    async fn introspect_attribute_schemas(&self, binding: &SourceBinding) -> Result<Vec<AttrSchema>, SourceError> {
+        Ok(binding.attributes.clone())
     }
 }
 

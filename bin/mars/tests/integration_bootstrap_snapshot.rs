@@ -135,6 +135,14 @@ async fn snapshot_bootstrap_e2e() -> Result<()> {
         "expected multiple pages at PAGE_TARGET_BYTES={PAGE_TARGET_BYTES}, got {}",
         manifest.pages.len()
     );
+    // postgres adapter must have surfaced typed hints through the Source
+    // port into BindingMetadata.attribute_schemas. `name` is `text NOT NULL`
+    // in the seed; AttrTypeHint::String + non-nullable is the expected hit.
+    let schemas = &manifest.bindings[0].attribute_schemas;
+    assert_eq!(schemas.len(), 1, "expected one projected attribute");
+    let name_schema = schemas.iter().find(|s| s.name == "name").expect("name schema present");
+    assert_eq!(name_schema.type_hint, mars_types::AttrTypeHint::String);
+    assert!(!name_schema.nullable, "name is NOT NULL in the seed");
 
     // Sample 100 known-present feature_ids; each must be reachable via
     // (page slice scan) -> page artifact -> (SpatialIndex hit + attributes).

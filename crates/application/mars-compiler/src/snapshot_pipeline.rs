@@ -105,6 +105,10 @@ async fn compile_one(
         "compile.binding.start",
     );
     let source = deps.source_for(binding_plan)?;
+    // introspect once per compile session; adapters with real type info
+    // populate typed hints, the default impl falls back to the binding's
+    // own (typically Unknown) schemas.
+    let attribute_schemas = source.introspect_attribute_schemas(&port_binding).await?;
     let mut session = source.open_compile_session(&port_binding).await?;
     let work = async {
         let page_plan =
@@ -115,6 +119,7 @@ async fn compile_one(
             binding_plan,
             &page_plan,
             session.as_mut(),
+            attribute_schemas,
             working_set_bytes,
             in_flight_budget_bytes,
             spill_dir,
