@@ -88,6 +88,7 @@ fn bench_feature_density(c: &mut Criterion) {
             background: None,
             filter: None,
             buffer_px: 0,
+            styles: Vec::new(),
         };
 
         let id = BenchmarkId::from_parameter(format!("features_{feature_count}"));
@@ -124,6 +125,7 @@ fn bench_crs(c: &mut Criterion) {
         background: None,
         filter: None,
         buffer_px: 0,
+        styles: Vec::new(),
     };
 
     // cross-crs: request EPSG:3857; binding still EPSG:25832. forces a
@@ -151,6 +153,7 @@ fn bench_crs(c: &mut Criterion) {
         background: None,
         filter: None,
         buffer_px: 0,
+        styles: Vec::new(),
     };
 
     for (label, plan) in [("same_crs", plan_same), ("cross_crs", plan_cross)] {

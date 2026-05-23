@@ -60,6 +60,7 @@ pub(crate) fn parse_viewport(kvp: &Kvp, version: WmsVersion) -> Result<ParsedVie
         transparent: parse_transparent(kvp)?,
         filter: parse_filter(kvp)?,
         buffer_px: parse_optional_u32(kvp, "buffer")?.unwrap_or(0),
+        styles: parse_styles(kvp),
     })
 }
 
@@ -77,6 +78,24 @@ fn parse_crs(kvp: &Kvp, version: WmsVersion) -> Option<String> {
 fn parse_layers(kvp: &Kvp) -> Option<Vec<LayerId>> {
     let raw = kvp.get("layers").filter(|s| !s.is_empty())?;
     Some(raw.split(',').filter(|s| !s.is_empty()).map(LayerId::new).collect())
+}
+
+/// WMS 1.3.0 STYLES: a comma-separated list aligned 1:1 with LAYERS. Empty
+/// tokens mean "default for this layer"; an entirely empty `STYLES=` (no
+/// value) is the all-defaults shorthand and collapses to `None` here so
+/// resolve treats it identically to an omitted param. Preserves leading
+/// and trailing empty tokens so `STYLES=,name,` round-trips to
+/// `[None, Some("name"), None]` per spec.
+fn parse_styles(kvp: &Kvp) -> Option<Vec<Option<String>>> {
+    let raw = kvp.get("styles")?;
+    if raw.is_empty() {
+        return None;
+    }
+    Some(
+        raw.split(',')
+            .map(|s| if s.is_empty() { None } else { Some(s.to_owned()) })
+            .collect(),
+    )
 }
 
 fn parse_optional_dpi(kvp: &Kvp) -> Result<Option<f64>, WmsError> {

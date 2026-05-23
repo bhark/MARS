@@ -208,6 +208,12 @@ pub struct RenderPlan {
     /// surviving slot's decoded attribute row; features that do not satisfy
     /// the predicate are dropped. `None` skips the pass entirely.
     pub filter: Option<mars_expr::Expr>,
+    /// WMS `STYLES=` per-layer chosen style names, aligned 1:1 with
+    /// `layers`. `Some(name)` restricts the layer's class chain to that
+    /// single named class; `None` falls through to default (all advertised
+    /// classes participate per their scale windows). Empty vec defaults to
+    /// all-None for callers that don't carry STYLES (e.g. WMTS).
+    pub styles: Vec<Option<String>>,
 }
 
 /// OGC reference standardised pixel size: 0.28 mm = 90.7142857 dpi. WMTS

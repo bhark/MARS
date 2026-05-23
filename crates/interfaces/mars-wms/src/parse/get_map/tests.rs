@@ -16,6 +16,7 @@ fn cfg() -> WmsConfig {
         max_bbox_coord: 1e9,
         scale_pixel_size_m: 0.0254 / 96.0,
         layer_policies: std::collections::BTreeMap::new(),
+        layer_styles: std::collections::BTreeMap::new(),
         default_format: None,
         prefer_webp_when_accepted: false,
     }
@@ -487,4 +488,65 @@ fn buffer_inflated_exceeds_max_dimension_rejected() {
                  bbox=0,0,8000,8000&width=8000&height=8000&format=image/png&buffer=200";
     let err = parse_get_map(q, &cfg()).unwrap_err();
     assert!(matches!(err, WmsError::InvalidParam { name: "buffer", .. }));
+}
+
+fn cfg_with_styles(layer: &str, classes: &[&str]) -> WmsConfig {
+    let mut c = cfg();
+    c.layer_styles.insert(
+        mars_types::LayerId::new(layer),
+        classes.iter().map(|s| (*s).to_owned()).collect(),
+    );
+    c
+}
+
+#[test]
+fn styles_absent_yields_all_none() {
+    let q = "request=GetMap&version=1.3.0&layers=a,b,c&crs=EPSG:25832&\
+                 bbox=0,0,1,1&width=1&height=1&format=image/png";
+    let mut c = cfg();
+    c.allowlist_crs = vec![CrsCode::new("EPSG:25832")];
+    let plan = parse_get_map(q, &c).unwrap();
+    assert_eq!(plan.styles, vec![None, None, None]);
+}
+
+#[test]
+fn styles_empty_value_yields_all_none() {
+    // STYLES= (no value) is the all-defaults shorthand per spec.
+    let q = "request=GetMap&version=1.3.0&layers=a,b,c&styles=&crs=EPSG:25832&\
+                 bbox=0,0,1,1&width=1&height=1&format=image/png";
+    let plan = parse_get_map(q, &cfg()).unwrap();
+    assert_eq!(plan.styles, vec![None, None, None]);
+}
+
+#[test]
+fn styles_mixed_empties_split_per_layer() {
+    let q = "request=GetMap&version=1.3.0&layers=a,b,c&styles=,b_style,&\
+                 crs=EPSG:25832&bbox=0,0,1,1&width=1&height=1&format=image/png";
+    let c = cfg_with_styles("b", &["b_style"]);
+    let plan = parse_get_map(q, &c).unwrap();
+    assert_eq!(plan.styles, vec![None, Some("b_style".to_owned()), None]);
+}
+
+#[test]
+fn styles_unknown_name_rejected() {
+    let q = "request=GetMap&version=1.3.0&layers=a&styles=ghost&crs=EPSG:25832&\
+                 bbox=0,0,1,1&width=1&height=1&format=image/png";
+    let c = cfg_with_styles("a", &["only_one"]);
+    let err = parse_get_map(q, &c).unwrap_err();
+    match err {
+        WmsError::StyleNotDefined { layer, style } => {
+            assert_eq!(layer.as_str(), "a");
+            assert_eq!(style, "ghost");
+        }
+        other => panic!("expected StyleNotDefined, got {other:?}"),
+    }
+}
+
+#[test]
+fn styles_length_must_match_layers() {
+    let q = "request=GetMap&version=1.3.0&layers=a,b&styles=foo&\
+                 crs=EPSG:25832&bbox=0,0,1,1&width=1&height=1&format=image/png";
+    let c = cfg_with_styles("a", &["foo"]);
+    let err = parse_get_map(q, &c).unwrap_err();
+    assert!(matches!(err, WmsError::InvalidParam { name: "styles", .. }));
 }

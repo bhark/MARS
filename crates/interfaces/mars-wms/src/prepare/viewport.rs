@@ -44,6 +44,12 @@ pub(crate) struct ParsedViewport {
     /// by `2*buffer_px` on each axis; the seam-gutter is cropped before
     /// encode. Default 0 keeps the hot path allocation-free.
     pub buffer_px: u32,
+    /// Parsed WMS `STYLES=` tokens (one per `LAYERS` entry; empty token =>
+    /// `None`). The resolve layer validates each against the layer's
+    /// advertised classes and rejects unknown names with `StyleNotDefined`.
+    /// `None` outer = no `STYLES=` on the wire; resolve treats this as the
+    /// all-default case.
+    pub styles: Option<Vec<Option<String>>>,
 }
 
 pub(crate) fn resolve_viewport(
@@ -138,6 +144,8 @@ pub(crate) fn resolve_viewport(
 
     let background = resolve_background(p.bgcolor, p.transparent);
 
+    let styles = resolve_styles(&layers, p.styles.as_deref(), cfg)?;
+
     Ok(RenderPlan {
         layers,
         bbox: render_bbox,
@@ -149,7 +157,49 @@ pub(crate) fn resolve_viewport(
         background,
         filter: p.filter.clone(),
         buffer_px: p.buffer_px,
+        styles,
     })
+}
+
+/// validate `STYLES=` against the layer's advertised class names. None at
+/// the outer level means the wire carried no STYLES; expand to all-None
+/// (defaults). length mismatch is an `InvalidParam`; an unknown name is a
+/// typed `StyleNotDefined`.
+fn resolve_styles(
+    layers: &[LayerId],
+    styles: Option<&[Option<String>]>,
+    cfg: &WmsConfig,
+) -> Result<Vec<Option<String>>, WmsError> {
+    let Some(styles) = styles else {
+        return Ok(vec![None; layers.len()]);
+    };
+    if styles.len() != layers.len() {
+        return Err(WmsError::InvalidParam {
+            name: "styles",
+            reason: format!(
+                "expected {} entries to match layers, got {}",
+                layers.len(),
+                styles.len()
+            ),
+        });
+    }
+    let mut out = Vec::with_capacity(styles.len());
+    for (layer, style) in layers.iter().zip(styles.iter()) {
+        match style {
+            None => out.push(None),
+            Some(name) => {
+                let advertised = cfg.layer_styles.get(layer).map(Vec::as_slice).unwrap_or(&[]);
+                if !advertised.iter().any(|s| s == name) {
+                    return Err(WmsError::StyleNotDefined {
+                        layer: layer.clone(),
+                        style: name.clone(),
+                    });
+                }
+                out.push(Some(name.clone()));
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// inflate width/height/bbox so the renderer paints a `buffer_px` gutter

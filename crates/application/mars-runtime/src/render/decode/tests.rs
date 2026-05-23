@@ -66,6 +66,7 @@ fn render_plan_for(bbox: Bbox) -> crate::RenderPlan {
         background: None,
         filter: None,
         buffer_px: 0,
+        styles: Vec::new(),
     }
 }
 

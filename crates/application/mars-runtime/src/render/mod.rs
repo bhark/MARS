@@ -327,8 +327,11 @@ async fn render_one_layer(
         };
         // per-class scale gating: classes with a `scale:` window only fire when
         // the request denom falls inside it. None means always-on. precompute
-        // once per layer; the page loop reuses the mask via class_idx.
-        let class_active = class_active_mask(layer_cfg, denom);
+        // once per layer; the page loop reuses the mask via class_idx. when
+        // STYLES picks a specific class by name, the mask collapses to that
+        // single class.
+        let chosen_style = plan.styles.get(idx).and_then(|s| s.as_deref());
+        let class_active = class_active_mask(layer_cfg, denom, chosen_style);
         let binding =
             state
                 .index
@@ -384,13 +387,17 @@ fn resolve_layer_placement(layer: &Layer) -> Placement {
 /// per-class active mask at a given request denom. an entry is `true` when
 /// the class either has no `scale:` window or its half-open `[min, max)`
 /// covers `denom`. mirrors MapServer CLASS MIN/MAXSCALEDENOM semantics.
-fn class_active_mask(layer: &Layer, denom: u32) -> Vec<bool> {
+/// `chosen_style` (when `Some`) further restricts the mask to the class
+/// whose `name` matches; unknown names are rejected upstream in the WMS
+/// resolve layer so this filter never silently drops everything.
+fn class_active_mask(layer: &Layer, denom: u32, chosen_style: Option<&str>) -> Vec<bool> {
     layer
         .classes
         .iter()
-        .map(|c| match &c.scale {
-            None => true,
-            Some(s) => scale_window_contains(s, denom),
+        .map(|c| {
+            let scale_ok = c.scale.as_ref().is_none_or(|s| scale_window_contains(s, denom));
+            let name_ok = chosen_style.is_none_or(|n| c.name == n);
+            scale_ok && name_ok
         })
         .collect()
 }

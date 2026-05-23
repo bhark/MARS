@@ -55,6 +55,7 @@ impl Fixture {
             background: None,
             filter: None,
             buffer_px: 0,
+            styles: Vec::new(),
         }
     }
 }

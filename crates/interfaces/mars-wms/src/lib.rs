@@ -34,6 +34,8 @@ pub enum WmsError {
     NotImplemented { what: String },
     #[error("layer `{layer}` does not permit operation {op}", op = op.as_str())]
     OperationNotPermitted { layer: LayerId, op: ServiceOp },
+    #[error("style `{style}` not defined for layer `{layer}`")]
+    StyleNotDefined { layer: LayerId, style: String },
 }
 
 impl mars_ows_common::OwsParseError for WmsError {
@@ -92,6 +94,11 @@ pub struct WmsConfig {
     /// returns `true` for them so the downstream layer-existence check owns
     /// that error.
     pub layer_policies: BTreeMap<LayerId, LayerPolicy>,
+    /// Advertised style/class names per layer, in capabilities-emit order.
+    /// Used to validate `STYLES=` against the same set the capabilities doc
+    /// publishes; an empty list means the layer advertises only the default
+    /// (no explicit classes), so any non-empty STYLES token is unknown.
+    pub layer_styles: BTreeMap<LayerId, Vec<String>>,
     /// Format used when a request omits `FORMAT=`. Unset preserves the
     /// strict-WMS behaviour (`MissingParam("format")`). Only honoured by the
     /// edge if also present in `formats`.
@@ -142,6 +149,25 @@ impl WmsConfig {
                 )
             })
             .collect();
+        let layer_styles = cfg
+            .layers
+            .iter()
+            .map(|l| {
+                let names = l
+                    .classes
+                    .iter()
+                    .enumerate()
+                    .map(|(idx, c)| {
+                        if c.name.is_empty() {
+                            format!("class-{idx}")
+                        } else {
+                            c.name.clone()
+                        }
+                    })
+                    .collect();
+                (l.name.clone(), names)
+            })
+            .collect();
         let default_format = wms
             .and_then(|w| w.default_format.as_deref())
             .and_then(ImageFormat::from_mime);
@@ -157,6 +183,7 @@ impl WmsConfig {
             max_bbox_coord: DEFAULT_MAX_BBOX_COORD,
             scale_pixel_size_m: cfg.service.scale_pixel_size_m(),
             layer_policies,
+            layer_styles,
             default_format,
             prefer_webp_when_accepted,
         }

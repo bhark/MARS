@@ -103,6 +103,7 @@ pub(crate) fn resolve_get_tile(p: ParsedGetTile, cfg: &WmtsConfig) -> Result<Res
             background: None,
             filter: None,
             buffer_px: 0,
+            styles: Vec::new(),
         },
     })
 }

@@ -18,6 +18,7 @@ fn cfg_with_policies(policies: &[(&str, LayerPolicy)]) -> WmsConfig {
         max_bbox_coord: 1e9,
         scale_pixel_size_m: 0.0254 / 96.0,
         layer_policies,
+        layer_styles: BTreeMap::new(),
         default_format: None,
         prefer_webp_when_accepted: false,
     }
@@ -81,6 +82,7 @@ fn resolve_viewport_unknown_layer_passes_gate() {
         max_bbox_coord: 1e9,
         scale_pixel_size_m: 0.0254 / 96.0,
         layer_policies: BTreeMap::new(),
+        layer_styles: BTreeMap::new(),
         default_format: None,
         prefer_webp_when_accepted: false,
     };
