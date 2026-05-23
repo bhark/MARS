@@ -234,6 +234,10 @@ fn build_interfaces(skel: &Skeleton, declared_formats: &[String]) -> Interfaces 
         }),
         wmts: None,
         ogc_tiles: None,
+        ogc_maps: None,
+        ogc_styles: None,
+        wfs: Default::default(),
+        ogc_features: Default::default(),
         tile_cache: None,
         cors: None,
     }
