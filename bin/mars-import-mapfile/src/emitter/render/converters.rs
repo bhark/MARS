@@ -79,6 +79,7 @@ fn styledef_to_style(st: &StyleDef) -> Style {
         stroke_gap: st.stroke_gap.map(|g| StrokeGap {
             interval_px: g.interval_px,
             initial_px: g.initial_px,
+            angle_mode: Default::default(),
         }),
         geom_transform: st.geom_transform.and_then(parse_geom_transform),
         min_feature_size_px: st.min_feature_size_px,

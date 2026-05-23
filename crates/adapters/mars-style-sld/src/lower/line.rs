@@ -173,6 +173,7 @@ fn apply_graphic_stroke(
     style.stroke_gap = Some(StrokeGap {
         interval_px,
         initial_px,
+        angle_mode: Default::default(),
     });
     Ok(())
 }
