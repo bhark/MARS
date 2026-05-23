@@ -7,7 +7,10 @@ use bytes::Bytes;
 use deadpool_postgres::Pool;
 use futures_core::stream::BoxStream;
 use futures_util::StreamExt;
-use mars_source::{AttrValue, RowBytes, SourceBinding, SourceError, SourceRowKey};
+use mars_source::{
+    AttrValue, BucketProjection, DimensionSpec, DimensionTuple, DimensionValue, RowBytes, SourceBinding, SourceError,
+    SourceRowKey,
+};
 use tokio_postgres::types::{ToSql, Type};
 
 use crate::SqlParam;
@@ -204,12 +207,12 @@ fn build_feature_ids_only_query(binding: &SourceBinding) -> Result<(String, Vec<
     Ok((sql, params))
 }
 
-/// `SELECT id, ST_AsBinary(geom), attrs... FROM s.t WHERE geom IS NOT NULL`
-/// -- no spatial filter, no ORDER BY. Used by snapshot bootstrap. NULL geoms
-/// are filtered server-side: ST_AsBinary(NULL) decodes as a NULL bytea which
-/// the non-Option Vec<u8> decoder cannot represent, and a row with no
-/// geometry has nothing to render anyway.
-fn build_full_table_query(binding: &SourceBinding) -> Result<(String, Vec<SqlParam>), SourceError> {
+/// `SELECT id, ST_AsBinary(geom), attrs..., dim_buckets... FROM s.t WHERE
+/// geom IS NOT NULL` -- no spatial filter, no ORDER BY. Used by snapshot
+/// bootstrap. NULL geoms are filtered server-side: ST_AsBinary(NULL)
+/// decodes as a NULL bytea which the non-Option Vec<u8> decoder cannot
+/// represent, and a row with no geometry has nothing to render anyway.
+pub(crate) fn build_full_table_query(binding: &SourceBinding) -> Result<(String, Vec<SqlParam>), SourceError> {
     let from_q = render_from_target(&binding.from)?;
     let id_q = quote_ident(&binding.id_field)?;
     let geom_q = quote_ident(&binding.geometry_field)?;
@@ -220,6 +223,7 @@ fn build_full_table_query(binding: &SourceBinding) -> Result<(String, Vec<SqlPar
         select.push_str(", ");
         select.push_str(&q);
     }
+    append_dim_select(&mut select, &binding.dimensions)?;
     let mut sql = format!("SELECT {select} FROM {from_q} WHERE {geom_q} IS NOT NULL");
     let mut params: Vec<SqlParam> = Vec::new();
     append_binding_filter(&mut sql, &mut params, binding, 0)?;
@@ -237,6 +241,7 @@ fn build_feature_ids_query(binding: &SourceBinding) -> Result<(String, Vec<SqlPa
         select.push_str(", ");
         select.push_str(&q);
     }
+    append_dim_select(&mut select, &binding.dimensions)?;
     // mirror build_full_table_query: NULL geoms have no rendering surface and
     // would crash the non-Option Vec<u8> decoder.
     let mut sql = format!("SELECT {select} FROM {from_q} WHERE {id_q} = ANY($1::bigint[]) AND {geom_q} IS NOT NULL");
@@ -244,6 +249,45 @@ fn build_feature_ids_query(binding: &SourceBinding) -> Result<(String, Vec<SqlPa
     let mut params: Vec<SqlParam> = Vec::new();
     append_binding_filter(&mut sql, &mut params, binding, 1)?;
     Ok((sql, params))
+}
+
+/// append per-dimension bucket projections to the SELECT list. each dim
+/// produces one column whose decoded value feeds the row's `dim_tuple`.
+/// time buckets project an `int8` of unix milliseconds (`EXTRACT(EPOCH ...)`
+/// stays on the server so the adapter has no chrono / time dep); numeric
+/// steps project `float8`.
+fn append_dim_select(select: &mut String, dims: &[DimensionSpec]) -> Result<(), SourceError> {
+    for d in dims {
+        let field_q = quote_ident(&d.field)?;
+        let frag = match &d.bucket {
+            BucketProjection::None => format!("({field_q})::text"),
+            BucketProjection::TimeBucketSecs(secs) => time_bucket_sql(&field_q, *secs),
+            BucketProjection::NumericStep(step) => {
+                format!("(floor(({field_q})::float8 / {s}) * {s})::float8", s = step.get())
+            }
+        };
+        select.push_str(", ");
+        select.push_str(&frag);
+    }
+    Ok(())
+}
+
+/// canonical-size time buckets lower to `date_trunc(unit, col)`; everything
+/// else falls back to `date_bin('<secs> seconds', col, TIMESTAMPTZ 'epoch')`.
+/// the result is converted to unix milliseconds (`int8`) server-side so the
+/// row decoder reads a plain integer regardless of timestamp variant.
+fn time_bucket_sql(field_q: &str, secs: i64) -> String {
+    let bucketed = match secs {
+        60 => format!("date_trunc('minute', {field_q})"),
+        3_600 => format!("date_trunc('hour', {field_q})"),
+        86_400 => format!("date_trunc('day', {field_q})"),
+        // mars-config flattens 'M' / 'Y' to 30 / 365 days, so the matching
+        // canonical buckets are these exact values. otherwise date_bin.
+        s if s == 30 * 86_400 => format!("date_trunc('month', {field_q})"),
+        s if s == 365 * 86_400 => format!("date_trunc('year', {field_q})"),
+        s => format!("date_bin('{s} seconds', {field_q}, TIMESTAMPTZ 'epoch')"),
+    };
+    format!("(extract(epoch from {bucketed}) * 1000)::int8")
 }
 
 /// AND the binding's `filter` (if any) into `sql`, pushing the lowered
@@ -274,9 +318,10 @@ pub(crate) fn decode_row_pub(row: &tokio_postgres::Row, binding: &SourceBinding)
 }
 
 fn decode_row(row: &tokio_postgres::Row, binding: &SourceBinding) -> Result<RowBytes, SourceError> {
-    // col 0 = id, col 1 = wkb geom, col 2.. = attrs in binding order. NULL ids
-    // would silently coerce to 0 in some pg type paths; reject them up front so
-    // a row with no id can never collide with a real feature_id of zero.
+    // col 0 = id, col 1 = wkb geom, col 2.. = attrs in binding order, then
+    // one column per dimension projection (in declared order). NULL ids
+    // would silently coerce to 0 in some pg type paths; reject them up front
+    // so a row with no id can never collide with a real feature_id of zero.
     let id_signed: i64 =
         read_int(row, 0)?.ok_or_else(|| SourceError::backend_msg("decode_row", "feature id column is NULL"))?;
     if id_signed < 0 {
@@ -300,13 +345,67 @@ fn decode_row(row: &tokio_postgres::Row, binding: &SourceBinding) -> Result<RowB
         attributes.push((name.clone(), v));
     }
 
+    let dim_tuple = decode_dim_tuple(row, binding, 2 + binding.attributes.len())?;
+
     // stateless source path has no snapshot to anchor row identity.
     Ok(RowBytes {
         feature_id,
         geometry,
         attributes,
         row_key: SourceRowKey::ZERO,
+        dim_tuple,
     })
+}
+
+/// decode the trailing dim-bucket columns into a `DimensionTuple`. each
+/// bucket variant projects a known sql type (`int8` for time, `float8` for
+/// numeric, `text` for `None`); the decoder mirrors that. an empty
+/// `dimensions` vec yields `DimensionTuple::empty()` and the row's
+/// downstream layout is byte-identical to the pre-dimensions path.
+pub(crate) fn decode_dim_tuple(
+    row: &tokio_postgres::Row,
+    binding: &SourceBinding,
+    base_idx: usize,
+) -> Result<DimensionTuple, SourceError> {
+    if binding.dimensions.is_empty() {
+        return Ok(DimensionTuple::empty());
+    }
+    let mut pairs: Vec<(_, _)> = Vec::with_capacity(binding.dimensions.len());
+    for (i, dim) in binding.dimensions.iter().enumerate() {
+        let idx = base_idx + i;
+        let value = match &dim.bucket {
+            BucketProjection::None => {
+                let s = row
+                    .try_get::<_, Option<String>>(idx)
+                    .map_err(|e| SourceError::backend("decode_dim_text", e))?
+                    .ok_or_else(|| {
+                        SourceError::backend_msg("decode_dim_tuple", format!("dim {} column is NULL", dim.field))
+                    })?;
+                DimensionValue::Text(s)
+            }
+            BucketProjection::TimeBucketSecs(_) => {
+                let ms = row
+                    .try_get::<_, Option<i64>>(idx)
+                    .map_err(|e| SourceError::backend("decode_dim_time", e))?
+                    .ok_or_else(|| {
+                        SourceError::backend_msg("decode_dim_tuple", format!("dim {} column is NULL", dim.field))
+                    })?;
+                DimensionValue::Instant(ms)
+            }
+            BucketProjection::NumericStep(_) => {
+                let f = row
+                    .try_get::<_, Option<f64>>(idx)
+                    .map_err(|e| SourceError::backend("decode_dim_num", e))?
+                    .ok_or_else(|| {
+                        SourceError::backend_msg("decode_dim_tuple", format!("dim {} column is NULL", dim.field))
+                    })?;
+                DimensionValue::number(f)
+                    .map_err(|e| SourceError::backend_msg("decode_dim_tuple", format!("{}: {e}", dim.field)))?
+            }
+        };
+        pairs.push((dim.name.clone(), value));
+    }
+    DimensionTuple::from_pairs(pairs).map_err(|e| SourceError::backend_msg("decode_dim_tuple", format!("tuple: {e}")))
 }
 
 /// read a signed integer id column accepting INT2/INT4/INT8. returns Ok(None)

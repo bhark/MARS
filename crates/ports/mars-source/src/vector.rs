@@ -4,6 +4,7 @@
 use async_trait::async_trait;
 use bytes::Bytes;
 use futures_core::stream::BoxStream;
+use mars_types::DimensionTuple;
 
 use crate::{BindingHealth, SourceBinding, SourceCollectionId, SourceError};
 
@@ -196,4 +197,8 @@ pub struct RowBytes {
     /// Snapshot-stable row identity. Populated by `CompileSession`; set to
     /// [`SourceRowKey::ZERO`] by stateless `Source` callers.
     pub row_key: SourceRowKey,
+    /// Per-row dimension tuple derived from the binding's projections.
+    /// Empty for dimension-free bindings - byte-identical to the
+    /// pre-dimensions layout downstream.
+    pub dim_tuple: DimensionTuple,
 }

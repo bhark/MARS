@@ -102,6 +102,53 @@ fn dimension_value_canonical_bytes_distinguish_variants() {
 }
 
 #[test]
+fn numeric_step_rejects_nan_and_non_positive() {
+    assert_eq!(NumericStep::new(f64::NAN).unwrap_err(), NumericStepError::NotFinite);
+    assert_eq!(
+        NumericStep::new(f64::INFINITY).unwrap_err(),
+        NumericStepError::NotFinite
+    );
+    assert_eq!(NumericStep::new(0.0).unwrap_err(), NumericStepError::NonPositive);
+    assert_eq!(NumericStep::new(-1.0).unwrap_err(), NumericStepError::NonPositive);
+    assert_eq!(NumericStep::new(0.5).unwrap().get(), 0.5);
+}
+
+#[test]
+fn numeric_step_eq_and_hash_by_bits() {
+    use std::collections::hash_map::DefaultHasher;
+    use std::hash::{Hash, Hasher};
+    let a = NumericStep::new(1.5).unwrap();
+    let b = NumericStep::new(1.5).unwrap();
+    assert_eq!(a, b);
+    let mut ha = DefaultHasher::new();
+    let mut hb = DefaultHasher::new();
+    a.hash(&mut ha);
+    b.hash(&mut hb);
+    assert_eq!(ha.finish(), hb.finish());
+}
+
+#[test]
+fn bucket_projection_variants_distinguish() {
+    let a = BucketProjection::TimeBucketSecs(3600);
+    let b = BucketProjection::TimeBucketSecs(86_400);
+    let c = BucketProjection::NumericStep(NumericStep::new(100.0).unwrap());
+    assert_ne!(a, b);
+    assert_ne!(a, c);
+    assert_ne!(BucketProjection::None, a);
+}
+
+#[test]
+fn dimension_spec_eq() {
+    let a = DimensionSpec {
+        name: DimensionName::Time,
+        field: "valid_at".into(),
+        bucket: BucketProjection::TimeBucketSecs(3600),
+    };
+    let b = a.clone();
+    assert_eq!(a, b);
+}
+
+#[test]
 fn dimension_tuple_serde_roundtrip() {
     let t = DimensionTuple::from_pairs([
         (DimensionName::Time, DimensionValue::Instant(1_700_000_000_000)),

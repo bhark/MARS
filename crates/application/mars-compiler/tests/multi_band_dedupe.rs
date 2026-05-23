@@ -50,6 +50,7 @@ fn row(id: u64, x: f64, y: f64) -> RowBytes {
         geometry: point_wkb(x, y),
         attributes: vec![("vejkategori".into(), AttrValue::String("Stor vej".into()))],
         row_key: SourceRowKey::ZERO,
+        dim_tuple: mars_source::DimensionTuple::empty(),
     }
 }
 

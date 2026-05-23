@@ -270,5 +270,90 @@ pub enum DimensionTupleError {
     Duplicate { name: DimensionName },
 }
 
+/// semantic bucket projection for a dimension. technology-agnostic: each
+/// source adapter lowers it to its own SELECT shape. config-shaped
+/// `BucketSpec` (with iso8601 wire form) maps to this at compile time so
+/// the port stays free of parsing concerns.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum BucketProjection {
+    /// no bucketing: each distinct value spawns its own page-set.
+    None,
+    /// time bucket sized in seconds. adapters pick `date_trunc` for the
+    /// canonical hour/day/month/year sizes and fall back to `date_bin`
+    /// otherwise.
+    TimeBucketSecs(i64),
+    /// numeric step. `floor(col / step) * step`.
+    NumericStep(NumericStep),
+}
+
+/// finite-positive numeric step. wraps an `f64` so the `Eq+Hash` invariants
+/// on `BucketProjection` hold: comparisons go through the bit pattern.
+/// callers must construct via `NumericStep::new` which rejects NaN /
+/// non-positive values.
+#[derive(Debug, Clone, Copy)]
+pub struct NumericStep(f64);
+
+impl NumericStep {
+    /// construct from an f64. rejects non-finite and non-positive values
+    /// up front so downstream lowering can't trip on division-by-zero or
+    /// nan bucket boundaries.
+    pub fn new(step: f64) -> Result<Self, NumericStepError> {
+        if !step.is_finite() {
+            return Err(NumericStepError::NotFinite);
+        }
+        if step <= 0.0 {
+            return Err(NumericStepError::NonPositive);
+        }
+        Ok(Self(step))
+    }
+
+    /// underlying step value.
+    #[must_use]
+    pub fn get(&self) -> f64 {
+        self.0
+    }
+}
+
+impl PartialEq for NumericStep {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.to_bits() == other.0.to_bits()
+    }
+}
+
+impl Eq for NumericStep {}
+
+impl core::hash::Hash for NumericStep {
+    fn hash<H: core::hash::Hasher>(&self, state: &mut H) {
+        self.0.to_bits().hash(state);
+    }
+}
+
+/// failure modes when constructing a `NumericStep`.
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+pub enum NumericStepError {
+    /// step is NaN or infinite.
+    #[error("numeric step must be finite")]
+    NotFinite,
+    /// step is zero or negative.
+    #[error("numeric step must be positive")]
+    NonPositive,
+}
+
+/// per-binding dimension projection. each entry tells the source adapter
+/// which source field to project, how to bucket it, and which canonical
+/// dimension name the result corresponds to. compiler-side mapping from
+/// `mars_config::LayerDimension` lowers `BucketSpec` to `BucketProjection`
+/// so the port stays config-free.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct DimensionSpec {
+    /// canonical dimension name (`Time`, `Elevation`, or `Custom`).
+    pub name: DimensionName,
+    /// source-side field the adapter buckets on. must resolve to a column
+    /// (or expression alias) the adapter understands.
+    pub field: String,
+    /// bucket policy applied to the field.
+    pub bucket: BucketProjection,
+}
+
 #[cfg(test)]
 mod tests;

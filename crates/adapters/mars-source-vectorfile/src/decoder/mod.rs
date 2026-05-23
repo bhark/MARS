@@ -156,6 +156,7 @@ pub(crate) async fn stream_rows(
                 geometry: reprojected,
                 attributes: attrs,
                 row_key: SourceRowKey::ZERO,
+                dim_tuple: mars_source::DimensionTuple::empty(),
             };
             send(Ok(row), &tx)
         });

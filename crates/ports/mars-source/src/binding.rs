@@ -1,6 +1,6 @@
 //! Vector source binding: logical collection to backend locator + projection.
 
-use mars_types::CrsCode;
+use mars_types::{CrsCode, DimensionSpec};
 
 use crate::{SourceCollectionId, SourceError};
 
@@ -33,6 +33,11 @@ pub struct SourceBinding {
     /// field. Carried on the port binding (rather than out-of-band) so the
     /// adapter sees the override at the same boundary it sees the locator.
     pub dsn: Option<String>,
+    /// Per-binding dimension projections. Each entry tells the adapter
+    /// which source field to bucket on and how. Empty for dimension-free
+    /// bindings, in which case rows yield `DimensionTuple::empty()` and
+    /// downstream layout is byte-identical to the pre-dimensions path.
+    pub dimensions: Vec<DimensionSpec>,
 }
 
 impl SourceBinding {
@@ -80,6 +85,7 @@ impl SourceBinding {
             crs,
             filter: None,
             dsn: None,
+            dimensions: Vec::new(),
         })
     }
 
@@ -96,6 +102,16 @@ impl SourceBinding {
     #[must_use]
     pub fn with_dsn(mut self, dsn: Option<String>) -> Self {
         self.dsn = dsn;
+        self
+    }
+
+    /// Attach per-binding dimension projections. Adapters fold these into
+    /// their SELECT and decode the projected values into each row's
+    /// `dim_tuple`. Empty `dimensions` preserves the dimension-free
+    /// behaviour byte-identically.
+    #[must_use]
+    pub fn with_dimensions(mut self, dimensions: Vec<DimensionSpec>) -> Self {
+        self.dimensions = dimensions;
         self
     }
 }

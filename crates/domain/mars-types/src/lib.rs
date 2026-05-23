@@ -13,7 +13,10 @@ mod spatial;
 pub use bbox::Bbox;
 pub use binding::{BindingMetadata, LevelMetadata};
 pub use content::{ArtifactEntry, ContentHash, ImageFormat};
-pub use dimension::{DimensionName, DimensionTuple, DimensionTupleError, DimensionValue, DimensionValueError};
+pub use dimension::{
+    BucketProjection, DimensionName, DimensionSpec, DimensionTuple, DimensionTupleError, DimensionValue,
+    DimensionValueError, NumericStep, NumericStepError,
+};
 pub use ids::{
     ArtifactKey, ArtifactKeyError, BindingId, BindingIdError, CrsCode, LayerId, RequestId, SourceCollectionId,
 };

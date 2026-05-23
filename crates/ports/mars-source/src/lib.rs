@@ -29,6 +29,8 @@ pub use change::{
 };
 pub use coord::{LeaderLock, LeaderLockGuard};
 pub use error::SourceError;
-pub use mars_types::SourceCollectionId;
+pub use mars_types::{
+    BucketProjection, DimensionName, DimensionSpec, DimensionTuple, DimensionValue, SourceCollectionId,
+};
 pub use raster::{RasterBinding, RasterSource, TileBytes};
 pub use vector::{AttrValue, CompileSession, RowBytes, RowSummary, Source, SourceRowKey};

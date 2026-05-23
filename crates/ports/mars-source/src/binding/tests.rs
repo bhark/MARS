@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use mars_types::CrsCode;
+use mars_types::{BucketProjection, CrsCode, DimensionName, DimensionSpec};
 
 use crate::{SourceBinding, SourceCollectionId, SourceError};
 
@@ -47,4 +47,38 @@ fn binding_rejects_empty_field() {
         CrsCode::new("EPSG:4326"),
     );
     assert!(matches!(r, Err(SourceError::InvalidBinding(_))));
+}
+
+#[test]
+fn binding_carries_dimensions_via_builder() {
+    let b = SourceBinding::new(
+        SourceCollectionId::new("c"),
+        "s.t",
+        "g",
+        "id",
+        vec!["valid_at".into()],
+        CrsCode::new("EPSG:4326"),
+    )
+    .unwrap()
+    .with_dimensions(vec![DimensionSpec {
+        name: DimensionName::Time,
+        field: "valid_at".into(),
+        bucket: BucketProjection::TimeBucketSecs(3600),
+    }]);
+    assert_eq!(b.dimensions.len(), 1);
+    assert_eq!(b.dimensions[0].name, DimensionName::Time);
+}
+
+#[test]
+fn binding_default_dimensions_is_empty() {
+    let b = SourceBinding::new(
+        SourceCollectionId::new("c"),
+        "s.t",
+        "g",
+        "id",
+        vec![],
+        CrsCode::new("EPSG:4326"),
+    )
+    .unwrap();
+    assert!(b.dimensions.is_empty());
 }

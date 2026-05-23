@@ -137,6 +137,7 @@ async fn reconcile_emits_delete_for_orphan_and_insert_for_missing() {
             geometry: point_wkb(50.0, 50.0),
             attributes: vec![],
             row_key: SourceRowKey::ZERO,
+            dim_tuple: mars_source::DimensionTuple::empty(),
         }],
     );
     let source = ReconcileSource {
@@ -200,18 +201,21 @@ async fn reconcile_handles_non_unique_user_ids_with_bag_arithmetic() {
                 geometry: point_wkb(10.0, 10.0),
                 attributes: vec![],
                 row_key: SourceRowKey::ZERO,
+                dim_tuple: mars_source::DimensionTuple::empty(),
             },
             RowBytes {
                 feature_id: 7,
                 geometry: point_wkb(20.0, 20.0),
                 attributes: vec![],
                 row_key: SourceRowKey::ZERO,
+                dim_tuple: mars_source::DimensionTuple::empty(),
             },
             RowBytes {
                 feature_id: 7,
                 geometry: point_wkb(30.0, 30.0),
                 attributes: vec![],
                 row_key: SourceRowKey::ZERO,
+                dim_tuple: mars_source::DimensionTuple::empty(),
             },
         ],
     );

@@ -48,6 +48,7 @@ fn row(id: u64, x: f64, y: f64) -> RowBytes {
         geometry: point_wkb(x, y),
         attributes: vec![("name".into(), AttrValue::String(format!("p{id}")))],
         row_key: SourceRowKey::ZERO,
+        dim_tuple: mars_source::DimensionTuple::empty(),
     }
 }
 
@@ -242,12 +243,14 @@ async fn rows_with_identical_geometry_but_different_attrs_are_slot_equivalent() 
             geometry: geom.clone(),
             attributes: vec![("name".into(), AttrValue::String("alpha".into()))],
             row_key: SourceRowKey::ZERO,
+            dim_tuple: mars_source::DimensionTuple::empty(),
         },
         RowBytes {
             feature_id: 2,
             geometry: geom,
             attributes: vec![("name".into(), AttrValue::String("beta".into()))],
             row_key: SourceRowKey::ZERO,
+            dim_tuple: mars_source::DimensionTuple::empty(),
         },
     ];
     let (deps, _store) = make_deps(rows);
