@@ -210,3 +210,171 @@ fn style_metadata_keywords_empty_array() {
     let v = build_style_metadata_json(&c, "road_red", "https://x/ogc/styles").unwrap();
     assert_eq!(v["keywords"], Value::Array(vec![]));
 }
+
+fn cfg_two_layers_with_interfaces(tiles_enabled: bool, maps_enabled: bool) -> mars_config::Config {
+    let interfaces = match (tiles_enabled, maps_enabled) {
+        (false, false) => "{}".to_owned(),
+        (true, false) => "{ ogc_tiles: { enabled: true } }".to_owned(),
+        (false, true) => "{ ogc_maps: { enabled: true, formats: [image/png] } }".to_owned(),
+        (true, true) => {
+            "{ ogc_tiles: { enabled: true }, ogc_maps: { enabled: true, formats: [image/png] } }".to_owned()
+        }
+    };
+    let yaml = format!(
+        r##"
+service: {{ name: t, title: "T", abstract: "", contact_email: ops@x }}
+sources:
+  - {{ id: default, type: postgis, dsn: "postgres://x", native_crs: EPSG:25832 }}
+artifacts:
+  store: {{ type: fs, path: /tmp }}
+  cache: {{ path: /tmp/c, max_size: 1GiB }}
+scales:
+  bands: [{{ name: hi, max_denom_exclusive: 25000 }}]
+interfaces: {interfaces}
+reprojection:
+  allowlist: [EPSG:25832]
+styles:
+  road_red: {{ type: polygon, fill: "#ff0000" }}
+layers:
+  - name: alpha
+    title: "Alpha"
+    type: polygon
+    sources:
+      - {{ kind: postgis_table, from: t, geometry_column: g }}
+    classes:
+      - {{ name: c, style: {{ type: ref, name: road_red }} }}
+  - name: bravo
+    title: "Bravo"
+    type: polygon
+    sources:
+      - {{ kind: postgis_table, from: t, geometry_column: g }}
+    classes:
+      - {{ name: c, style: {{ type: ref, name: road_red }} }}
+"##
+    );
+    serde_yaml_ng::from_str(&yaml).unwrap()
+}
+
+#[test]
+fn style_metadata_no_cross_links_when_targets_disabled() {
+    let c = cfg_two_layers_with_interfaces(false, false);
+    let v = build_style_metadata_json(&c, "road_red", "https://x/ogc/styles").unwrap();
+    let rels: Vec<&str> = v["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|l| l["rel"].as_str())
+        .collect();
+    assert!(!rels.contains(&"http://www.opengis.net/def/rel/ogc/1.0/data"));
+    assert!(!rels.contains(&"http://www.opengis.net/def/rel/ogc/1.0/map"));
+}
+
+#[test]
+fn style_metadata_emits_data_link_per_layer_when_tiles_enabled() {
+    let c = cfg_two_layers_with_interfaces(true, false);
+    let v = build_style_metadata_json(&c, "road_red", "https://x/ogc/styles").unwrap();
+    let hrefs: Vec<&str> = v["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|l| l["rel"] == "http://www.opengis.net/def/rel/ogc/1.0/data")
+        .filter_map(|l| l["href"].as_str())
+        .collect();
+    assert_eq!(
+        hrefs,
+        vec![
+            "https://x/ogc/tiles/collections/alpha",
+            "https://x/ogc/tiles/collections/bravo",
+        ]
+    );
+}
+
+#[test]
+fn style_metadata_emits_map_link_per_layer_when_maps_enabled() {
+    let c = cfg_two_layers_with_interfaces(false, true);
+    let v = build_style_metadata_json(&c, "road_red", "https://x/ogc/styles").unwrap();
+    let hrefs: Vec<&str> = v["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|l| l["rel"] == "http://www.opengis.net/def/rel/ogc/1.0/map")
+        .filter_map(|l| l["href"].as_str())
+        .collect();
+    assert_eq!(
+        hrefs,
+        vec![
+            "https://x/ogc/maps/collections/alpha/map",
+            "https://x/ogc/maps/collections/bravo/map",
+        ]
+    );
+}
+
+#[test]
+fn style_metadata_emits_both_link_kinds_when_both_enabled() {
+    let c = cfg_two_layers_with_interfaces(true, true);
+    let v = build_style_metadata_json(&c, "road_red", "https://x/ogc/styles").unwrap();
+    let rels: Vec<&str> = v["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|l| l["rel"].as_str())
+        .collect();
+    let n_data = rels
+        .iter()
+        .filter(|r| **r == "http://www.opengis.net/def/rel/ogc/1.0/data")
+        .count();
+    let n_map = rels
+        .iter()
+        .filter(|r| **r == "http://www.opengis.net/def/rel/ogc/1.0/map")
+        .count();
+    assert_eq!(n_data, 2);
+    assert_eq!(n_map, 2);
+}
+
+#[test]
+fn styles_list_no_cross_links_when_targets_disabled() {
+    let c = cfg_two_layers_with_interfaces(false, false);
+    let v = build_styles_list_json(&c, &open_ogc_cfg(), "https://x/ogc/styles");
+    let style = v["styles"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["id"] == "road_red")
+        .unwrap();
+    let rels: Vec<&str> = style["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|l| l["rel"].as_str())
+        .collect();
+    assert!(!rels.contains(&"http://www.opengis.net/def/rel/ogc/1.0/data"));
+    assert!(!rels.contains(&"http://www.opengis.net/def/rel/ogc/1.0/map"));
+}
+
+#[test]
+fn styles_list_emits_per_layer_cross_links_when_targets_enabled() {
+    let c = cfg_two_layers_with_interfaces(true, true);
+    let v = build_styles_list_json(&c, &open_ogc_cfg(), "https://x/ogc/styles");
+    let style = v["styles"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["id"] == "road_red")
+        .unwrap();
+    let rels: Vec<&str> = style["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|l| l["rel"].as_str())
+        .collect();
+    let n_data = rels
+        .iter()
+        .filter(|r| **r == "http://www.opengis.net/def/rel/ogc/1.0/data")
+        .count();
+    let n_map = rels
+        .iter()
+        .filter(|r| **r == "http://www.opengis.net/def/rel/ogc/1.0/map")
+        .count();
+    assert_eq!(n_data, 2);
+    assert_eq!(n_map, 2);
+}

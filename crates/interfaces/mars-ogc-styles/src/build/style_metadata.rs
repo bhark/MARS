@@ -8,19 +8,14 @@
 use mars_config::{Config, StyleEntry};
 use mars_ogc_common::dto::links::Link;
 use mars_ogc_common::media::MEDIA_JSON;
-use mars_ogc_common::rels::REL_SELF;
+use mars_ogc_common::rels::{REL_DATA, REL_MAP, REL_SELF, REL_STYLESHEET};
 use serde_json::Value;
 
 use crate::dto::style_metadata::{StyleLayerRef, StyleMetadata};
 use crate::parse::get_style::NATIVE_STYLE_MIME;
 use crate::prepare::get_style::layers_using_style;
 
-/// OGC: link to the actual stylesheet (the style document itself).
-const REL_STYLESHEET: &str = "stylesheet";
-/// OGC: link from a style document to a layer that references it. Reusing
-/// `describedby` here keeps the wire shape spec-conformant until a more
-/// specific OGC rel is registered for styles->layer back-references.
-const REL_LAYER: &str = "describedby";
+const MIME_PNG: &str = "image/png";
 
 /// Build the synthesized metadata document. Returns `None` when `style_id`
 /// is absent from `cfg.styles`.
@@ -40,12 +35,25 @@ pub fn build_style_metadata_json(cfg: &Config, style_id: &str, base_url: &str) -
             .with_type(NATIVE_STYLE_MIME)
             .with_title("Style document"),
     ];
+    // cross-protocol back-links per layer, only when the target is enabled.
+    let root = sibling_root(base_url);
+    let tiles_enabled = cfg.interfaces.ogc_tiles.as_ref().is_some_and(|c| c.enabled);
+    let maps_enabled = cfg.interfaces.ogc_maps.as_ref().is_some_and(|c| c.enabled);
     for layer in &used_by {
-        links.push(
-            Link::new(format!("{base_url}/../tiles/collections/{layer}"), REL_LAYER)
-                .with_type(MEDIA_JSON)
-                .with_title(format!("Layer using this style: {layer}")),
-        );
+        if tiles_enabled {
+            links.push(
+                Link::new(format!("{root}/ogc/tiles/collections/{layer}"), REL_DATA)
+                    .with_type(MEDIA_JSON)
+                    .with_title(format!("Tiled layer using this style: {layer}")),
+            );
+        }
+        if maps_enabled {
+            links.push(
+                Link::new(format!("{root}/ogc/maps/collections/{layer}/map"), REL_MAP)
+                    .with_type(MIME_PNG)
+                    .with_title(format!("Rendered map for layer: {layer}")),
+            );
+        }
     }
 
     let dto = StyleMetadata {
@@ -62,6 +70,12 @@ pub fn build_style_metadata_json(cfg: &Config, style_id: &str, base_url: &str) -
         links,
     };
     Some(serde_json::to_value(dto).unwrap_or(Value::Null))
+}
+
+/// strip the known `/ogc/styles` suffix so cross-protocol links can target
+/// sibling endpoints under the same public root.
+fn sibling_root(base_url: &str) -> &str {
+    base_url.strip_suffix("/ogc/styles").unwrap_or(base_url)
 }
 
 /// Short, terse one-liner derived from the variant tag. Operators can
