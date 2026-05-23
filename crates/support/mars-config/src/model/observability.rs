@@ -19,10 +19,17 @@ pub struct Observability {
     /// Debug profiling listen address (e.g. `127.0.0.1:9095`). When `Some` and
     /// the binary is built with the `pprof` cargo feature, the runtime binds
     /// a second listener exposing `/debug/pprof/profile` and
-    /// `/debug/pprof/flamegraph`. Intended for cluster-internal access only;
-    /// the operator is responsible for not exposing this address via Ingress.
+    /// `/debug/pprof/flamegraph`. Validation refuses non-loopback addresses
+    /// unless `debug_pprof_allow_non_loopback` is set; pprof reveals stack
+    /// traces and memory layouts, so the default keeps it cluster-internal.
     #[serde(default)]
     pub debug_pprof_listen: Option<String>,
+    /// Opt-in escape hatch: allow `debug_pprof_listen` to bind a non-loopback
+    /// address. Off by default; setting `true` emits a WARN log at startup
+    /// naming the explicit policy override. Use only when an external network
+    /// policy or auth layer in front of MARS gates access to the pprof port.
+    #[serde(default)]
+    pub debug_pprof_allow_non_loopback: bool,
 }
 
 /// OTLP tracing configuration.

@@ -55,9 +55,19 @@ struct ProfileParams {
 
 /// bind the pprof listener and serve until shutdown. returns `Ok(())` if
 /// the listener is not configured (no-op) or if it shuts down cleanly.
-pub(crate) async fn serve(listen: Option<&str>, shutdown: CancellationToken) -> Result<()> {
+/// `allow_non_loopback` mirrors the config opt-in; when set on a non-loopback
+/// bind we emit a loud one-time WARN naming the explicit policy override so
+/// the operator's choice is auditable in the logs.
+pub(crate) async fn serve(listen: Option<&str>, allow_non_loopback: bool, shutdown: CancellationToken) -> Result<()> {
     let Some(raw) = listen else { return Ok(()) };
     let addr = SocketAddr::from_str(raw).map_err(|e| anyhow!("parse debug_pprof_listen {raw:?}: {e}"))?;
+    if !addr.ip().is_loopback() && allow_non_loopback {
+        tracing::warn!(
+            addr = %addr,
+            "pprof: binding non-loopback address via observability.debug_pprof_allow_non_loopback opt-in; \
+             ensure external network policy or auth gates the port"
+        );
+    }
 
     let state = PprofState {
         profile_lock: Arc::new(Mutex::new(())),

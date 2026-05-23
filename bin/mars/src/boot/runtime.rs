@@ -126,9 +126,10 @@ pub(crate) async fn run(cfg: Arc<Config>, shutdown: CancellationToken) -> Result
     #[cfg(feature = "pprof")]
     let pprof_task = {
         let listen = cfg.observability.debug_pprof_listen.clone();
+        let allow_non_loopback = cfg.observability.debug_pprof_allow_non_loopback;
         let shutdown = shutdown.clone();
         tokio::spawn(async move {
-            if let Err(e) = crate::profiling::serve(listen.as_deref(), shutdown).await {
+            if let Err(e) = crate::profiling::serve(listen.as_deref(), allow_non_loopback, shutdown).await {
                 tracing::error!(error = %e, "pprof listener stopped");
             }
         })
