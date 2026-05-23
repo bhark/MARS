@@ -56,6 +56,8 @@ All metadata paths are JSON; map paths are images.
 | GET | `/ogc/maps/collections/{collectionId}` | Collection metadata |
 | GET | `/ogc/maps/collections/{collectionId}/map` | Rendered map - default style |
 | GET | `/ogc/maps/collections/{collectionId}/styles/{styleId}/map` | Rendered map - explicit style |
+| GET | `/ogc/maps/map?collections=a,b,c` | Dataset-level map - default style per collection |
+| GET | `/ogc/maps/styles/{styleId}/map?collections=a,b,c` | Dataset-level map - single style applied to every collection |
 
 ## Query parameters
 
@@ -99,6 +101,76 @@ GET /ogc/maps/collections/parcels/styles/highlight/map\
 &width=512&height=512\
 &transparent=true
 ```
+
+## Dataset-level map endpoint
+
+In addition to the per-collection paths above, MARS exposes a dataset-level
+map endpoint that composes a single render across N collections:
+
+- `GET /ogc/maps/map?collections=a,b,c[&...]` - default style per collection.
+- `GET /ogc/maps/styles/{styleId}/map?collections=a,b,c[&...]` - one style applied to every collection in the list.
+
+The `collections` query parameter is a comma-separated list. **Order matters
+and is the drawing / z-order**: the last entry renders on top, mirroring WMS
+`LAYERS=a,b,c` semantics. Tokens are trimmed of leading and trailing
+whitespace; an empty token between commas is a 400 `Invalid parameter`.
+
+All other query parameters (`bbox`, `crs`, `width`, `height`, `f`,
+`transparent`, `bgcolor`, dimension axes) apply identically to the
+per-collection endpoints. A `?styles=` KVP on the dataset endpoint is **not
+honoured**: the only style mechanism for this endpoint is the optional
+`/styles/{styleId}/` path segment, which is applied uniformly to every
+collection. Pass any `?styles=` value at your discretion - it is treated as
+a reserved key and otherwise ignored.
+
+When the styled variant is requested, every collection in the list must
+advertise the named style. The first collection that does not is reported
+as a 404 `Style not found` keyed to that collection.
+
+### Examples
+
+```
+GET /ogc/maps/map\
+?collections=parcels,roads,labels\
+&bbox=691000,6166000,693000,6168000\
+&crs=EPSG:25832\
+&width=512&height=512\
+&f=png
+```
+
+```
+GET /ogc/maps/styles/highlight/map\
+?collections=parcels,roads\
+&bbox=691000,6166000,693000,6168000\
+&crs=EPSG:25832\
+&width=512&height=512\
+&transparent=true
+```
+
+### `max_collections` cap
+
+Operators can cap the number of collections accepted per dataset map request
+via the `interfaces.ogc_maps.max_collections` knob:
+
+```yaml
+interfaces:
+  ogc_maps:
+    enabled: true
+    max_collections: 25
+```
+
+Default cap is 100 (mirroring `WmsConfig::max_layers`). Requests over the
+cap return 400 `Too many collections` with stable problem type URI
+`https://mars.example/errors/ogc-maps/too-many-collections` and a `detail`
+naming both the observed count and the configured maximum.
+
+### Cross-protocol parity
+
+The dataset endpoint funnels into the same `Runtime::render` plan as WMS
+GetMap. `LAYERS=a,b` over WMS 1.3.0 and `?collections=a,b` over OGC API -
+Maps produce byte-identical responses for matching parameters (bbox / crs /
+width / height / format). Order changes both surfaces identically. Pinned
+by `tests_ogc_maps_parity::wms_layers_ab_matches_ogc_collections_ab`.
 
 ## Conformance classes
 
