@@ -18,6 +18,11 @@ use crate::state::AppState;
 /// requests with identical inputs produce identical validators across
 /// replicas. Truncated to 16 hex digits = 64 bits.
 ///
+/// `collections` is order-preserving: `[a, b]` and `[b, a]` produce distinct
+/// validators because z-order changes the rendered bytes. Single-collection
+/// callers pass `&[id]` and stay byte-compatible with the dataset endpoint
+/// for the same single-id slice.
+///
 /// Dimensions are folded in deterministically (BTreeMap iteration order =
 /// sorted by canonical name) AFTER the existing fields so prior validators
 /// stay backward-compatible for dimension-free requests via the
@@ -25,7 +30,7 @@ use crate::state::AppState;
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn map_etag(
     state: &AppState,
-    collection: &str,
+    collections: &[&str],
     style: Option<&str>,
     bbox: Bbox,
     crs: &CrsCode,
@@ -41,7 +46,13 @@ pub(crate) fn map_etag(
     let mut h = blake3::Hasher::new();
     h.update(&state.ogc_maps_config_etag_seed.to_le_bytes());
     h.update(&manifest_version.to_le_bytes());
-    h.update(collection.as_bytes());
+    // null-separated, order-preserving fold so distinct z-orders diverge.
+    for (idx, name) in collections.iter().enumerate() {
+        if idx > 0 {
+            h.update(&[0u8]);
+        }
+        h.update(name.as_bytes());
+    }
     h.update(b"|");
     h.update(style.unwrap_or("").as_bytes());
     h.update(b"|");
