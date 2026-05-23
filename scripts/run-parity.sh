@@ -54,3 +54,11 @@ if [[ "${NO_FETCH}" != "1" ]]; then
 fi
 
 cargo test --manifest-path "${ROOT}/tests/parity/Cargo.toml" --release "${CARGO_ARGS[@]}"
+
+# cross-protocol byte-identity: WMTS REST and OGC API - Tiles must return the
+# same rendered bytes for the same (tms, z, row, col, format). lives in
+# mars-http because both surfaces dispatch through the same Runtime::render
+# call; the in-process oneshot test is the load-bearing assertion. additive
+# to the OSM golden matrix above; never modifies it.
+cargo test --manifest-path "${ROOT}/Cargo.toml" --locked -p mars-http \
+  tests_ogc_tiles_parity::wmts_rest_and_ogc_tiles_produce_byte_identical_bodies
