@@ -3,7 +3,7 @@
 
 mod get_map;
 
-pub use get_map::{ParsedGetMap, parse_get_map};
+pub use get_map::{ParsedGetMap, parse_collections_kvp, parse_get_map};
 
 #[cfg(test)]
 mod tests;

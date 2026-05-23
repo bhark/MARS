@@ -60,6 +60,30 @@ pub struct ParsedGetMap {
     pub dimensions: BTreeMap<DimensionName, DimensionValue>,
 }
 
+/// Parse the dataset-level `?collections=a,b,c` KVP into an order-preserving
+/// list. Empty values, missing keys, or all-whitespace tokens surface as
+/// `MissingParam("collections")`; a wholly-empty token between commas
+/// surfaces as `InvalidParam`.
+pub fn parse_collections_kvp(query: &Kvp) -> Result<Vec<String>, OgcMapsError> {
+    let raw = query
+        .get("collections")
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .ok_or(OgcMapsError::MissingParam("collections"))?;
+    let mut out = Vec::new();
+    for tok in raw.split(',') {
+        let t = tok.trim();
+        if t.is_empty() {
+            return Err(OgcMapsError::InvalidParam {
+                name: "collections",
+                reason: "empty collection id between commas".into(),
+            });
+        }
+        out.push(t.to_owned());
+    }
+    Ok(out)
+}
+
 /// Parse a GetMap request. `collections` lists the layers in z-order (length
 /// 1 for the per-collection URL, N for the dataset-level URL) and `style`
 /// comes from the captured URL segment; everything else from the parsed KVP

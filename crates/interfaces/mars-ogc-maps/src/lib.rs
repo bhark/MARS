@@ -24,7 +24,7 @@ pub use build::{
     build_landing_json,
 };
 pub use error::OgcMapsError;
-pub use parse::{ParsedGetMap, parse_get_map};
+pub use parse::{ParsedGetMap, parse_collections_kvp, parse_get_map};
 pub use prepare::{ResolvedGetMap, resolve_get_map};
 
 /// hard upper bound on image dimensions to prevent oom from malicious

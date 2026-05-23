@@ -4,8 +4,45 @@ use mars_ows_common::parse_kvp;
 use mars_style::Colour;
 use mars_types::{DimensionName, DimensionValue, ImageFormat};
 
-use super::parse_get_map;
+use super::{parse_collections_kvp, parse_get_map};
 use crate::OgcMapsError;
+
+// --- parse_collections_kvp ------------------------------------------
+
+#[test]
+fn collections_kvp_preserves_order() {
+    let kvp = parse_kvp("collections=foo,bar,baz");
+    let v = parse_collections_kvp(&kvp).unwrap();
+    assert_eq!(v, vec!["foo".to_owned(), "bar".to_owned(), "baz".to_owned()]);
+}
+
+#[test]
+fn collections_kvp_trims_whitespace() {
+    let kvp = parse_kvp("collections= foo , bar ");
+    let v = parse_collections_kvp(&kvp).unwrap();
+    assert_eq!(v, vec!["foo".to_owned(), "bar".to_owned()]);
+}
+
+#[test]
+fn collections_kvp_missing_errors() {
+    let kvp = parse_kvp("");
+    let err = parse_collections_kvp(&kvp).unwrap_err();
+    assert!(matches!(err, OgcMapsError::MissingParam("collections")));
+}
+
+#[test]
+fn collections_kvp_empty_value_errors() {
+    let kvp = parse_kvp("collections=");
+    let err = parse_collections_kvp(&kvp).unwrap_err();
+    assert!(matches!(err, OgcMapsError::MissingParam("collections")));
+}
+
+#[test]
+fn collections_kvp_empty_token_errors() {
+    let kvp = parse_kvp("collections=foo,,bar");
+    let err = parse_collections_kvp(&kvp).unwrap_err();
+    assert!(matches!(err, OgcMapsError::InvalidParam { name: "collections", .. }));
+}
 
 #[test]
 fn empty_collection_errors() {
