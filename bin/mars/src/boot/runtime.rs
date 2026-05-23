@@ -136,6 +136,13 @@ pub(crate) async fn run(cfg: Arc<Config>, shutdown: CancellationToken) -> Result
     };
 
     let resolver = build_resolver(&cfg)?;
+    // one-time deployment posture reminder. mars binds plaintext and never
+    // authenticates a request itself; surface this in the boot log so
+    // operators see it even without reading the docs.
+    tracing::info!(
+        listen = %listen,
+        "mars: no in-process auth or TLS; deploy behind an authenticating TLS ingress (see docs/security.md)"
+    );
     let serve_result = mars_http::serve(
         mars_http::ServerConfig { listen },
         runtime,
