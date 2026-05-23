@@ -12,7 +12,8 @@ use crate::emitter::{
     IncludeItemsSkeleton, LayerAttributionSkeleton, LayerGatingSkeleton, LayerOwsSkeleton, LayerWmsSkeleton, SymbolDef,
 };
 
-use super::super::layer::{ParsedLayer, mapfile_type_to_geom};
+use super::super::data_lift::mapfile_type_to_geom;
+use super::super::layer::ParsedLayer;
 use super::super::layer_metadata::{IncludeItemsParsed, LayerMetadata};
 
 use super::class::{LayerComposite, ResolvedClass, resolve_class};

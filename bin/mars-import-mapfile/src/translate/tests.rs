@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use super::layer::{LiftedBinding, lift_inline_subquery};
+use super::data_lift::{LiftedBinding, lift_inline_subquery};
 use super::*;
 use crate::emitter::MarkerKind;
 

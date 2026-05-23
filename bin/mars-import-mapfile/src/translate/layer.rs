@@ -4,21 +4,20 @@
 //!
 //! [`handle_layer`] is the orchestrator the top-level walk calls: peek the
 //! layer NAME for `--include-layer` filtering, parse, resolve, emit. The
-//! `DATA` -> binding lifting helpers (LiftedBinding, lift_inline_subquery,
-//! parse_data, ...) live here too as the natural home for layer-scoped
-//! pre-resolve string transforms.
+//! `DATA` -> binding lifting helpers live in the sibling `data_lift` module.
 
 use std::collections::HashSet;
 
 use tracing::warn;
 
 use crate::directive::{ConnectionTypeToken, LayerDirective};
-use crate::emitter::{BindingSource, Skeleton};
+use crate::emitter::Skeleton;
 use crate::parsing;
 use crate::scanner::{Token, block_range, is_block_opener};
 use crate::translate::{is_unsupported, normalize_n_plus_one, parse_projection_block};
 
 use super::class::{ParsedClass, parse_class};
+use super::data_lift::strip_using;
 use super::emit::emit_layer;
 use super::label::{ParsedLabel, parse_label};
 use super::layer_metadata::{LayerMetadata, parse_layer_metadata_block};
@@ -282,143 +281,6 @@ fn parse_layer_metadata(body: &[Token], p: &mut ParsedLayer) {
             p.wms_layer_group = Some(value.to_string());
         }
     }
-}
-
-/// translate a `LiftedBinding` into the `BindingSource` shape the emitter
-/// consumes plus the optional filter expression. `Sql` bindings carry no
-/// filter through this path - the operator already inlined any WHERE clause
-/// into the SELECT.
-pub(crate) fn lifted_to_source(lifted: LiftedBinding) -> (BindingSource, Option<String>) {
-    match lifted {
-        LiftedBinding::Table { table, filter } => (BindingSource::Table(table), filter),
-        LiftedBinding::Sql { sql } => {
-            tracing::warn!(
-                "DATA could not be lifted to a single-table binding; emitting as sql: \
-                 (snapshot compile is not yet wired for sql bindings - operator must \
-                 either review or wait for follow-up)"
-            );
-            (BindingSource::Sql(sql), None)
-        }
-    }
-}
-
-pub(crate) fn mapfile_type_to_geom(t: &str) -> Option<&str> {
-    match t.to_ascii_uppercase().as_str() {
-        "POINT" => Some("point"),
-        "LINE" | "POLYLINE" => Some("line"),
-        "POLYGON" => Some("polygon"),
-        _ => None,
-    }
-}
-
-/// strip a trailing ` USING ...` clause from a mapfile DATA / SCALETOKEN value.
-fn strip_using(s: &str) -> &str {
-    let upper = s.to_ascii_uppercase();
-    if let Some(pos) = upper.find(" USING ") {
-        &s[..pos]
-    } else {
-        s
-    }
-}
-
-/// Outcome of lifting a mapfile DATA / SCALETOKEN binding into MARS shape.
-/// The simple table+filter case is preferred; anything beyond that lands as
-/// a raw `sql:` binding for the operator to review.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) enum LiftedBinding {
-    Table { table: String, filter: Option<String> },
-    Sql { sql: String },
-}
-
-/// Lift a mapfile inline DATA value into either a clean table binding or a
-/// raw-SQL one. Recognised shapes:
-///
-/// - `table` or `schema.table` -> `LiftedBinding::Table` with no filter.
-/// - `(SELECT ... FROM <table> WHERE <expr>) [AS alias]` -> `Table` with
-///   the WHERE clause as the filter.
-/// - anything else (joins, derived columns, multi-segment SELECTs) ->
-///   `Sql`, preserving the raw text so the operator can hand-edit.
-pub(crate) fn lift_inline_subquery(raw: &str) -> LiftedBinding {
-    let trimmed = raw.trim();
-    let inner = match trimmed.strip_prefix('(') {
-        Some(rest) => match rest.rsplit_once(')') {
-            Some((body, _tail)) => body.trim(),
-            None => return LiftedBinding::Sql { sql: raw.to_string() },
-        },
-        None => {
-            return LiftedBinding::Table {
-                table: raw.to_string(),
-                filter: None,
-            };
-        }
-    };
-    let upper = inner.to_ascii_uppercase();
-    if !upper.trim_start().starts_with("SELECT") {
-        return LiftedBinding::Sql { sql: raw.to_string() };
-    }
-    let from_pos = match upper.find(" FROM ") {
-        Some(p) => p + " FROM ".len(),
-        None => return LiftedBinding::Sql { sql: raw.to_string() },
-    };
-    let where_pos = upper[from_pos..].find(" WHERE ").map(|p| from_pos + p);
-
-    let table_section = match where_pos {
-        Some(wp) => &inner[from_pos..wp],
-        None => &inner[from_pos..],
-    };
-    let table = table_section.trim().to_string();
-    // accept simple `schema.table` / `table` / `"table"`; anything more
-    // elaborate becomes a sql: binding so the operator sees a clean error
-    // rather than a fabricated from: that the postgres adapter would reject.
-    if table.contains(',') || table.contains(' ') || table.contains('(') {
-        return LiftedBinding::Sql { sql: raw.to_string() };
-    }
-    let cleaned_table = table.trim_matches('"').to_string();
-    let where_clause = match where_pos {
-        Some(wp) => inner[wp + " WHERE ".len()..].trim(),
-        None => "",
-    };
-    if where_clause.is_empty() {
-        return LiftedBinding::Table {
-            table: cleaned_table,
-            filter: None,
-        };
-    }
-    // round-trip through the mars-expr parser when feasible to normalise
-    // quoting/spacing. round-trip failure means the expression is outside
-    // the DSL; preserve the raw text so config-validation reports it.
-    let normalised = mars_expr::parse(where_clause)
-        .map(|e| e.to_string())
-        .unwrap_or_else(|_| where_clause.to_string());
-    LiftedBinding::Table {
-        table: cleaned_table,
-        filter: Some(normalised),
-    }
-}
-
-pub(crate) fn parse_data(data: Option<&str>) -> (Option<String>, Option<String>) {
-    let Some(d) = data else { return (None, None) };
-    let cleaned = strip_using(d);
-    let cleaned = cleaned.trim().trim_matches('"');
-    let cleaned_upper = cleaned.to_ascii_uppercase();
-    if let Some(pos) = cleaned_upper.find(" FROM ") {
-        let geom = cleaned[..pos].trim().to_string();
-        let table = cleaned[pos + 6..].trim().to_string();
-        (Some(geom), Some(table))
-    } else {
-        (None, Some(cleaned.to_string()))
-    }
-}
-
-pub(crate) fn guess_id_column(items: &str) -> Option<String> {
-    let parts: Vec<&str> = items.split(',').map(|s| s.trim()).collect();
-    parts
-        .iter()
-        .find(|s| s.eq_ignore_ascii_case("ogc_fid"))
-        .copied()
-        .or_else(|| parts.iter().find(|s| s.eq_ignore_ascii_case("id")).copied())
-        .or_else(|| parts.iter().find(|s| s.to_ascii_lowercase().ends_with("_fid")).copied())
-        .map(|s| s.to_string())
 }
 
 pub(crate) fn parse_scale_token(body: &[Token]) -> Vec<(u64, String)> {

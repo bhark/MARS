@@ -8,7 +8,7 @@ use tracing::warn;
 use crate::emitter::{BindingSource, VectorFileBinding};
 use crate::expression::parse_mapfile_expression;
 
-use super::super::layer::{guess_id_column, lift_inline_subquery, lifted_to_source, parse_data};
+use super::super::data_lift::{guess_id_column, lift_inline_subquery, lifted_to_source, parse_data};
 
 #[derive(Debug)]
 pub(crate) struct ResolvedSource {

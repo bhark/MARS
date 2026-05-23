@@ -10,6 +10,7 @@
 //! - `symbol.rs` owns SYMBOL parsing.
 
 mod class;
+mod data_lift;
 mod emit;
 mod fontset;
 mod label;
