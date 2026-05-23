@@ -1,12 +1,8 @@
 //! Cluster-scoped reconciler for `MarsServiceCluster`. Owns one bootstrap Job
-//! per (cluster, source) pair whose catalog entry declares a `bootstrap` block.
-//! Services no longer carry `spec.bootstrap`; the cluster owns the postgres
-//! catalog provisioning entirely, so Jobs run here and per-service delete
-//! leaves the catalog (and its schemas) untouched.
-//!
-//! TODO: cluster-CR delete cascade. Owner references on the Jobs cover
-//! garbage-collection, but rolling a proper teardown Job that drops the
-//! provisioned slot/publication/role is a follow-up task.
+//! per (cluster, source) pair whose catalog entry declares a `bootstrap`
+//! block, and on CR delete spawns one teardown Job per provisioned source
+//! that drops the slot / publication / role per `TeardownPolicy` before the
+//! finalizer is released and cascade GC sweeps the owned children.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -15,10 +11,11 @@ use k8s_openapi::api::batch::v1::Job;
 use k8s_openapi::api::core::v1::Secret;
 use kube::api::Api;
 use kube::runtime::controller::Action;
+use kube::runtime::finalizer::{Event as FinalizerEvent, finalizer};
 use tracing::{error, info, warn};
 
 use crate::apply;
-use crate::cluster_status::{self, CatalogOutcome, StatusInputs};
+use crate::cluster_status::{self, CatalogOutcome, StatusInputs, TeardownInputs, TeardownSourceStatus};
 use crate::conditions::now_rfc3339;
 use crate::crd::cluster::{MarsServiceCluster, SecretKeyRef, SourceStatus};
 use crate::error::{OperatorError, Result};
@@ -29,8 +26,12 @@ mod jobs;
 pub(crate) mod plan;
 mod secrets;
 
-use jobs::SourceApplyOutcome;
+use jobs::{SourceApplyOutcome, TeardownOutcome, TeardownState};
 use plan::plan_jobs;
+
+/// Operator-owned finalizer that gates `MarsServiceCluster` deletion on
+/// successful postgres-side teardown of every provisioned source.
+pub(crate) const CLUSTER_FINALIZER: &str = "mars.forn.dk/cluster-teardown";
 
 /// Shared state for the cluster reconciler. Distinct from
 /// `reconcile::Ctx` so cluster reconciles cannot accidentally reach for
@@ -52,7 +53,17 @@ pub(crate) async fn reconcile(
     ctx: Arc<ClusterCtx>,
 ) -> std::result::Result<Action, OperatorError> {
     let start = Instant::now();
-    match reconcile_inner(cr, ctx.clone()).await {
+    let api: Api<MarsServiceCluster> = Api::all(ctx.client.clone());
+    let result = finalizer(&api, CLUSTER_FINALIZER, cr, |event| async {
+        match event {
+            FinalizerEvent::Apply(cr) => reconcile_apply(cr, ctx.clone()).await,
+            FinalizerEvent::Cleanup(cr) => reconcile_cleanup(cr, ctx.clone()).await,
+        }
+    })
+    .await
+    .map_err(OperatorError::from);
+
+    match result {
         Ok(action) => {
             ctx.metrics.record("cluster_ok", start.elapsed());
             Ok(action)
@@ -71,7 +82,7 @@ pub(crate) fn error_policy(_cr: Arc<MarsServiceCluster>, error: &OperatorError, 
     Action::requeue(Duration::from_secs(15))
 }
 
-async fn reconcile_inner(cr: Arc<MarsServiceCluster>, ctx: Arc<ClusterCtx>) -> Result<Action> {
+async fn reconcile_apply(cr: Arc<MarsServiceCluster>, ctx: Arc<ClusterCtx>) -> Result<Action> {
     let cluster_name = cr
         .metadata
         .name
@@ -167,6 +178,94 @@ async fn reconcile_inner(cr: Arc<MarsServiceCluster>, ctx: Arc<ClusterCtx>) -> R
     Ok(Action::requeue(Duration::from_secs(30)))
 }
 
+/// Drive postgres-side teardown for every provisioned source. Returns
+/// `Action::await_change` once all teardowns succeed (kube-rs finalizer
+/// helper then removes the finalizer; cascade GC drops the owned Jobs +
+/// Secrets + ConfigMap). Pending teardowns produce a short requeue; failed
+/// teardowns produce a longer requeue and leave the finalizer in place so
+/// operators see `Teardown=False / TeardownFailed` indefinitely until
+/// resolved.
+async fn reconcile_cleanup(cr: Arc<MarsServiceCluster>, ctx: Arc<ClusterCtx>) -> Result<Action> {
+    let cluster_name = cr
+        .metadata
+        .name
+        .clone()
+        .ok_or_else(|| OperatorError::MissingField("metadata.name".into()))?;
+    info!(cluster = %cluster_name, "tearing down MarsServiceCluster");
+
+    let owner = owner_reference(cr.as_ref())?;
+    let ns = ctx.operator_namespace.as_str();
+    let generation = cr.metadata.generation.unwrap_or(0);
+    let prev_conditions = prior_conditions(&cr);
+
+    let plans = match plan_jobs(&cr) {
+        Ok(p) => p,
+        Err(e) => {
+            // catalog has degraded to unparseable since provisioning; there
+            // is nothing actionable left, so log + release the finalizer to
+            // let GC proceed. Operators can still review owned Secrets to
+            // discover what was provisioned.
+            warn!(cluster = %cluster_name, "catalog parse during teardown: {e}; releasing finalizer");
+            return Ok(Action::await_change());
+        }
+    };
+
+    let active: Vec<_> = plans.iter().filter(|p| p.bootstrap.enabled).collect();
+    if active.is_empty() {
+        info!(cluster = %cluster_name, "no provisioned sources; releasing finalizer");
+        return Ok(Action::await_change());
+    }
+
+    let mut outcomes: Vec<TeardownOutcome> = Vec::with_capacity(active.len());
+    let mut had_error = false;
+    for plan in &active {
+        match jobs::apply_teardown_one(&ctx, &cluster_name, ns, plan, owner.clone()).await {
+            Ok(Some(outcome)) => outcomes.push(outcome),
+            Ok(None) => {}
+            Err(e) => {
+                error!(cluster = %cluster_name, source = %plan.source_id, "teardown apply: {e}");
+                outcomes.push(TeardownOutcome {
+                    source_id: plan.source_id.clone(),
+                    job_name: String::new(),
+                    state: TeardownState::Pending,
+                });
+                had_error = true;
+            }
+        }
+    }
+
+    let any_failed = outcomes.iter().any(|o| o.state == TeardownState::Failed);
+    let all_done = outcomes.iter().all(|o| o.state == TeardownState::Succeeded);
+
+    patch_teardown_status(
+        &ctx,
+        &cluster_name,
+        TeardownInputs {
+            observed_generation: generation,
+            prev_conditions,
+            sources: outcomes
+                .iter()
+                .map(|o| TeardownSourceStatus {
+                    id: o.source_id.clone(),
+                    job_name: o.job_name.clone(),
+                    succeeded: o.state == TeardownState::Succeeded,
+                    failed: o.state == TeardownState::Failed,
+                })
+                .collect(),
+        },
+    )
+    .await;
+
+    if all_done && !had_error {
+        info!(cluster = %cluster_name, "all sources torn down; releasing finalizer");
+        return Ok(Action::await_change());
+    }
+    if any_failed {
+        return Ok(Action::requeue(Duration::from_secs(60)));
+    }
+    Ok(Action::requeue(Duration::from_secs(15)))
+}
+
 /// Project the current state of one source into a `SourceStatus`. Reads the
 /// runtime-password Secret (BYO or managed) and the current-plan-hash Job
 /// straight off the API and snapshots the result. The `last_transition_time`
@@ -223,6 +322,16 @@ async fn patch_status(ctx: &ClusterCtx, cluster_name: &str, inputs: StatusInputs
     ctx.metrics.set_bootstrap_ready(cluster_name, ready);
     if let Err(e) = apply::patch_cluster_status(ctx, cluster_name, body).await {
         warn!(cluster = %cluster_name, "patch cluster status: {e}");
+    }
+}
+
+/// Same contract as `patch_status` but for the cleanup branch. Does not flip
+/// `bootstrap_ready{cluster}` - that gauge tracks last-known provisioning
+/// truth and stays whatever it was before deletion started.
+async fn patch_teardown_status(ctx: &ClusterCtx, cluster_name: &str, inputs: TeardownInputs<'_>) {
+    let body = cluster_status::compute_teardown(inputs);
+    if let Err(e) = apply::patch_cluster_status(ctx, cluster_name, body).await {
+        warn!(cluster = %cluster_name, "patch cluster teardown status: {e}");
     }
 }
 

@@ -160,6 +160,48 @@ pub(crate) fn cluster_bootstrap_job_name(cluster: &str, source_id: &str, hash: &
     format!("{cluster}-bootstrap-{source_id}-{hash}")
 }
 
+/// Hash inputs for a teardown Job: postgres-side names + the TeardownPolicy
+/// flags + the admin Secret resource version. Runtime password is irrelevant
+/// for teardown (the CLI subcommand does not take it), so it is excluded.
+pub(crate) fn teardown_plan_hash(plan: &CatalogBootstrapPlan, admin_dsn_ref: &SecretKeyRef, admin_rv: &str) -> String {
+    let mut h = Hasher::new();
+    h.update(b"teardown|");
+    h.update(plan.cluster_name.as_bytes());
+    h.update(b"|");
+    h.update(plan.source_id.as_bytes());
+    h.update(b"|");
+    if let Some(pg) = plan.source.postgis() {
+        if let Some(bs) = &pg.bootstrap {
+            h.update(bs.role.as_bytes());
+        }
+        h.update(b"|");
+        if let Some(cf) = &pg.change_feed {
+            h.update(cf.publication.as_deref().unwrap_or("").as_bytes());
+            h.update(b"|");
+            h.update(cf.slot.as_deref().unwrap_or("").as_bytes());
+        }
+    }
+    let policy = &plan.bootstrap.teardown_on_delete;
+    h.update(b"|");
+    h.update(&[
+        u8::from(policy.slot),
+        u8::from(policy.publication),
+        u8::from(policy.role),
+    ]);
+    h.update(b"|");
+    h.update(admin_dsn_ref.name.as_bytes());
+    h.update(b":");
+    h.update(admin_dsn_ref.key.as_bytes());
+    h.update(b"|");
+    h.update(admin_rv.as_bytes());
+    let digest = h.finalize();
+    digest.to_hex().as_str()[..10].to_string()
+}
+
+pub(crate) fn cluster_teardown_job_name(cluster: &str, source_id: &str, hash: &str) -> String {
+    format!("{cluster}-teardown-{source_id}-{hash}")
+}
+
 pub(crate) fn cluster_bootstrap_configmap_name(cluster: &str, source_id: &str) -> String {
     format!("{cluster}-bootstrap-{source_id}-config")
 }

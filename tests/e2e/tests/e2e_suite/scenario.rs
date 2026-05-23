@@ -311,9 +311,38 @@ async fn cleanup_one(client: Arc<kube::Client>, c: Cleanup) {
             ));
             ar.plural = "marsserviceclusters".into();
             let api: Api<DynamicObject> = Api::all_with((*client).clone(), &ar);
-            match api.delete(&name, &DeleteParams::background()).await {
-                Ok(_) => info!(%name, "scenario drop: deleted MarsServiceCluster"),
-                Err(e) => tracing::warn!(%name, error = %e, "scenario drop: cluster delete failed"),
+            // foreground propagation + poll-for-404: the operator finalizer
+            // gates GC on a teardown Job, so the next test in the same
+            // process MUST see the CR fully gone before re-applying it.
+            match api.delete(&name, &DeleteParams::foreground()).await {
+                Ok(_) => info!(%name, "scenario drop: requested MarsServiceCluster delete"),
+                Err(kube::Error::Api(e)) if e.code == 404 => return,
+                Err(e) => {
+                    tracing::warn!(%name, error = %e, "scenario drop: cluster delete failed");
+                    return;
+                }
+            }
+            let deadline = std::time::Instant::now() + Duration::from_secs(240);
+            loop {
+                match api.get_opt(&name).await {
+                    Ok(None) => {
+                        info!(%name, "scenario drop: MarsServiceCluster fully deleted");
+                        return;
+                    }
+                    Ok(Some(_)) if std::time::Instant::now() >= deadline => {
+                        tracing::warn!(
+                            %name,
+                            "scenario drop: timed out waiting for MarsServiceCluster deletion (finalizer wedged?)"
+                        );
+                        return;
+                    }
+                    Ok(Some(_)) => tokio::time::sleep(Duration::from_secs(2)).await,
+                    Err(kube::Error::Api(e)) if e.code == 404 => return,
+                    Err(e) => {
+                        tracing::warn!(%name, error = %e, "scenario drop: get during delete-wait failed");
+                        return;
+                    }
+                }
             }
         }
     }

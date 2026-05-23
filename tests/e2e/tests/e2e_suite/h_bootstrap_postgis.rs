@@ -17,7 +17,7 @@ use kube::api::{ApiResource, DeleteParams, DynamicObject, GroupVersionKind, List
 use mars_e2e_kind::wait;
 use serde_json::json;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::scenario::{BOOTSTRAP_ADMIN_SECRET, BOOTSTRAP_CLUSTER_NAME, BOOTSTRAP_SERVICE_NAME, OPERATOR_NS, Scenario};
 
@@ -215,6 +215,108 @@ async fn admin_secret_rotation_drives_new_bootstrap_job() -> Result<()> {
 
     Ok(())
 }
+
+/// Test D — finalizer-driven delete cascade. After a healthy bootstrap, an
+/// explicit foreground delete of the cluster CR must:
+///   1. Park the cluster CR with `metadata.finalizers` containing the
+///      operator finalizer (deletionTimestamp set; CR still around).
+///   2. Spawn a teardown Job in the operator namespace that successfully
+///      drops the publication + slot.
+///   3. Remove the finalizer, allowing the cluster CR to fully disappear.
+///   4. Leave no replication slot / publication in postgres.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn delete_cascade_drops_postgres_state() -> Result<()> {
+    let scenario = Scenario::up_bootstrap("bs-delete").await?;
+    let client = mars_e2e_kind::cluster::client().await?;
+
+    wait::until(
+        "MarsServiceCluster BootstrapReady=True / AllSourcesReady",
+        Duration::from_secs(180),
+        || async {
+            let api: Api<DynamicObject> = cluster_api(&client);
+            let cr = api.get(BOOTSTRAP_CLUSTER_NAME).await?;
+            Ok(match bootstrap_ready_condition(&cr) {
+                Some(("True", "AllSourcesReady")) => Some(()),
+                _ => None,
+            })
+        },
+    )
+    .await
+    .context("cluster BootstrapReady=True before delete")?;
+
+    // foreground delete: K8s blocks deletion completion until our operator
+    // finalizer is cleared. the call returns once the request is accepted.
+    let api: Api<DynamicObject> = cluster_api(&client);
+    api.delete(BOOTSTRAP_CLUSTER_NAME, &DeleteParams::foreground())
+        .await
+        .context("foreground delete MarsServiceCluster")?;
+
+    // observe the finalizer briefly to prove the operator owns deletion.
+    let saw_finalizer = wait::until(
+        "operator finalizer attached to terminating cluster CR",
+        Duration::from_secs(60),
+        || async {
+            let cr = api.get_opt(BOOTSTRAP_CLUSTER_NAME).await?;
+            Ok(cr.and_then(|c| {
+                let finalizers = c.metadata.finalizers.unwrap_or_default();
+                if finalizers.iter().any(|f| f == "mars.forn.dk/cluster-teardown") {
+                    Some(())
+                } else {
+                    None
+                }
+            }))
+        },
+    )
+    .await;
+    // finalizer may have already cleared by the time we look; that means the
+    // teardown ran fast, which is the happy outcome - only fail if we never
+    // even saw the CR with the finalizer attached AND the CR is still around.
+    if saw_finalizer.is_err()
+        && let Ok(Some(_)) = api.get_opt(BOOTSTRAP_CLUSTER_NAME).await
+    {
+        return Err(anyhow!(
+            "cluster CR still present but finalizer never observed within timeout"
+        ));
+    }
+
+    // wait for the cluster CR to be fully gone.
+    let deadline = Instant::now() + Duration::from_secs(180);
+    loop {
+        match api.get_opt(BOOTSTRAP_CLUSTER_NAME).await? {
+            None => break,
+            Some(_) if Instant::now() >= deadline => {
+                return Err(anyhow!("cluster CR did not finish deleting within 180s"));
+            }
+            Some(_) => tokio::time::sleep(Duration::from_secs(2)).await,
+        }
+    }
+
+    // postgres-side: the publication and slot must be gone. role stays
+    // because TeardownPolicy.role defaults to false.
+    run_assert_sql(
+        client.clone(),
+        &scenario.ns.name,
+        "assert-teardown-state",
+        ASSERT_TORN_DOWN_SQL,
+    )
+    .await
+    .context("assert postgres state matches teardown plan")?;
+
+    Ok(())
+}
+
+const ASSERT_TORN_DOWN_SQL: &str = r#"
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'mars_e2e_bootstrap_pub') THEN
+    RAISE EXCEPTION 'expected publication mars_e2e_bootstrap_pub to be dropped';
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_replication_slots WHERE slot_name = 'mars_e2e_bootstrap_slot') THEN
+    RAISE EXCEPTION 'expected replication slot mars_e2e_bootstrap_slot to be dropped';
+  END IF;
+END
+$$;
+"#;
 
 const ASSERT_PROVISIONED_SQL: &str = r#"
 DO $$

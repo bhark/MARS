@@ -116,6 +116,92 @@ fn observed_generation_stamped_on_condition() {
     assert_eq!(s.observed_generation, Some(3));
 }
 
+fn tsrc(id: &str, succeeded: bool, failed: bool) -> TeardownSourceStatus {
+    TeardownSourceStatus {
+        id: id.into(),
+        job_name: format!("teardown-{id}-abc"),
+        succeeded,
+        failed,
+    }
+}
+
+#[test]
+fn teardown_with_no_sources_reports_complete() {
+    let s = compute_teardown(TeardownInputs {
+        observed_generation: 7,
+        prev_conditions: &[],
+        sources: Vec::new(),
+    });
+    let c = cond_of(&s, "Teardown");
+    assert_eq!(c.status, "True");
+    assert_eq!(c.reason, "NoTeardownNeeded");
+    assert_eq!(s.phase.as_deref(), Some("Terminating"));
+}
+
+#[test]
+fn teardown_all_succeeded_reports_complete() {
+    let s = compute_teardown(TeardownInputs {
+        observed_generation: 7,
+        prev_conditions: &[],
+        sources: vec![tsrc("kf", true, false), tsrc("ogr", true, false)],
+    });
+    let c = cond_of(&s, "Teardown");
+    assert_eq!(c.status, "True");
+    assert_eq!(c.reason, "TeardownComplete");
+    assert!(c.message.contains("kf"));
+    assert!(c.message.contains("ogr"));
+}
+
+#[test]
+fn teardown_pending_reports_in_progress() {
+    let s = compute_teardown(TeardownInputs {
+        observed_generation: 7,
+        prev_conditions: &[],
+        sources: vec![tsrc("kf", true, false), tsrc("ogr", false, false)],
+    });
+    let c = cond_of(&s, "Teardown");
+    assert_eq!(c.status, "False");
+    assert_eq!(c.reason, "TeardownInProgress");
+    assert!(c.message.contains("ogr"));
+}
+
+#[test]
+fn teardown_failed_dominates_pending() {
+    let s = compute_teardown(TeardownInputs {
+        observed_generation: 7,
+        prev_conditions: &[],
+        sources: vec![tsrc("kf", false, false), tsrc("ogr", false, true)],
+    });
+    let c = cond_of(&s, "Teardown");
+    assert_eq!(c.status, "False");
+    assert_eq!(c.reason, "TeardownFailed");
+    assert!(c.message.contains("ogr"));
+}
+
+#[test]
+fn teardown_preserves_prior_bootstrap_ready_condition() {
+    let prev = vec![Condition {
+        type_: "BootstrapReady".into(),
+        status: "True".into(),
+        reason: "AllSourcesReady".into(),
+        message: "frozen pre-delete truth".into(),
+        last_transition_time: "2020-01-01T00:00:00Z".into(),
+        observed_generation: Some(3),
+    }];
+    let s = compute_teardown(TeardownInputs {
+        observed_generation: 4,
+        prev_conditions: &prev,
+        sources: vec![tsrc("kf", false, false)],
+    });
+    let bootstrap = cond_of(&s, "BootstrapReady");
+    assert_eq!(
+        bootstrap.status, "True",
+        "BootstrapReady must survive into teardown phase"
+    );
+    let teardown = cond_of(&s, "Teardown");
+    assert_eq!(teardown.reason, "TeardownInProgress");
+}
+
 #[test]
 fn merge_preserves_last_transition_time_when_unchanged() {
     let prev = vec![Condition {

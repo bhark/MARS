@@ -5,9 +5,12 @@ use mars_config::SourceBackend;
 use serde_json::json;
 
 use super::SecretKeyRef;
-use super::jobs::synthesise_config;
-use super::plan::{CatalogBootstrapPlan, cluster_bootstrap_job_name, plan_hash, plan_jobs};
-use crate::crd::cluster::{ClusterDefaults, MarsServiceCluster, MarsServiceClusterSpec};
+use super::jobs::{JobKind, build_job, synthesise_config};
+use super::plan::{
+    CatalogBootstrapPlan, cluster_bootstrap_job_name, cluster_teardown_job_name, plan_hash, plan_jobs,
+    teardown_plan_hash,
+};
+use crate::crd::cluster::{ClusterDefaults, MarsServiceCluster, MarsServiceClusterSpec, TeardownPolicy};
 use crate::owner::owner_reference;
 
 fn cluster(name: &str, catalog: Vec<serde_json::Value>) -> MarsServiceCluster {
@@ -239,4 +242,163 @@ fn sample_plan() -> CatalogBootstrapPlan {
     let cr = cluster("prod-eu", vec![postgis_source_with_bootstrap("kf_postgis")]);
     let mut plans = plan_jobs(&cr).expect("plan ok");
     plans.remove(0)
+}
+
+#[test]
+fn teardown_job_name_differs_from_bootstrap() {
+    let plan = sample_plan();
+    let admin = SecretKeyRef {
+        name: "admin".into(),
+        key: "dsn".into(),
+    };
+    let bh = plan_hash(
+        &plan,
+        &admin,
+        "100",
+        &SecretKeyRef {
+            name: "rt".into(),
+            key: "password".into(),
+        },
+        "200",
+    );
+    let th = teardown_plan_hash(&plan, &admin, "100");
+    let b = cluster_bootstrap_job_name(&plan.cluster_name, &plan.source_id, &bh);
+    let t = cluster_teardown_job_name(&plan.cluster_name, &plan.source_id, &th);
+    assert!(b.contains("bootstrap"));
+    assert!(t.contains("teardown"));
+    assert_ne!(b, t);
+}
+
+#[test]
+fn teardown_plan_hash_rolls_on_policy_flags() {
+    let mut plan = sample_plan();
+    let admin = SecretKeyRef {
+        name: "admin".into(),
+        key: "dsn".into(),
+    };
+    plan.bootstrap.teardown_on_delete = TeardownPolicy {
+        slot: true,
+        publication: true,
+        role: false,
+    };
+    let h_default = teardown_plan_hash(&plan, &admin, "rv-1");
+
+    plan.bootstrap.teardown_on_delete = TeardownPolicy {
+        slot: true,
+        publication: true,
+        role: true,
+    };
+    let h_role = teardown_plan_hash(&plan, &admin, "rv-1");
+    assert_ne!(h_default, h_role);
+
+    plan.bootstrap.teardown_on_delete = TeardownPolicy {
+        slot: false,
+        publication: true,
+        role: false,
+    };
+    let h_no_slot = teardown_plan_hash(&plan, &admin, "rv-1");
+    assert_ne!(h_default, h_no_slot);
+}
+
+#[test]
+fn build_job_teardown_emits_expected_args_and_no_runtime_password() {
+    let plan = sample_plan();
+    let owner = owner_reference(&cluster("prod-eu", vec![])).expect("owner ok");
+    let admin = SecretKeyRef {
+        name: "admin".into(),
+        key: "dsn".into(),
+    };
+    let policy = TeardownPolicy {
+        slot: true,
+        publication: true,
+        role: true,
+    };
+    let job = build_job(
+        &plan.cluster_name,
+        &plan.source_id,
+        "ops",
+        "prod-eu-teardown-kf_postgis-abc",
+        "prod-eu-bootstrap-kf_postgis-config",
+        "mars:dev",
+        &admin,
+        None,
+        owner,
+        JobKind::Teardown(&policy),
+    );
+    let pod = job.spec.expect("spec").template.spec.expect("podspec");
+    let container = pod.containers.first().expect("one container").clone();
+    let args = container.args.expect("args set");
+    assert_eq!(args[0], "teardown");
+    assert!(args.iter().any(|a| a == "--drop-slot"));
+    assert!(args.iter().any(|a| a == "--drop-publication"));
+    assert!(args.iter().any(|a| a == "--drop-role"));
+    let env = container.env.expect("env set");
+    assert_eq!(env.len(), 1, "teardown must not mount MARS_RUNTIME_PASSWORD");
+    assert_eq!(env[0].name, "MARS_ADMIN_DSN");
+}
+
+#[test]
+fn build_job_teardown_omits_optional_drops_when_policy_disabled() {
+    let plan = sample_plan();
+    let owner = owner_reference(&cluster("prod-eu", vec![])).expect("owner ok");
+    let admin = SecretKeyRef {
+        name: "admin".into(),
+        key: "dsn".into(),
+    };
+    let policy = TeardownPolicy {
+        slot: true,
+        publication: false,
+        role: false,
+    };
+    let job = build_job(
+        &plan.cluster_name,
+        &plan.source_id,
+        "ops",
+        "prod-eu-teardown-kf_postgis-abc",
+        "prod-eu-bootstrap-kf_postgis-config",
+        "mars:dev",
+        &admin,
+        None,
+        owner,
+        JobKind::Teardown(&policy),
+    );
+    let pod = job.spec.expect("spec").template.spec.expect("podspec");
+    let container = pod.containers.first().expect("one container").clone();
+    let args = container.args.expect("args set");
+    assert!(args.iter().any(|a| a == "--drop-slot"));
+    assert!(!args.iter().any(|a| a == "--drop-publication"));
+    assert!(!args.iter().any(|a| a == "--drop-role"));
+}
+
+#[test]
+fn build_job_bootstrap_carries_runtime_password() {
+    let plan = sample_plan();
+    let owner = owner_reference(&cluster("prod-eu", vec![])).expect("owner ok");
+    let admin = SecretKeyRef {
+        name: "admin".into(),
+        key: "dsn".into(),
+    };
+    let rt = SecretKeyRef {
+        name: "rt".into(),
+        key: "password".into(),
+    };
+    let job = build_job(
+        &plan.cluster_name,
+        &plan.source_id,
+        "ops",
+        "prod-eu-bootstrap-kf_postgis-abc",
+        "prod-eu-bootstrap-kf_postgis-config",
+        "mars:dev",
+        &admin,
+        Some(&rt),
+        owner,
+        JobKind::Bootstrap,
+    );
+    let pod = job.spec.expect("spec").template.spec.expect("podspec");
+    let container = pod.containers.first().expect("one container").clone();
+    let args = container.args.expect("args set");
+    assert_eq!(args, vec!["setup", "--config", "/etc/mars/mars.json"]);
+    let env_names: Vec<String> = container.env.expect("env").into_iter().map(|e| e.name).collect();
+    assert!(env_names.contains(&"MARS_ADMIN_DSN".into()));
+    assert!(env_names.contains(&"MARS_RUNTIME_PASSWORD".into()));
 }

@@ -36,6 +36,91 @@ pub(crate) enum CatalogOutcome<'a> {
     Failed { message: &'a str },
 }
 
+/// Per-source teardown observation, projected into the `Teardown` condition
+/// while the cluster CR is in `Terminating` state.
+#[derive(Clone, Debug)]
+pub(crate) struct TeardownSourceStatus {
+    pub(crate) id: String,
+    pub(crate) job_name: String,
+    pub(crate) succeeded: bool,
+    pub(crate) failed: bool,
+}
+
+pub(crate) struct TeardownInputs<'a> {
+    pub(crate) observed_generation: i64,
+    pub(crate) prev_conditions: &'a [Condition],
+    pub(crate) sources: Vec<TeardownSourceStatus>,
+}
+
+/// Compute status while the cluster CR is being deleted. Emits a `Teardown`
+/// condition alongside the prior `BootstrapReady` (which we leave untouched
+/// so consumers can still read the pre-delete provisioning state). Phase is
+/// `Terminating` regardless of teardown progress.
+pub(crate) fn compute_teardown(inputs: TeardownInputs<'_>) -> MarsServiceClusterStatus {
+    let teardown = if inputs.sources.is_empty() {
+        condition(
+            "Teardown",
+            true,
+            "NoTeardownNeeded",
+            "no provisioned sources require teardown",
+        )
+    } else if inputs.sources.iter().any(|s| s.failed) {
+        let detail = teardown_failed_detail(&inputs.sources);
+        condition("Teardown", false, "TeardownFailed", &detail)
+    } else if inputs.sources.iter().all(|s| s.succeeded) {
+        let names = enumerate_names(inputs.sources.iter().map(|s| s.id.as_str()));
+        condition(
+            "Teardown",
+            true,
+            "TeardownComplete",
+            &format!("sources torn down: {names}"),
+        )
+    } else {
+        let detail = teardown_pending_detail(&inputs.sources);
+        condition("Teardown", false, "TeardownInProgress", &detail)
+    };
+
+    // preserve any existing BootstrapReady from the prior status snapshot;
+    // it still reflects the last-known provisioning truth.
+    let mut conditions: Vec<Condition> = inputs
+        .prev_conditions
+        .iter()
+        .filter(|c| c.type_ != "Teardown")
+        .cloned()
+        .collect();
+    conditions.push(teardown);
+    let conditions = merge_conditions(inputs.prev_conditions, conditions);
+    let mut conditions = conditions;
+    stamp_observed_generation(&mut conditions, inputs.observed_generation);
+
+    MarsServiceClusterStatus {
+        phase: Some("Terminating".into()),
+        observed_generation: Some(inputs.observed_generation),
+        conditions,
+        sources: Vec::new(),
+    }
+}
+
+fn teardown_pending_detail(sources: &[TeardownSourceStatus]) -> String {
+    let pending: Vec<&TeardownSourceStatus> = sources.iter().filter(|s| !s.succeeded && !s.failed).collect();
+    let names = enumerate_names(pending.iter().map(|s| s.id.as_str()));
+    format!("sources pending teardown: {names}")
+}
+
+fn teardown_failed_detail(sources: &[TeardownSourceStatus]) -> String {
+    let failed: Vec<&TeardownSourceStatus> = sources.iter().filter(|s| s.failed).collect();
+    let parts: Vec<String> = failed
+        .iter()
+        .take(MESSAGE_SOURCE_NAME_CAP)
+        .map(|s| format!("{}={}", s.id, s.job_name))
+        .collect();
+    let mut out = format!("sources failed teardown: {}", parts.join(", "));
+    if failed.len() > MESSAGE_SOURCE_NAME_CAP {
+        out.push_str(&format!(" (+{} more)", failed.len() - MESSAGE_SOURCE_NAME_CAP));
+    }
+    out
+}
+
 pub(crate) fn compute(inputs: StatusInputs<'_>) -> MarsServiceClusterStatus {
     let bootstrap = match inputs.catalog {
         CatalogOutcome::Failed { message } => raw_condition("BootstrapReady", "False", "CatalogInvalid", message),

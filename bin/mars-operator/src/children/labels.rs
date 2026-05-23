@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 pub(crate) const COMPONENT_COMPILER: &str = "compiler";
 pub(crate) const COMPONENT_RUNTIME: &str = "runtime";
 pub(crate) const COMPONENT_BOOTSTRAP: &str = "bootstrap";
+pub(crate) const COMPONENT_TEARDOWN: &str = "teardown";
 
 pub(crate) const CONFIG_CHECKSUM_ANNOTATION: &str = "mars.forn.dk/config-checksum";
 

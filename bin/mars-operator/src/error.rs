@@ -50,6 +50,21 @@ pub(crate) enum OperatorError {
 
     #[error("bootstrap precondition violated: source '{source_id}' upstream Secret '{secret}' missing")]
     BootstrapPrecondition { source_id: String, secret: String },
+
+    #[error("finalizer plumbing: {0}")]
+    Finalizer(String),
+}
+
+impl From<kube::runtime::finalizer::Error<OperatorError>> for OperatorError {
+    fn from(e: kube::runtime::finalizer::Error<OperatorError>) -> Self {
+        use kube::runtime::finalizer::Error as F;
+        match e {
+            F::ApplyFailed(inner) | F::CleanupFailed(inner) => inner,
+            F::AddFinalizer(k) | F::RemoveFinalizer(k) => OperatorError::Kube(k),
+            F::UnnamedObject => OperatorError::MissingField("metadata.name".into()),
+            F::InvalidFinalizer => OperatorError::Finalizer("invalid finalizer path".into()),
+        }
+    }
 }
 
 struct FormatDiagnostics<'a>(&'a [CueDiagnostic]);
@@ -95,6 +110,7 @@ impl OperatorError {
             OperatorError::DefinitionEval { .. } => "definition_eval",
             OperatorError::Compose(_) => "compose",
             OperatorError::BootstrapPrecondition { .. } => "bootstrap_precondition",
+            OperatorError::Finalizer(_) => "finalizer",
         }
     }
 }
