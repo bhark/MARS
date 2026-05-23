@@ -71,10 +71,17 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq jq
       - name: hexagonal architecture check
         run: ./scripts/check-hexagonal-architecture.sh
-      - name: cargo-deny (advisories + bans + licenses + sources)
+      # split so RUSTSEC advisory failures surface as a distinct step.
+      # vulnerabilities always error under [advisories] version = 2.
+      - name: cargo-deny advisories (RUSTSEC)
         uses: EmbarkStudios/cargo-deny-action@7343aaf3a9563e7c5e0e8bac3896a292217cb163 # v2.0.19
         with:
-          command: check
+          command: check advisories
+          arguments: --all-features
+      - name: cargo-deny bans + licenses + sources
+        uses: EmbarkStudios/cargo-deny-action@7343aaf3a9563e7c5e0e8bac3896a292217cb163 # v2.0.19
+        with:
+          command: check bans licenses sources
           arguments: --all-features
 
   cue-schema:
