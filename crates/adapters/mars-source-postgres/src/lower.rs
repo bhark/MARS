@@ -65,7 +65,7 @@ impl<'a> LowerCtx<'a> {
     }
 
     fn check_ident(&self, name: &str) -> Result<String, SourceError> {
-        let allowed = self.binding.id_field == name || self.binding.attributes.iter().any(|a| a == name);
+        let allowed = self.binding.id_field == name || self.binding.has_attribute(name);
         if !allowed {
             return Err(SourceError::UnknownIdent { name: name.to_string() });
         }

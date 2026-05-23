@@ -49,6 +49,7 @@ fn binding_meta(id: &str, levels: Vec<LevelMetadata>) -> BindingMetadata {
         page_membership_sidecar: None,
         cycles_since_reconcile: 0,
         last_reconcile_at: None,
+        attribute_schemas: Vec::new(),
     }
 }
 

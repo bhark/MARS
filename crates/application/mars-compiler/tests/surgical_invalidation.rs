@@ -368,6 +368,7 @@ async fn surgical_invalidation_rebuilds_only_dirty_pages() {
             page_membership_sidecar: None,
             cycles_since_reconcile: 0,
             last_reconcile_at: None,
+            attribute_schemas: Vec::new(),
         },
     )]);
 

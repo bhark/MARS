@@ -18,6 +18,7 @@ fn meta(id: &str, cycles: u32, last: Option<SystemTime>) -> BindingMetadata {
         page_membership_sidecar: None,
         cycles_since_reconcile: cycles,
         last_reconcile_at: last,
+        attribute_schemas: Vec::new(),
     }
 }
 

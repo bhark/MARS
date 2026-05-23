@@ -19,7 +19,7 @@ fn binding_constructor_accepts_valid() {
     assert_eq!(b.from, "public.roads");
     assert_eq!(b.geometry_field, "geom");
     assert_eq!(b.id_field, "gid");
-    assert_eq!(b.attributes, vec!["name".to_string(), "class".to_string()]);
+    assert_eq!(b.attribute_names().collect::<Vec<_>>(), vec!["name", "class"]);
     assert_eq!(b.crs.as_str(), "EPSG:25832");
 }
 

@@ -87,6 +87,7 @@ fn synth_manifest(base: &Manifest, base_bindings: &[BindingId], pages_per_bindin
             page_membership_sidecar: None,
             cycles_since_reconcile: 0,
             last_reconcile_at: None,
+            attribute_schemas: Vec::new(),
         });
     }
 

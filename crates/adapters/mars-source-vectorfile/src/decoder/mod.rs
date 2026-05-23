@@ -204,11 +204,10 @@ fn project_attrs(
     mut decoded: std::collections::HashMap<String, AttrValue>,
 ) -> Vec<(String, AttrValue)> {
     binding
-        .attributes
-        .iter()
+        .attribute_names()
         .map(|name| {
             let v = decoded.remove(name).unwrap_or(AttrValue::Null);
-            (name.clone(), v)
+            (name.to_owned(), v)
         })
         .collect()
 }

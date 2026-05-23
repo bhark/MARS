@@ -170,6 +170,7 @@ where
             page_membership_sidecar: None,
             cycles_since_reconcile: 0,
             last_reconcile_at: None,
+            attribute_schemas: Vec::new(),
         });
         pages.push(page_entry);
         class_sidecars.push(class_entry);

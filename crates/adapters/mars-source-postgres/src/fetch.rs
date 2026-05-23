@@ -218,7 +218,7 @@ pub(crate) fn build_full_table_query(binding: &SourceBinding) -> Result<(String,
     let geom_q = quote_ident(&binding.geometry_field)?;
 
     let mut select = format!("{id_q}, ST_AsBinary({geom_q}) AS geom");
-    for a in &binding.attributes {
+    for a in binding.attribute_names() {
         let q = quote_ident(a)?;
         select.push_str(", ");
         select.push_str(&q);
@@ -236,7 +236,7 @@ fn build_feature_ids_query(binding: &SourceBinding) -> Result<(String, Vec<SqlPa
     let geom_q = quote_ident(&binding.geometry_field)?;
 
     let mut select = format!("{id_q}, ST_AsBinary({geom_q}) AS geom");
-    for a in &binding.attributes {
+    for a in binding.attribute_names() {
         let q = quote_ident(a)?;
         select.push_str(", ");
         select.push_str(&q);
@@ -339,10 +339,10 @@ fn decode_row(row: &tokio_postgres::Row, binding: &SourceBinding) -> Result<RowB
     let geometry = Bytes::from(wkb);
 
     let mut attributes = Vec::with_capacity(binding.attributes.len());
-    for (i, name) in binding.attributes.iter().enumerate() {
+    for (i, name) in binding.attribute_names().enumerate() {
         let col_idx = 2 + i;
         let v = decode_attr(row, col_idx)?;
-        attributes.push((name.clone(), v));
+        attributes.push((name.to_owned(), v));
     }
 
     let dim_tuple = decode_dim_tuple(row, binding, 2 + binding.attributes.len())?;

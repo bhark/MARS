@@ -144,7 +144,7 @@ fn build_get_item_query(binding: &SourceBinding) -> Result<String, SourceError> 
     let geom_q = quote_ident(&binding.geometry_field)?;
 
     let mut select = format!("{id_q}, ST_AsBinary({geom_q}) AS geom");
-    for a in &binding.attributes {
+    for a in binding.attribute_names() {
         let q = quote_ident(a)?;
         select.push_str(", ");
         select.push_str(&q);
@@ -163,11 +163,11 @@ fn resolve_attr_projection(
     projection: &mars_features::AttrProjection,
 ) -> Result<Vec<String>, SourceError> {
     match projection {
-        mars_features::AttrProjection::All => Ok(binding.attributes.clone()),
+        mars_features::AttrProjection::All => Ok(binding.attribute_names().map(str::to_owned).collect()),
         mars_features::AttrProjection::Subset(names) => {
             let mut out = Vec::with_capacity(names.len());
             for n in names {
-                if !binding.attributes.iter().any(|a| a == n) {
+                if !binding.has_attribute(n) {
                     return Err(SourceError::UnknownIdent { name: n.clone() });
                 }
                 out.push(n.clone());
@@ -238,7 +238,7 @@ fn compose_where(
 }
 
 fn is_allowlisted(binding: &SourceBinding, name: &str) -> bool {
-    binding.id_field == name || binding.attributes.iter().any(|a| a == name)
+    binding.id_field == name || binding.has_attribute(name)
 }
 
 /// Cast each literal to the matching pg type explicitly so the planner does

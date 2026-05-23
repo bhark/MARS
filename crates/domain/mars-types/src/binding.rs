@@ -9,6 +9,45 @@ use crate::content::ArtifactEntry;
 use crate::ids::{BindingId, CrsCode};
 use crate::spatial::{DecimationLevel, HilbertKey, PageId};
 
+/// coarse-grained value-domain of a source attribute. mapped by intent (not
+/// by storage oid) so multiple adapters can converge on the same enum.
+/// `Unknown` is the default when an adapter has not populated the hint yet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AttrTypeHint {
+    Bool,
+    Int,
+    Float,
+    String,
+    Bytes,
+    Timestamp,
+    Date,
+    Uuid,
+    Unknown,
+}
+
+/// per-attribute schema lifted to the port boundary. interface emitters
+/// (json schema, xsd, gml) read `type_hint` and `nullable` to produce typed
+/// schemas instead of falling back to `xs:string` / `"string"`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AttrSchema {
+    pub name: String,
+    pub type_hint: AttrTypeHint,
+    pub nullable: bool,
+}
+
+impl AttrSchema {
+    /// build an `AttrSchema` with `Unknown` type and `nullable = true`. used
+    /// by call sites that only know the attribute name (the safe default
+    /// before adapters populate real hints).
+    pub fn unknown(name: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            type_hint: AttrTypeHint::Unknown,
+            nullable: true,
+        }
+    }
+}
+
 /// per-decimation-level metadata on a binding. `hilbert_range_table`
 /// duplicates the page-level Hilbert ranges in level-local sort order so
 /// change-feed events can resolve `HilbertKey -> page` via a single binary
@@ -57,6 +96,11 @@ pub struct BindingMetadata {
     /// regardless of the cycle counter. `None` for never-reconciled bindings
     /// (typically right after bootstrap).
     pub last_reconcile_at: Option<SystemTime>,
+    /// per-attribute schema mirror of `SourceBinding.attributes`. populated
+    /// at compile time from the resolved binding so runtime emitters (json
+    /// schema, xsd) have type info without re-opening the source.
+    #[serde(default)]
+    pub attribute_schemas: Vec<AttrSchema>,
 }
 
 #[cfg(test)]

@@ -32,6 +32,11 @@ fn binding_metadata_serde_roundtrip() {
         page_membership_sidecar: None,
         cycles_since_reconcile: 7,
         last_reconcile_at: Some(SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000)),
+        attribute_schemas: vec![AttrSchema {
+            name: "height".to_owned(),
+            type_hint: AttrTypeHint::Float,
+            nullable: true,
+        }],
     };
     let s = serde_json::to_string(&bm).unwrap();
     let back: BindingMetadata = serde_json::from_str(&s).unwrap();

@@ -203,6 +203,7 @@ async fn boundary_key_row_appears_in_exactly_one_dirty_page() {
         page_membership_sidecar: None,
         cycles_since_reconcile: 0,
         last_reconcile_at: None,
+        attribute_schemas: Vec::new(),
     };
 
     let prior = Manifest {

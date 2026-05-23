@@ -22,7 +22,8 @@ use crate::{CompilerError, Deps};
 use super::flush::flush_one_page;
 use super::page_accumulator::PageAccumulator;
 use super::{
-    BindingOutput, KeyedRow, compute_row_fingerprint_from_wkb, empty_level_metadata, membership_sidecar_object_key,
+    BindingOutput, KeyedRow, attr_schemas_from_plan, compute_row_fingerprint_from_wkb, empty_level_metadata,
+    membership_sidecar_object_key,
 };
 
 /// Accumulator for one binding's pass-2 output. Owns the per-level page
@@ -135,6 +136,7 @@ pub async fn rebuild_binding_from_plan<'a>(
                 page_membership_sidecar: None,
                 cycles_since_reconcile: 0,
                 last_reconcile_at: None,
+                attribute_schemas: attr_schemas_from_plan(binding_plan),
             },
             pages: Vec::new(),
             class_sidecars: Vec::new(),
@@ -386,6 +388,7 @@ pub async fn rebuild_binding_from_plan<'a>(
         }),
         cycles_since_reconcile: 0,
         last_reconcile_at: None,
+        attribute_schemas: attr_schemas_from_plan(binding_plan),
     };
     let output = BindingOutput {
         meta,

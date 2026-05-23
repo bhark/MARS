@@ -5,10 +5,10 @@
 
 use mars_artifact::AttrValue as ArtAttrValue;
 use mars_source::AttrValue;
-use mars_types::{ArtifactKey, BindingId, ContentHash, HilbertKey, LevelMetadata, PageEntry, PageId};
+use mars_types::{ArtifactKey, AttrSchema, BindingId, ContentHash, HilbertKey, LevelMetadata, PageEntry, PageId};
 
 use crate::CompilerError;
-use crate::plan::LevelPlan;
+use crate::plan::{BindingPlan, LevelPlan};
 
 /// Recompute level metadata after pages were replaced or dropped. Pure;
 /// runs at the cycle entry point after all rebuilds finish, against the
@@ -53,6 +53,13 @@ pub(crate) fn membership_sidecar_object_key(binding: &str, hash: &ContentHash) -
         "bnd/{binding}/sidecar/{hex}.pmsc",
         hex = hash.to_hex()
     )))
+}
+
+/// lift the plan's plain attribute name list into `AttrSchema`. type hints
+/// stay `Unknown` for now; adapters with real column-type info will
+/// override this at binding-open in a follow-up commit.
+pub(crate) fn attr_schemas_from_plan(plan: &BindingPlan) -> Vec<AttrSchema> {
+    plan.attributes.iter().map(AttrSchema::unknown).collect()
 }
 
 pub(crate) fn attr_value_to_artifact(v: &AttrValue) -> ArtAttrValue {

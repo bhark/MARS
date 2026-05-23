@@ -305,7 +305,7 @@ fn build_full_table_query(binding: &SourceBinding) -> Result<(String, Vec<SqlPar
     let geom_q = quote_ident(&binding.geometry_field)?;
 
     let mut select = format!("{id_q}, ST_AsBinary({geom_q}) AS geom");
-    for a in &binding.attributes {
+    for a in binding.attribute_names() {
         let q = quote_ident(a)?;
         select.push_str(", ");
         select.push_str(&q);

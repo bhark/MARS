@@ -1,6 +1,6 @@
 //! Vector source binding: logical collection to backend locator + projection.
 
-use mars_types::{CrsCode, DimensionSpec};
+use mars_types::{AttrSchema, CrsCode, DimensionSpec};
 
 use crate::{SourceCollectionId, SourceError};
 
@@ -19,8 +19,10 @@ pub struct SourceBinding {
     pub geometry_field: String,
     /// Stable feature-id field name within each record.
     pub id_field: String,
-    /// Ordered, deduplicated attribute projection.
-    pub attributes: Vec<String>,
+    /// Ordered, deduplicated attribute projection. Carries per-attribute
+    /// type / nullability hints. Adapters populate real hints on
+    /// binding-open; the default is `AttrTypeHint::Unknown` + nullable.
+    pub attributes: Vec<AttrSchema>,
     /// Source CRS.
     pub crs: CrsCode,
     /// Optional binding-level filter applied to every scan this binding
@@ -42,13 +44,29 @@ pub struct SourceBinding {
 
 impl SourceBinding {
     /// Construct after validating attribute uniqueness and non-empty
-    /// locator / field names.
+    /// locator / field names. `attributes` are name-only; type hints
+    /// default to `Unknown` and nullable. Adapters with real type info
+    /// should use `new_with_schemas`.
     pub fn new(
         collection: SourceCollectionId,
         from: impl Into<String>,
         geometry_field: impl Into<String>,
         id_field: impl Into<String>,
         attributes: Vec<String>,
+        crs: CrsCode,
+    ) -> Result<Self, SourceError> {
+        let schemas = attributes.into_iter().map(AttrSchema::unknown).collect();
+        Self::new_with_schemas(collection, from, geometry_field, id_field, schemas, crs)
+    }
+
+    /// Same as [`Self::new`] but takes pre-built `AttrSchema`s. Use this
+    /// from adapters that have interrogated the backend for column types.
+    pub fn new_with_schemas(
+        collection: SourceCollectionId,
+        from: impl Into<String>,
+        geometry_field: impl Into<String>,
+        id_field: impl Into<String>,
+        attributes: Vec<AttrSchema>,
         crs: CrsCode,
     ) -> Result<Self, SourceError> {
         let from = from.into();
@@ -65,14 +83,14 @@ impl SourceBinding {
             }
         }
 
-        // dedup check, preserves order
+        // dedup by name, preserves order
         let mut seen = std::collections::HashSet::with_capacity(attributes.len());
         for a in &attributes {
-            if a.is_empty() {
+            if a.name.is_empty() {
                 return Err(SourceError::InvalidBinding("empty attribute name".into()));
             }
-            if !seen.insert(a.as_str()) {
-                return Err(SourceError::InvalidBinding(format!("duplicate attribute: {a}")));
+            if !seen.insert(a.name.as_str()) {
+                return Err(SourceError::InvalidBinding(format!("duplicate attribute: {}", a.name)));
             }
         }
 
@@ -87,6 +105,17 @@ impl SourceBinding {
             dsn: None,
             dimensions: Vec::new(),
         })
+    }
+
+    /// names-only convenience iterator. lets call sites that don't care
+    /// about type hints stay as before without re-allocating.
+    pub fn attribute_names(&self) -> impl Iterator<Item = &str> {
+        self.attributes.iter().map(|a| a.name.as_str())
+    }
+
+    /// `true` if any attribute carries `name`.
+    pub fn has_attribute(&self, name: &str) -> bool {
+        self.attributes.iter().any(|a| a.name == name)
     }
 
     /// Attach (or clear) a binding-level filter expression. Lowering applies

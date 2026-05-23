@@ -11,7 +11,7 @@ mod manifest;
 mod spatial;
 
 pub use bbox::Bbox;
-pub use binding::{BindingMetadata, LevelMetadata};
+pub use binding::{AttrSchema, AttrTypeHint, BindingMetadata, LevelMetadata};
 pub use content::{ArtifactEntry, ContentHash, ImageFormat};
 pub use dimension::{
     BucketProjection, DimensionDeclaration, DimensionName, DimensionSpec, DimensionTuple, DimensionTupleError,
