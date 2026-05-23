@@ -35,3 +35,6 @@ mod g_bootstrap_gate;
 
 #[path = "e2e_suite/h_bootstrap_postgis.rs"]
 mod h_bootstrap_postgis;
+
+#[path = "e2e_suite/i_interfaces.rs"]
+mod i_interfaces;

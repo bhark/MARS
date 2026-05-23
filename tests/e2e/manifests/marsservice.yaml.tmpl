@@ -56,6 +56,19 @@ spec:
   clusterRef:
     name: mars-e2e-cluster
   sources: [default]
+  # operator-side interfaces overlay exercises the CRD->compose path; replaces
+  # the render-definition's `interfaces` wholesale, so wms+wmts toggles below
+  # are restated here.
+  interfaces:
+    wms:
+      enabled: true
+    wmts:
+      enabled: true
+      versions: ["1.0.0"]
+      formats: ["image/png"]
+      tile_matrix_sets: ["e2e_25832"]
+    wfs:
+      enabled: true
   definition:
     inline:
       service.cue: |
