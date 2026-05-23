@@ -177,6 +177,111 @@ fn collection_returns_none_for_unknown_layer() {
     assert!(build_collection_json(&c, &empty_manifest(), "https://x/ogc/tiles", "ghost").is_none());
 }
 
+/// cfg with one layer referencing two named styles; flags for ogc-maps and
+/// ogc-styles toggled via `interfaces:` keys so each cross-link case can be
+/// exercised independently.
+fn cfg_with_styled_layer(maps_enabled: bool, styles_enabled: bool) -> mars_config::Config {
+    let interfaces = match (maps_enabled, styles_enabled) {
+        (false, false) => "{}".to_owned(),
+        (true, false) => "{ ogc_maps: { enabled: true, formats: [image/png] } }".to_owned(),
+        (false, true) => "{ ogc_styles: { enabled: true } }".to_owned(),
+        (true, true) => {
+            "{ ogc_maps: { enabled: true, formats: [image/png] }, ogc_styles: { enabled: true } }".to_owned()
+        }
+    };
+    let yaml = format!(
+        r##"
+service: {{ name: t, title: "T", abstract: "", contact_email: ops@x }}
+sources:
+  - {{ id: default, type: postgis, dsn: "postgres://x", native_crs: EPSG:25832 }}
+artifacts:
+  store: {{ type: fs, path: /tmp }}
+  cache: {{ path: /tmp/c, max_size: 1GiB }}
+scales:
+  bands: [{{ name: hi, max_denom_exclusive: 25000 }}]
+interfaces: {interfaces}
+reprojection:
+  allowlist: [EPSG:25832]
+styles:
+  road_red: {{ type: polygon, fill: "#ff0000" }}
+  road_blue: {{ type: line, stroke: "#0000ff", stroke_width: 1.0 }}
+layers:
+  - name: b
+    title: "Layer B"
+    type: polygon
+    sources:
+      - {{ kind: postgis_table, from: t, geometry_column: g }}
+    classes:
+      - {{ name: c1, style: {{ type: ref, name: road_red }} }}
+      - {{ name: c2, style: {{ type: ref, name: road_blue }} }}
+"##
+    );
+    serde_yaml_ng::from_str(&yaml).unwrap()
+}
+
+fn collection_rels(v: &Value) -> Vec<String> {
+    v["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|l| l["rel"].as_str())
+        .map(str::to_owned)
+        .collect()
+}
+
+#[test]
+fn collection_no_cross_links_when_targets_disabled() {
+    let c = cfg_with_styled_layer(false, false);
+    let v = build_collection_json(&c, &empty_manifest(), "https://x/ogc/tiles", "b").unwrap();
+    let rels = collection_rels(&v);
+    assert!(!rels.iter().any(|r| r.ends_with("/map")));
+    assert!(!rels.contains(&"stylesheet".to_owned()));
+}
+
+#[test]
+fn collection_emits_maps_link_when_ogc_maps_enabled() {
+    let c = cfg_with_styled_layer(true, false);
+    let v = build_collection_json(&c, &empty_manifest(), "https://x/ogc/tiles", "b").unwrap();
+    let map_link = v["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["rel"] == "http://www.opengis.net/def/rel/ogc/1.0/map")
+        .unwrap();
+    assert_eq!(map_link["href"], "https://x/ogc/maps/collections/b/map");
+    assert_eq!(map_link["type"], "image/png");
+}
+
+#[test]
+fn collection_emits_stylesheet_link_per_referenced_style() {
+    let c = cfg_with_styled_layer(false, true);
+    let v = build_collection_json(&c, &empty_manifest(), "https://x/ogc/tiles", "b").unwrap();
+    let stylesheets: Vec<&str> = v["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|l| l["rel"] == "stylesheet")
+        .filter_map(|l| l["href"].as_str())
+        .collect();
+    assert_eq!(
+        stylesheets,
+        vec![
+            "https://x/ogc/styles/styles/road_red",
+            "https://x/ogc/styles/styles/road_blue",
+        ]
+    );
+}
+
+#[test]
+fn collection_emits_both_cross_links_when_both_enabled() {
+    let c = cfg_with_styled_layer(true, true);
+    let v = build_collection_json(&c, &empty_manifest(), "https://x/ogc/tiles", "b").unwrap();
+    let rels = collection_rels(&v);
+    assert!(rels.contains(&"http://www.opengis.net/def/rel/ogc/1.0/map".to_owned()));
+    let n_stylesheet = rels.iter().filter(|r| *r == "stylesheet").count();
+    assert_eq!(n_stylesheet, 2);
+}
+
 fn cfg_with_tms() -> mars_config::Config {
     let yaml = r#"
 service: { name: t, title: "T", abstract: "", contact_email: "" }

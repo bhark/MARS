@@ -18,3 +18,10 @@ pub const REL_SERVICE_DOC: &str = "service-doc";
 pub const REL_CONFORMANCE: &str = "http://www.opengis.net/def/rel/ogc/1.0/conformance";
 /// OGC: link to the data resource (collections list).
 pub const REL_DATA: &str = "http://www.opengis.net/def/rel/ogc/1.0/data";
+
+/// IANA-registered rel: link to a stylesheet document.
+pub const REL_STYLESHEET: &str = "stylesheet";
+/// OGC: link from a collection to its default-style map resource. Mirrored
+/// here so non-Maps crates can cross-link to a Maps endpoint without taking
+/// a dep on `mars-ogc-maps`.
+pub const REL_MAP: &str = "http://www.opengis.net/def/rel/ogc/1.0/map";

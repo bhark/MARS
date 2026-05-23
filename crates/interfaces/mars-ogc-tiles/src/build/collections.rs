@@ -5,12 +5,15 @@
 //! HTTP edge (handlers translate "no such collection" into 404 regardless of
 //! the underlying cause to avoid an existence leak).
 
-use mars_config::{Config, Layer, ServiceOp};
+use mars_config::{ClassStyle, Config, Layer, ServiceOp};
 use mars_types::{Bbox, LayerId, Manifest};
 use serde_json::Value;
 
 use crate::dto::collections::{Collection, Collections, Extent, SpatialExtent};
-use crate::dto::links::{Link, MEDIA_JSON, REL_SELF, REL_TILESETS_MAP};
+use crate::dto::links::{Link, MEDIA_JSON, REL_MAP, REL_SELF, REL_STYLESHEET, REL_TILESETS_MAP};
+
+const MIME_PNG: &str = "image/png";
+const NATIVE_STYLE_MIME: &str = "application/vnd.mars.style+json";
 
 /// Build the `/collections` listing. Filters out layers denied by
 /// `OgcTilesGetCollection` gating.
@@ -55,7 +58,7 @@ fn build_collection_dto(cfg: &Config, layer: &Layer, bbox: Option<Bbox>, base_ur
             crs: Some(layer_native_crs(cfg, layer).to_owned()),
         }),
     });
-    let links = vec![
+    let mut links = vec![
         Link::new(format!("{base_url}/collections/{id}"), REL_SELF)
             .with_type(MEDIA_JSON)
             .with_title("Collection"),
@@ -63,6 +66,24 @@ fn build_collection_dto(cfg: &Config, layer: &Layer, bbox: Option<Bbox>, base_ur
             .with_type(MEDIA_JSON)
             .with_title("Map tilesets"),
     ];
+    // cross-protocol links, gated on the target endpoint being enabled
+    let root = sibling_root(base_url);
+    if cfg.interfaces.ogc_maps.as_ref().is_some_and(|c| c.enabled) {
+        links.push(
+            Link::new(format!("{root}/ogc/maps/collections/{id}/map"), REL_MAP)
+                .with_type(MIME_PNG)
+                .with_title("Default-style rendered map"),
+        );
+    }
+    if cfg.interfaces.ogc_styles.as_ref().is_some_and(|c| c.enabled) {
+        for style in styles_for_layer(layer) {
+            links.push(
+                Link::new(format!("{root}/ogc/styles/styles/{style}"), REL_STYLESHEET)
+                    .with_type(NATIVE_STYLE_MIME)
+                    .with_title(format!("Stylesheet: {style}")),
+            );
+        }
+    }
     Collection {
         id: id.to_owned(),
         title: opt_nonempty(&layer.title),
@@ -103,4 +124,24 @@ fn derive_layer_bboxes(cfg: &Config, _manifest: &Manifest) -> std::collections::
 
 fn opt_nonempty(s: &str) -> Option<String> {
     if s.is_empty() { None } else { Some(s.to_owned()) }
+}
+
+/// strip the known `/ogc/tiles` suffix so cross-protocol links can target
+/// sibling endpoints under the same public root.
+fn sibling_root(base_url: &str) -> &str {
+    base_url.strip_suffix("/ogc/tiles").unwrap_or(base_url)
+}
+
+/// stable, de-duplicated list of style names referenced by the layer via
+/// `ClassStyle::Ref`. inline rather than depending on `mars-ogc-styles`.
+fn styles_for_layer(layer: &Layer) -> Vec<&str> {
+    let mut out: Vec<&str> = Vec::new();
+    for class in &layer.classes {
+        if let ClassStyle::Ref { name } = &class.style
+            && !out.contains(&name.as_str())
+        {
+            out.push(name.as_str());
+        }
+    }
+    out
 }
