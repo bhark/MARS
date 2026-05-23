@@ -5,7 +5,7 @@
 //! always parameterised as `$N`; the caller offsets `N` past the spatial
 //! params.
 
-use mars_expr::{CmpOp, Expr, Literal, LogicOp};
+use mars_expr::{CmpOp, Expr, InterpolateMode, Literal, LogicOp, ValueExpr};
 use mars_source::{SourceBinding, SourceError};
 
 use crate::SqlParam;
@@ -25,6 +25,26 @@ pub(crate) fn lower_to_sql(
         start_index,
     };
     let sql = lower(expr, &mut ctx)?;
+    Ok((sql, ctx.params))
+}
+
+/// Lower a value-producing expression into a parameterised SQL SELECT-list
+/// expression. Used when a style attribute (e.g. `fill`) is driven by a
+/// `ValueExpr` and the compiler wants to bake the resolved value into the
+/// per-feature output directly in SQL rather than running the in-memory
+/// evaluator per row.
+#[allow(dead_code)]
+pub(crate) fn lower_value_to_sql(
+    expr: &ValueExpr,
+    binding: &SourceBinding,
+    start_index: usize,
+) -> Result<(String, Vec<SqlParam>), SourceError> {
+    let mut ctx = LowerCtx {
+        binding,
+        params: Vec::new(),
+        start_index,
+    };
+    let sql = lower_value(expr, &mut ctx)?;
     Ok((sql, ctx.params))
 }
 
@@ -145,6 +165,98 @@ fn cmp_sql(op: CmpOp) -> &'static str {
         CmpOp::Gt => ">",
         CmpOp::Ge => ">=",
     }
+}
+
+fn lower_value(e: &ValueExpr, ctx: &mut LowerCtx<'_>) -> Result<String, SourceError> {
+    match e {
+        ValueExpr::Literal(l) => Ok(lower_literal(l, ctx)),
+        ValueExpr::Ident(name) => ctx.check_ident(name),
+        ValueExpr::Categorize { value, breaks, default } => {
+            let v = lower_value(value, ctx)?;
+            let mut sql = String::from("CASE");
+            for (t, o) in breaks {
+                let t_sql = lower_literal(t, ctx);
+                let o_sql = lower_literal(o, ctx);
+                sql.push_str(&format!(" WHEN {v} < {t_sql} THEN {o_sql}"));
+            }
+            let d = lower_literal(default, ctx);
+            sql.push_str(&format!(" ELSE {d} END"));
+            Ok(sql)
+        }
+        ValueExpr::Recode { value, cases, default } => {
+            let v = lower_value(value, ctx)?;
+            let mut sql = String::from("CASE");
+            for (k, o) in cases {
+                let k_sql = lower_literal(k, ctx);
+                let o_sql = lower_literal(o, ctx);
+                sql.push_str(&format!(" WHEN {v} = {k_sql} THEN {o_sql}"));
+            }
+            let d = lower_literal(default, ctx);
+            sql.push_str(&format!(" ELSE {d} END"));
+            Ok(sql)
+        }
+        ValueExpr::Interpolate { value, mode, stops } => lower_interpolate(value, *mode, stops, ctx),
+    }
+}
+
+fn lower_interpolate(
+    value: &ValueExpr,
+    mode: InterpolateMode,
+    stops: &[(Literal, Literal)],
+    ctx: &mut LowerCtx<'_>,
+) -> Result<String, SourceError> {
+    if stops.is_empty() {
+        return Ok("NULL".into());
+    }
+    let v = lower_value(value, ctx)?;
+    // single stop: constant output (no interpolation possible).
+    if stops.len() == 1 {
+        return Ok(lower_literal(&stops[0].1, ctx));
+    }
+    let mut sql = String::from("CASE");
+    // clamp-below: anything `<= s0` returns first output.
+    let (s0, o0) = &stops[0];
+    let s0_sql = lower_literal(s0, ctx);
+    let o0_sql = lower_literal(o0, ctx);
+    sql.push_str(&format!(" WHEN {v} <= {s0_sql} THEN {o0_sql}"));
+    // per-segment interpolation between adjacent stops.
+    for win in stops.windows(2) {
+        let (s_lo, o_lo) = &win[0];
+        let (s_hi, o_hi) = &win[1];
+        let s_lo_sql = lower_literal(s_lo, ctx);
+        let s_hi_sql = lower_literal(s_hi, ctx);
+        let o_lo_sql = lower_literal(o_lo, ctx);
+        let o_hi_sql = lower_literal(o_hi, ctx);
+        let segment = match mode {
+            InterpolateMode::Linear => format!(
+                "{o_lo_sql}::double precision + ({o_hi_sql}::double precision - {o_lo_sql}::double precision) * \
+                 (({v}::double precision - {s_lo_sql}::double precision) / \
+                 ({s_hi_sql}::double precision - {s_lo_sql}::double precision))"
+            ),
+            InterpolateMode::Cubic => {
+                // hermite smoothstep: t*t*(3-2t)
+                format!(
+                    "{o_lo_sql}::double precision + ({o_hi_sql}::double precision - \
+                     {o_lo_sql}::double precision) * \
+                     ((({v}::double precision - {s_lo_sql}::double precision) / \
+                     ({s_hi_sql}::double precision - {s_lo_sql}::double precision)) * \
+                     (({v}::double precision - {s_lo_sql}::double precision) / \
+                     ({s_hi_sql}::double precision - {s_lo_sql}::double precision)) * \
+                     (3.0 - 2.0 * (({v}::double precision - {s_lo_sql}::double precision) / \
+                     ({s_hi_sql}::double precision - {s_lo_sql}::double precision))))"
+                )
+            }
+        };
+        sql.push_str(&format!(" WHEN {v} < {s_hi_sql} THEN ({segment})"));
+    }
+    // clamp-above: anything `>= s_last` returns last output. ELSE is the
+    // closing default for v at-or-past the last stop.
+    let (_, o_last) = stops.last().ok_or_else(|| SourceError::NotImplemented {
+        what: "interpolate without stops",
+    })?;
+    let o_last_sql = lower_literal(o_last, ctx);
+    sql.push_str(&format!(" ELSE {o_last_sql} END"));
+    Ok(sql)
 }
 
 #[cfg(test)]
