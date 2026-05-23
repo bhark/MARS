@@ -1,0 +1,159 @@
+# MarsServiceCluster + MarsService for the kind bootstrap-flow e2e. Distinct
+# from the default scenario's `mars-e2e-cluster` so the two coexist without
+# colliding on cluster-scoped state. Catalog source carries a `bootstrap:`
+# block: the operator reconciles it into a Job that provisions
+# `bootstrap_role` + `mars_e2e_bootstrap_pub` + `mars_e2e_bootstrap_slot`
+# against the test postgis, mirrors the generated runtime password into a
+# per-MarsService Secret in this namespace, and gates child Deployments on
+# the resulting BootstrapReady condition.
+---
+apiVersion: mars.forn.dk/v1alpha1
+kind: MarsServiceCluster
+metadata:
+  name: mars-e2e-bootstrap-cluster
+spec:
+  sourcesCatalog:
+    - id: default
+      type: postgis
+      native_crs: EPSG:25832
+      # the runtime DSN uses the provisioned `bootstrap_role` and references
+      # ${MARS_RUNTIME_PASSWORD} which the operator-mirrored Secret projects
+      # into compiler + runtime pods.
+      dsn: "postgres://bootstrap_role:${MARS_RUNTIME_PASSWORD}@postgis.{{TEST_NS}}.svc.cluster.local:5432/mars"
+      change_feed:
+        type: pgoutput
+        publication: mars_e2e_bootstrap_pub
+        slot: mars_e2e_bootstrap_slot
+      pool:
+        max_size: 4
+        statement_timeout_ms: 300000
+        batch_send_timeout_secs: 30
+      # single flat bootstrap block: `role` + `schemas` are read by
+      # `mars_config::Source`; `enabled` / `adminSecretRef` /
+      # `teardownOnDelete` are read by the operator's CatalogSourceBootstrap.
+      # both deserialisers ignore each other's unknown fields.
+      bootstrap:
+        enabled: true
+        adminSecretRef:
+          name: bootstrap-admin-dsn
+          key: dsn
+        role: bootstrap_role
+        schemas:
+          - e2e_source
+        teardownOnDelete:
+          slot: true
+          publication: true
+          role: false
+  artifactStore:
+    store:
+      type: s3
+      endpoint: "http://seaweedfs.{{TEST_NS}}.svc.cluster.local:8333"
+      region: us-east-1
+      bucket: mars-artifacts
+      prefix: e2e-bootstrap
+      allow_http: true
+      conditional_put: disabled
+      allow_non_atomic_publish: true
+    cache:
+      path: /cache
+      max_size: 64MiB
+      eviction: lru
+  reprojection:
+    allowlist: [EPSG:25832]
+  observability:
+    log_level: info
+    log_format: json
+  defaults:
+    compiler:
+      compile_binding_parallelism: 2
+      compile_in_flight_pages_budget_bytes: 64MiB
+      compile_spill_dir: /work/spill
+      images_dir: /var/lib/mars/images
+---
+apiVersion: mars.forn.dk/v1alpha1
+kind: MarsService
+metadata:
+  name: mars-e2e-bootstrap
+spec:
+  clusterRef:
+    name: mars-e2e-bootstrap-cluster
+  sources: [default]
+  definition:
+    inline:
+      service.cue: |
+        package service
+
+        render: {
+          service: {
+            name:          "mars-e2e-bootstrap"
+            title:         "MARS bootstrap e2e"
+            abstract:      "Kind e2e for the cluster bootstrap flow."
+            contact_email: "ops@example.org"
+          }
+          scales: bands: [
+            {name: "all", max_denom_exclusive: 10000000},
+          ]
+          interfaces: {
+            wms: enabled: true
+          }
+          tile_matrix_sets: bs_25832: {
+            crs:       "EPSG:25832"
+            top_left:  [535000, 5264000]
+            tile_size: [256, 256]
+            levels: [
+              {id: 0, scale_denominator: 25000000},
+            ]
+          }
+          styles: {
+            poly_land: {type: "polygon", fill: "#ffffff"}
+          }
+          layers: [
+            {
+              name:  "land"
+              title: "Land"
+              type:  "polygon"
+              sources: [
+                {kind: "postgis_table", band: "all", from: "e2e_source.land", geometry_column: "geom", id_column: "id"},
+              ]
+              classes: [
+                {name: "default", title: "Land", style: {type: "ref", name: "poly_land"}},
+              ]
+            },
+          ]
+        }
+      cue.mod/module.cue: |
+        module: "mars.local/mars-e2e-bootstrap"
+        language: version: "v0.16.1"
+
+  compiler:
+    resources:
+      requests: { cpu: "100m", memory: "256Mi" }
+      limits:   { cpu: "1",    memory: "1Gi" }
+    storage:
+      cacheSize: 256Mi
+      workSize: 512Mi
+      storageClass: ""
+    imagesConfigMap: mars-images
+    env:
+      - { name: AWS_REGION, value: us-east-1 }
+      - { name: AWS_EC2_METADATA_DISABLED, value: "true" }
+    envFrom:
+      - secretRef:
+          name: mars-s3-credentials
+  runtime:
+    replicas: 1
+    resources:
+      requests: { cpu: "100m", memory: "256Mi" }
+      limits:   { cpu: "1",    memory: "1Gi" }
+    cache:
+      sizeLimit: 128Mi
+      storageClass: ""
+    service:
+      serviceType: ClusterIP
+      port: 8080
+    env:
+      - { name: AWS_REGION, value: us-east-1 }
+      - { name: AWS_EC2_METADATA_DISABLED, value: "true" }
+    envFrom:
+      - secretRef:
+          name: mars-s3-credentials
