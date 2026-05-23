@@ -1,0 +1,32 @@
+[package]
+name        = "mars-wfs"
+version.workspace = true
+edition.workspace     = true
+license.workspace     = true
+repository.workspace  = true
+authors.workspace     = true
+publish.workspace     = true
+rust-version.workspace = true
+description = "WFS 2.0 KVP request parsing, capabilities, DescribeFeatureType, GeoJSON/GML encoders."
+
+[lints]
+workspace = true
+
+[dependencies]
+mars-config     = { workspace = true }
+mars-types      = { workspace = true }
+mars-expr       = { workspace = true }
+mars-features   = { workspace = true }
+mars-source     = { workspace = true }
+mars-proj       = { workspace = true }
+mars-ogc-common = { workspace = true }
+mars-ows-common = { workspace = true }
+bytes           = { workspace = true }
+quick-xml       = { workspace = true }
+serde           = { workspace = true }
+serde_json      = { workspace = true }
+thiserror       = { workspace = true }
+tracing         = { workspace = true }
+
+[dev-dependencies]
+serde_yaml_ng = { workspace = true }

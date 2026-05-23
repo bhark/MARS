@@ -32,6 +32,7 @@ members = [
     "crates/interfaces/mars-ogc-tiles",
     "crates/interfaces/mars-ogc-maps",
     "crates/interfaces/mars-ogc-styles",
+    "crates/interfaces/mars-wfs",
     "crates/interfaces/mars-http",
     "crates/support/mars-config",
     "crates/support/mars-observability",
@@ -110,6 +111,7 @@ mars-wmts           = { path = "crates/interfaces/mars-wmts" }
 mars-ogc-tiles      = { path = "crates/interfaces/mars-ogc-tiles" }
 mars-ogc-maps       = { path = "crates/interfaces/mars-ogc-maps" }
 mars-ogc-styles     = { path = "crates/interfaces/mars-ogc-styles" }
+mars-wfs            = { path = "crates/interfaces/mars-wfs" }
 mars-http           = { path = "crates/interfaces/mars-http" }
 # support
 mars-config         = { path = "crates/support/mars-config" }

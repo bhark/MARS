@@ -3514,6 +3514,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "mars-wfs"
+version = "0.0.0-dev"
+dependencies = [
+ "bytes",
+ "mars-config",
+ "mars-expr",
+ "mars-features",
+ "mars-ogc-common",
+ "mars-ows-common",
+ "mars-proj",
+ "mars-source",
+ "mars-types",
+ "quick-xml 0.40.1",
+ "serde",
+ "serde_json",
+ "serde_yaml_ng",
+ "thiserror 2.0.18",
+ "tracing",
+]
+
+[[package]]
 name = "mars-wms"
 version = "0.0.0-dev"
 dependencies = [
