@@ -9,6 +9,7 @@
 //! downstream consumers never re-validate.
 
 use mars_expr::Expr;
+use mars_ows_common::viewport::parse_bbox_4tuple;
 use mars_proj::{AxisOrder, axis_order};
 use mars_runtime::RenderPlan;
 use mars_style::Colour;
@@ -267,21 +268,7 @@ fn resolve_format(raw: &str, cfg: &WmsConfig) -> Result<ImageFormat, WmsError> {
 /// - WMS 1.1.1: always east/north on the wire regardless of CRS, matching
 ///   pre-1.3.0 OGC convention and what legacy clients still send.
 fn resolve_bbox(raw: &str, crs: &CrsCode, version: WmsVersion, max_coord: f64) -> Result<Bbox, WmsError> {
-    let parts: Vec<&str> = raw.split(',').collect();
-    if parts.len() != 4 {
-        return Err(WmsError::InvalidParam {
-            name: "bbox",
-            reason: "expected 4 comma-separated floats".into(),
-        });
-    }
-    let nums: Vec<f64> = parts
-        .iter()
-        .map(|s| s.trim().parse::<f64>())
-        .collect::<Result<_, _>>()
-        .map_err(|e| WmsError::InvalidParam {
-            name: "bbox",
-            reason: e.to_string(),
-        })?;
+    let nums = parse_bbox_4tuple::<WmsError>(raw, "bbox")?;
     let order = match version {
         WmsVersion::V111 => AxisOrder::EastNorth,
         WmsVersion::V130 => axis_order(crs).map_err(|e| WmsError::InvalidParam {
@@ -294,12 +281,6 @@ fn resolve_bbox(raw: &str, crs: &CrsCode, version: WmsVersion, max_coord: f64) -
         AxisOrder::EastNorth => (nums[0], nums[1], nums[2], nums[3]),
     };
     for v in [min_x, min_y, max_x, max_y] {
-        if !v.is_finite() {
-            return Err(WmsError::InvalidParam {
-                name: "bbox",
-                reason: "coordinates must be finite".into(),
-            });
-        }
         if v.abs() > max_coord {
             return Err(WmsError::InvalidParam {
                 name: "bbox",

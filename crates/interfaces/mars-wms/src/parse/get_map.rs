@@ -4,6 +4,7 @@
 //! (allowlists, bounds, axis-aware bbox, defaults) lives in prepare.
 
 use mars_expr::Expr;
+use mars_ows_common::viewport::{parse_bgcolor_hex, parse_transparent_bool};
 use mars_style::Colour;
 use mars_types::LayerId;
 
@@ -115,37 +116,10 @@ fn parse_optional_dpi(kvp: &Kvp) -> Result<Option<f64>, WmsError> {
 /// WMS 1.3.0 `BGCOLOR`: lowercase `0xrrggbb` (6 hex digits). Strict per
 /// spec: not the mars-style `#rrggbb`, no alpha. Empty/absent → None.
 fn parse_bgcolor(kvp: &Kvp) -> Result<Option<Colour>, WmsError> {
-    let raw = match kvp.get("bgcolor") {
-        Some(s) if !s.trim().is_empty() => s.trim(),
-        _ => return Ok(None),
-    };
-    let hex = raw
-        .strip_prefix("0x")
-        .or_else(|| raw.strip_prefix("0X"))
-        .ok_or_else(|| WmsError::InvalidParam {
-            name: "bgcolor",
-            reason: format!("expected `0xRRGGBB`, got `{raw}`"),
-        })?;
-    if hex.len() != 6 || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
-        return Err(WmsError::InvalidParam {
-            name: "bgcolor",
-            reason: format!("expected 6 hex digits, got `{raw}`"),
-        });
+    match kvp.get("bgcolor") {
+        Some(s) if !s.trim().is_empty() => parse_bgcolor_hex::<WmsError>(s, "bgcolor").map(Some),
+        _ => Ok(None),
     }
-    let component = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16);
-    let r = component(0).map_err(|e| WmsError::InvalidParam {
-        name: "bgcolor",
-        reason: e.to_string(),
-    })?;
-    let g = component(2).map_err(|e| WmsError::InvalidParam {
-        name: "bgcolor",
-        reason: e.to_string(),
-    })?;
-    let b = component(4).map_err(|e| WmsError::InvalidParam {
-        name: "bgcolor",
-        reason: e.to_string(),
-    })?;
-    Ok(Some(Colour::rgb(r, g, b)))
 }
 
 /// Per-request feature filter. Accepts `FILTER=` (WMS 1.3.0) and
@@ -167,19 +141,9 @@ fn parse_filter(kvp: &Kvp) -> Result<Option<Expr>, WmsError> {
 /// WMS 1.3.0 `TRANSPARENT`: case-insensitive `TRUE`/`FALSE`. Empty/absent
 /// → false (spec default). Anything else is a parse error.
 fn parse_transparent(kvp: &Kvp) -> Result<bool, WmsError> {
-    let raw = match kvp.get("transparent") {
-        Some(s) if !s.trim().is_empty() => s.trim(),
-        _ => return Ok(false),
-    };
-    if raw.eq_ignore_ascii_case("true") {
-        Ok(true)
-    } else if raw.eq_ignore_ascii_case("false") {
-        Ok(false)
-    } else {
-        Err(WmsError::InvalidParam {
-            name: "transparent",
-            reason: format!("expected TRUE or FALSE, got `{raw}`"),
-        })
+    match kvp.get("transparent") {
+        Some(s) if !s.trim().is_empty() => parse_transparent_bool::<WmsError>(s, "transparent"),
+        _ => Ok(false),
     }
 }
 
