@@ -23,4 +23,9 @@ pub const CONFORMANCE_URIS: &[&str] = &[
     "http://www.opengis.net/spec/ogcapi-maps-1/1.0/conf/spatial-subsetting",
     "http://www.opengis.net/spec/ogcapi-maps-1/1.0/conf/png",
     "http://www.opengis.net/spec/ogcapi-maps-1/1.0/conf/jpeg",
+    // OGC API - Features 3 filter + CQL2
+    "http://www.opengis.net/spec/ogcapi-features-3/1.0/conf/filter",
+    "http://www.opengis.net/spec/cql2/1.0/conf/basic-cql2",
+    "http://www.opengis.net/spec/cql2/1.0/conf/cql2-text",
+    "http://www.opengis.net/spec/cql2/1.0/conf/cql2-json",
 ];

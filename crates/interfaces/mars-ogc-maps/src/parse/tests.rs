@@ -251,6 +251,66 @@ fn subset_missing_colon_rejected() {
     assert!(matches!(err, OgcMapsError::InvalidParam { name: "subset", .. }));
 }
 
+// --- filter / filter-lang / filter-crs -----------------------------------
+
+#[test]
+fn filter_parses_simple_cql2_text() {
+    let kvp = parse_kvp("filter=category%20%3D%20'road'");
+    let p = parse_get_map(&["demo"], None, &kvp).unwrap();
+    assert!(p.filter.is_some());
+}
+
+#[test]
+fn filter_lang_cql2_json_parses() {
+    // {"op":"=","args":[{"property":"category"},"road"]}
+    let kvp = parse_kvp(
+        "filter=%7B%22op%22%3A%22%3D%22%2C%22args%22%3A%5B%7B%22property%22%3A%22category%22%7D%2C%22road%22%5D%7D&filter-lang=cql2-json",
+    );
+    let p = parse_get_map(&["demo"], None, &kvp).unwrap();
+    assert!(p.filter.is_some());
+}
+
+#[test]
+fn filter_invalid_syntax_returns_400() {
+    let kvp = parse_kvp("filter=category%20%3D%3D%20'road'"); // `==` not valid in CQL2
+    let err = parse_get_map(&["demo"], None, &kvp).unwrap_err();
+    assert!(matches!(err, OgcMapsError::InvalidParam { name: "filter", .. }));
+}
+
+#[test]
+fn filter_lang_unsupported_returns_400() {
+    let kvp = parse_kvp("filter=foo&filter-lang=ecql");
+    let err = parse_get_map(&["demo"], None, &kvp).unwrap_err();
+    assert!(matches!(
+        err,
+        OgcMapsError::InvalidParam {
+            name: "filter-lang",
+            ..
+        }
+    ));
+}
+
+#[test]
+fn filter_crs_differing_from_crs_returns_400() {
+    let kvp = parse_kvp("filter=category%20%3D%20'road'&crs=EPSG:25832&filter-crs=EPSG:3857");
+    let err = parse_get_map(&["demo"], None, &kvp).unwrap_err();
+    assert!(matches!(err, OgcMapsError::InvalidParam { name: "filter-crs", .. }));
+}
+
+#[test]
+fn filter_crs_equal_to_crs_accepted() {
+    let kvp = parse_kvp("filter=category%20%3D%20'road'&crs=EPSG:25832&filter-crs=EPSG:25832");
+    let p = parse_get_map(&["demo"], None, &kvp).unwrap();
+    assert!(p.filter.is_some());
+}
+
+#[test]
+fn empty_filter_value_yields_none() {
+    let kvp = parse_kvp("filter=");
+    let p = parse_get_map(&["demo"], None, &kvp).unwrap();
+    assert!(p.filter.is_none());
+}
+
 #[test]
 fn datetime_interval_rejected() {
     let kvp = parse_kvp("datetime=2026-05-23T00:00:00Z/2026-05-24T00:00:00Z");

@@ -3154,6 +3154,7 @@ name = "mars-ogc-maps"
 version = "0.0.0-dev"
 dependencies = [
  "mars-config",
+ "mars-expr",
  "mars-ogc-common",
  "mars-ows-common",
  "mars-proj",

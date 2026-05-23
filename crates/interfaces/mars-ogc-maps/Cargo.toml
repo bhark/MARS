@@ -17,6 +17,7 @@ mars-types      = { workspace = true }
 mars-runtime    = { workspace = true }
 mars-config     = { workspace = true }
 mars-style      = { workspace = true }
+mars-expr       = { workspace = true }
 mars-ows-common = { workspace = true }
 mars-ogc-common = { workspace = true }
 mars-proj       = { workspace = true }

@@ -175,7 +175,7 @@ pub fn resolve_get_map(
             scale_pixel_size_m: cfg.service.scale_pixel_size_m(),
             overrides: PerRequestOverrides {
                 background,
-                filter: None,
+                filter: parsed.filter,
                 buffer_px: 0,
                 styles,
                 dimensions: parsed.dimensions,

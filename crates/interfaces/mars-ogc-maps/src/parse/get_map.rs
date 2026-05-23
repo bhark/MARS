@@ -5,6 +5,8 @@
 
 use std::collections::BTreeMap;
 
+use mars_expr::Expr;
+use mars_expr::cql2::{parse_cql2_json, parse_cql2_text};
 use mars_ows_common::Kvp;
 use mars_ows_common::dimension::{DimensionParseError, parse_ogc_dimensions};
 use mars_ows_common::viewport::{parse_bgcolor_hex, parse_transparent_bool};
@@ -26,6 +28,9 @@ const RESERVED_QUERY_KEYS: &[&str] = &[
     "bgcolor",
     "subset",
     "subset-crs",
+    "filter",
+    "filter-lang",
+    "filter-crs",
     "collections",
     "styles",
 ];
@@ -55,6 +60,10 @@ pub struct ParsedGetMap {
     /// supplied. Mutually exclusive with `bbox=`.
     pub subset: Option<ParsedSubset>,
     pub subset_crs: Option<String>,
+    /// Per-request CQL2 filter parsed from `filter=` (cql2-text default;
+    /// cql2-json when `filter-lang=cql2-json` is supplied). Runtime applies it
+    /// post-spatial-index, pre-class-resolution against each candidate row.
+    pub filter: Option<Expr>,
     pub width: Option<u32>,
     pub height: Option<u32>,
     pub format: Option<ImageFormat>,
@@ -136,21 +145,61 @@ pub fn parse_get_map(collections: &[&str], style: Option<&str>, query: &Kvp) -> 
         Some(raw) => parse_transparent_bool::<OgcMapsError>(&raw, "transparent")?,
         None => false,
     };
+    let crs_raw = nonempty(query, "crs");
+    let filter = parse_filter(query, crs_raw.as_deref())?;
     let dimensions = parse_ogc_dimensions::<DimensionParseError>(query, RESERVED_QUERY_KEYS).map_err(map_dim_error)?;
     Ok(ParsedGetMap {
         collections: collections.iter().map(|s| (*s).to_owned()).collect(),
         style: style.filter(|s| !s.is_empty()).map(str::to_owned),
         bbox: nonempty(query, "bbox"),
         bbox_crs: nonempty(query, "bbox-crs"),
-        crs: nonempty(query, "crs"),
+        crs: crs_raw,
         subset,
         subset_crs: nonempty(query, "subset-crs"),
+        filter,
         width: parse_optional_u32(query, "width")?,
         height: parse_optional_u32(query, "height")?,
         format,
         transparent,
         bgcolor,
         dimensions,
+    })
+}
+
+/// Parse the OGC API - Features Part 3 `filter` triplet
+/// (`filter`, `filter-lang`, `filter-crs`) into an `Expr`. Accepts
+/// `cql2-text` (default) and `cql2-json`; both parsers produce the same AST
+/// so the downstream runtime path is unchanged. `filter-crs` is constrained
+/// to the request CRS for now; cross-CRS geometry-literal reprojection is a
+/// follow-up.
+fn parse_filter(query: &Kvp, crs_raw: Option<&str>) -> Result<Option<Expr>, OgcMapsError> {
+    let raw = match nonempty(query, "filter") {
+        Some(s) => s,
+        None => return Ok(None),
+    };
+    let lang = nonempty(query, "filter-lang").unwrap_or_else(|| "cql2-text".to_owned());
+    if let Some(filter_crs) = nonempty(query, "filter-crs") {
+        let crs = crs_raw.unwrap_or(crate::prepare::CRS84_URI);
+        if !filter_crs.eq_ignore_ascii_case(crs) {
+            return Err(OgcMapsError::InvalidParam {
+                name: "filter-crs",
+                reason: "filter-crs must equal crs (geometry-literal reprojection deferred)".into(),
+            });
+        }
+    }
+    let parsed = match lang.as_str() {
+        "cql2-text" => parse_cql2_text(&raw),
+        "cql2-json" => parse_cql2_json(&raw),
+        other => {
+            return Err(OgcMapsError::InvalidParam {
+                name: "filter-lang",
+                reason: format!("unsupported filter-lang `{other}`; supported: cql2-text, cql2-json"),
+            });
+        }
+    };
+    parsed.map(Some).map_err(|e| OgcMapsError::InvalidParam {
+        name: "filter",
+        reason: e.to_string(),
     })
 }
 

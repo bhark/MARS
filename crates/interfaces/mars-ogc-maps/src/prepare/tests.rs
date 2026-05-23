@@ -125,6 +125,7 @@ fn parsed_min(collection: &str) -> ParsedGetMap {
         crs: Some("EPSG:25832".into()),
         subset: None,
         subset_crs: None,
+        filter: None,
         width: Some(256),
         height: Some(256),
         format: Some(ImageFormat::Png),
@@ -374,6 +375,15 @@ fn subset_low_ge_high_returns_400() {
     p.crs = Some("http://www.opengis.net/def/crs/OGC/1.3/CRS84".into());
     let err = resolve_get_map(p, &ogc_cfg(), &cfg).unwrap_err();
     assert!(matches!(err, OgcMapsError::InvalidParam { name: "subset", .. }));
+}
+
+#[test]
+fn filter_threads_into_per_request_overrides() {
+    let cfg = cfg_with_layers(vec![demo_layer("demo")]);
+    let mut p = parsed_min("demo");
+    p.filter = Some(mars_expr::cql2::parse_cql2_text("category = 'road'").unwrap());
+    let r = resolve_get_map(p, &ogc_cfg(), &cfg).unwrap();
+    assert!(r.plan.overrides.filter.is_some());
 }
 
 #[test]
