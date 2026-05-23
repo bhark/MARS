@@ -8,7 +8,7 @@ pub mod dto;
 mod error;
 
 pub use build::{
-    build_collection_json, build_collections_json, build_conformance_json, build_landing_json, build_tileset_json,
-    build_tilesets_json,
+    build_collection_json, build_collections_json, build_conformance_json, build_landing_json,
+    build_tilematrixset_json, build_tilematrixsets_json, build_tileset_json, build_tilesets_json,
 };
 pub use error::OgcTilesError;

@@ -4,8 +4,8 @@ use mars_types::Manifest;
 use serde_json::Value;
 
 use crate::build::{
-    build_collection_json, build_collections_json, build_conformance_json, build_landing_json, build_tileset_json,
-    build_tilesets_json,
+    build_collection_json, build_collections_json, build_conformance_json, build_landing_json,
+    build_tilematrixset_json, build_tilematrixsets_json, build_tileset_json, build_tilesets_json,
 };
 use crate::dto::conformance::CONFORMANCE_URIS;
 
@@ -255,4 +255,87 @@ fn tileset_returns_doc_with_item_template_link() {
 fn tileset_none_for_unknown_tms() {
     let c = cfg_with_tms();
     assert!(build_tileset_json(&c, "https://x/ogc/tiles", "roads", "ghost").is_none());
+}
+
+#[test]
+fn tilematrixsets_catalog_lists_each_tms() {
+    let c = cfg_with_tms();
+    let v = build_tilematrixsets_json(&c, "https://x/ogc/tiles");
+    let arr = v["tileMatrixSets"].as_array().unwrap();
+    assert_eq!(arr.len(), 1);
+    assert_eq!(arr[0]["id"], "WebMercatorQuad");
+    assert_eq!(arr[0]["crs"], "EPSG:3857");
+}
+
+#[test]
+fn tilematrixset_doc_emits_required_keys_and_levels() {
+    let c = cfg_with_tms();
+    let v = build_tilematrixset_json(&c, "https://x/ogc/tiles", "WebMercatorQuad").unwrap();
+    assert_eq!(v["id"], "WebMercatorQuad");
+    assert_eq!(v["crs"], "EPSG:3857");
+    let matrices = v["tileMatrices"].as_array().unwrap();
+    assert_eq!(matrices.len(), 1);
+    let m = &matrices[0];
+    assert_eq!(m["id"], "0");
+    assert_eq!(m["tileWidth"], 256);
+    assert_eq!(m["matrixWidth"], 1);
+    assert!(m["cellSize"].as_f64().unwrap() > 0.0);
+    assert_eq!(m["pointOfOrigin"][0], -20037508.342789244);
+}
+
+#[test]
+fn tilematrixset_doc_returns_none_for_unknown_tms() {
+    let c = cfg_with_tms();
+    assert!(build_tilematrixset_json(&c, "https://x/ogc/tiles", "ghost").is_none());
+}
+
+fn cfg_with_crs(crs: &str) -> mars_config::Config {
+    let yaml = format!(
+        r#"
+service: {{ name: t, title: "T", abstract: "", contact_email: "" }}
+sources:
+  - {{ id: default, type: postgis, dsn: "postgres://x", native_crs: {crs} }}
+artifacts:
+  store: {{ type: fs, path: /tmp }}
+  cache: {{ path: /tmp/c, max_size: 1GiB }}
+scales:
+  bands: [{{ name: hi, max_denom_exclusive: 25000 }}]
+interfaces: {{}}
+tile_matrix_sets:
+  X:
+    crs: {crs}
+    top_left: [0, 0]
+    tile_size: [256, 256]
+    levels:
+      - {{ id: 0, scale_denominator: 1.0 }}
+reprojection:
+  allowlist: [{crs}]
+layers: []
+"#
+    );
+    serde_yaml_ng::from_str(&yaml).unwrap()
+}
+
+#[test]
+fn ordered_axes_for_epsg_4326_is_lat_lon() {
+    // tms 2.0 spec-strict for EPSG:4326. regression guard: if a future
+    // mars_proj exposes axis introspection and the convention flips, this
+    // breaks and forces an explicit decision.
+    let c = cfg_with_crs("EPSG:4326");
+    let v = build_tilematrixset_json(&c, "https://x/ogc/tiles", "X").unwrap();
+    assert_eq!(v["orderedAxes"], serde_json::json!(["Lat", "Lon"]));
+}
+
+#[test]
+fn ordered_axes_for_crs84_is_lon_lat() {
+    let c = cfg_with_crs("CRS84");
+    let v = build_tilematrixset_json(&c, "https://x/ogc/tiles", "X").unwrap();
+    assert_eq!(v["orderedAxes"], serde_json::json!(["Lon", "Lat"]));
+}
+
+#[test]
+fn ordered_axes_for_projected_metric_is_x_y() {
+    let c = cfg_with_crs("EPSG:3857");
+    let v = build_tilematrixset_json(&c, "https://x/ogc/tiles", "X").unwrap();
+    assert_eq!(v["orderedAxes"], serde_json::json!(["X", "Y"]));
 }
