@@ -7,6 +7,11 @@ OGC API - Tiles 1.0 (Map Tiles) is served from `/ogc/tiles/` alongside the WMS a
 > [!WARNING]
 > This is a WIP. It is NOT suitable for production use. 
 
+> [!IMPORTANT]
+> MARS does **not** implement authentication and binds plaintext HTTP.
+> Deploy behind an ingress that terminates TLS and enforces request
+> authentication. See [`docs/security.md`](docs/security.md).
+
 ## What?
 
 MARS is a materialised WMS/WMTS service over PostGIS. A `compiler` watches the source database and writes versioned spatial artifacts to an object store; one or more stateless `runtime` replicas render directly from those artifacts via a local SSD cache and `mmap`.

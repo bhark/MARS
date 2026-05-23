@@ -108,6 +108,17 @@ delete the CRD.
 The CRD is regenerated from `bin/mars-operator/src/crd.rs` via
 `scripts/generate-crd.sh`; CI fails on drift.
 
+## Security: deploy behind an authenticating TLS ingress
+
+MARS does **not** implement authentication and the HTTP listener binds
+plaintext. Deploy behind an ingress (Traefik / Nginx / Envoy / Istio /
+HAProxy / API gateway) that terminates TLS and enforces request
+authentication (oauth2-proxy, native OIDC, mTLS, ...). Per-layer
+`ows.request_gating` is access control over which operations a layer
+exposes; it is not authentication.
+
+Full guidance: [`docs/security.md`](../../docs/security.md).
+
 ## Constraints worth knowing
 
 - A `MarsServiceCluster` whose `artifactStore.store.type: fs` paired with a
