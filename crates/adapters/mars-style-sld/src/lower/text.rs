@@ -20,6 +20,7 @@ use crate::GeomKindHint;
 use crate::ast;
 use crate::colour::{apply_opacity, parse_colour};
 use crate::error::{SldError, SldWarning};
+use crate::filter::normalize_property_name;
 use crate::svg_param::parameter_value;
 
 const DEFAULT_FONT_FAMILY: &str = "sans-serif";
@@ -133,8 +134,8 @@ fn assemble_label(label: &ast::Label, warnings: &mut Vec<SldWarning>) -> Option<
             ast::LabelSegment::Text(t) => out.push_str(t),
             ast::LabelSegment::Literal(t) => out.push_str(t),
             ast::LabelSegment::PropertyName(name) => {
-                let trimmed = name.trim();
-                if trimmed.is_empty() {
+                let normalised = normalize_property_name(name);
+                if normalised.is_empty() {
                     warnings.push(SldWarning {
                         kind: "label-property-empty",
                         message: "TextSymbolizer/Label/PropertyName with empty body dropped".into(),
@@ -143,7 +144,7 @@ fn assemble_label(label: &ast::Label, warnings: &mut Vec<SldWarning>) -> Option<
                     continue;
                 }
                 out.push('[');
-                out.push_str(trimmed);
+                out.push_str(normalised);
                 out.push(']');
             }
             ast::LabelSegment::Other => warnings.push(SldWarning {

@@ -217,10 +217,10 @@ fn require_ident(name: &Option<String>, ctx: &'static str) -> Result<String, Sld
 }
 
 // validate PropertyName text into a mars-expr-safe identifier. mars-expr lexes
-// ASCII alpha/underscore + alnum only; reject namespaced (`foo:bar`), dotted,
-// or otherwise unsafe inputs here so the downstream parse never fails.
+// ASCII alpha/underscore + alnum only; reject anything that survives normalisation
+// but is still unsafe so the downstream parse never fails.
 fn parse_ident(raw: &str) -> Result<String, SldError> {
-    let name = raw.trim();
+    let name = normalize_property_name(raw);
     let mut chars = name.chars();
     let first = chars.next().ok_or_else(|| SldError::InvalidIdent(raw.to_string()))?;
     if !(first.is_ascii_alphabetic() || first == '_') {
@@ -232,6 +232,17 @@ fn parse_ident(raw: &str) -> Result<String, SldError> {
         }
     }
     Ok(name.to_string())
+}
+
+// reduce a raw OGC PropertyName body to a flat mars-row column reference.
+// mars-style does not carry xml namespaces, so any namespace prefix (`ns:foo`)
+// is dropped. dotted xpath-style paths (`parent.child`) collapse to the leaf
+// segment because the row schema is flat. trimming happens once on the input;
+// downstream validators decide whether the result is a usable identifier.
+pub(crate) fn normalize_property_name(raw: &str) -> &str {
+    let trimmed = raw.trim();
+    let after_ns = trimmed.rsplit(':').next().unwrap_or(trimmed);
+    after_ns.rsplit('.').next().unwrap_or(after_ns)
 }
 
 // SLD Literal elements have no type tag; infer int → float → string in that

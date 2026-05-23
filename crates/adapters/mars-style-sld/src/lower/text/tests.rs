@@ -57,6 +57,24 @@ fn label_mixed_property_name() {
 }
 
 #[test]
+fn label_property_name_strips_namespace_and_path() {
+    let sym = ast::TextSymbolizer {
+        label: Some(ast::Label {
+            segments: vec![
+                ast::LabelSegment::PropertyName("ns:population".into()),
+                ast::LabelSegment::Text(" / ".into()),
+                ast::LabelSegment::PropertyName("parent.child".into()),
+            ],
+        }),
+        ..ast::TextSymbolizer::default()
+    };
+    let mut w = Vec::new();
+    let (_, text, _, _) = lower_text(&sym, &mut w).unwrap();
+    assert_eq!(text.as_deref(), Some("[population] / [child]"));
+    assert!(w.is_empty());
+}
+
+#[test]
 fn label_function_warns_drops_segment() {
     let sym = ast::TextSymbolizer {
         label: Some(ast::Label {

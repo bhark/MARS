@@ -422,15 +422,39 @@ fn and_over_or_paren_preserves_grouping() {
 }
 
 #[test]
-fn namespaced_property_name_is_rejected() {
-    let f = cmp(FilterExpr::PropertyIsEqualTo, prop("foo:bar"), lit("1"));
-    assert!(matches!(lower(&f), Err(SldError::InvalidIdent(_))));
+fn bare_property_name_round_trips() {
+    let (out, _) = lower(&cmp(FilterExpr::PropertyIsEqualTo, prop("foo"), lit("1"))).unwrap();
+    assert_eq!(out, "foo = 1");
+    assert_round_trips(&out);
 }
 
 #[test]
-fn dotted_property_name_is_rejected() {
-    let f = cmp(FilterExpr::PropertyIsEqualTo, prop("foo.bar"), lit("1"));
-    assert!(matches!(lower(&f), Err(SldError::InvalidIdent(_))));
+fn namespaced_property_name_strips_prefix() {
+    let (out, _) = lower(&cmp(FilterExpr::PropertyIsEqualTo, prop("ns:foo"), lit("1"))).unwrap();
+    assert_eq!(out, "foo = 1");
+    assert_round_trips(&out);
+}
+
+#[test]
+fn multiple_namespace_prefixes_resolve_to_bare_name() {
+    let (a, _) = lower(&cmp(FilterExpr::PropertyIsEqualTo, prop("ns1:foo"), lit("1"))).unwrap();
+    let (b, _) = lower(&cmp(FilterExpr::PropertyIsEqualTo, prop("ns2:foo"), lit("1"))).unwrap();
+    assert_eq!(a, b);
+    assert_eq!(a, "foo = 1");
+}
+
+#[test]
+fn dotted_property_name_collapses_to_leaf() {
+    let (out, _) = lower(&cmp(FilterExpr::PropertyIsEqualTo, prop("parent.child"), lit("1"))).unwrap();
+    assert_eq!(out, "child = 1");
+    assert_round_trips(&out);
+}
+
+#[test]
+fn namespaced_and_dotted_property_name_collapses_to_leaf() {
+    let (out, _) = lower(&cmp(FilterExpr::PropertyIsEqualTo, prop("ns:parent.child"), lit("1"))).unwrap();
+    assert_eq!(out, "child = 1");
+    assert_round_trips(&out);
 }
 
 #[test]
