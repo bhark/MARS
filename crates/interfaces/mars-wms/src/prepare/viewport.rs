@@ -40,6 +40,10 @@ pub(crate) struct ParsedViewport {
     /// the same shape as a layer's `when:`; runtime applies it post-spatial-
     /// index, pre-class-resolution. `None` skips the per-row pass entirely.
     pub filter: Option<Expr>,
+    /// WMS `BUFFER=` gutter in pixels. Inflates the render canvas and bbox
+    /// by `2*buffer_px` on each axis; the seam-gutter is cropped before
+    /// encode. Default 0 keeps the hot path allocation-free.
+    pub buffer_px: u32,
 }
 
 pub(crate) fn resolve_viewport(
@@ -99,13 +103,19 @@ pub(crate) fn resolve_viewport(
             reason: format!("max dimension is {}, got {}x{}", cfg.max_image_dimension, width, height),
         });
     }
-    let pixels = u64::from(width) * u64::from(height);
+
+    // inflate: WMS BUFFER widens the render canvas + bbox by `2*buffer_px`
+    // on each axis so labels and stamped symbols near the requested edge
+    // bleed cleanly across the seam. inner crop window happens at encode.
+    let (render_width, render_height, render_bbox) = inflate_for_buffer(width, height, bbox, p.buffer_px, cfg)?;
+
+    let pixels = u64::from(render_width) * u64::from(render_height);
     if pixels > cfg.max_pixels {
         return Err(WmsError::InvalidParam {
             name: "width|height",
             reason: format!(
                 "max pixels per request is {}, got {} ({}x{})",
-                cfg.max_pixels, pixels, width, height
+                cfg.max_pixels, pixels, render_width, render_height
             ),
         });
     }
@@ -130,15 +140,49 @@ pub(crate) fn resolve_viewport(
 
     Ok(RenderPlan {
         layers,
-        bbox,
-        width,
-        height,
+        bbox: render_bbox,
+        width: render_width,
+        height: render_height,
         crs,
         format,
         scale_pixel_size_m,
         background,
         filter: p.filter.clone(),
+        buffer_px: p.buffer_px,
     })
+}
+
+/// inflate width/height/bbox so the renderer paints a `buffer_px` gutter
+/// around the requested viewport. pixel-to-bbox span comes from the
+/// requested (output) `width`, not the inflated render width, so the
+/// gutter stays at exactly `buffer_px` pixels in the output.
+fn inflate_for_buffer(
+    width: u32,
+    height: u32,
+    bbox: Bbox,
+    buffer_px: u32,
+    cfg: &WmsConfig,
+) -> Result<(u32, u32, Bbox), WmsError> {
+    if buffer_px == 0 {
+        return Ok((width, height, bbox));
+    }
+    let two = u64::from(buffer_px).saturating_mul(2);
+    let render_width = u64::from(width).saturating_add(two);
+    let render_height = u64::from(height).saturating_add(two);
+    if render_width > u64::from(cfg.max_image_dimension) || render_height > u64::from(cfg.max_image_dimension) {
+        return Err(WmsError::InvalidParam {
+            name: "buffer",
+            reason: format!(
+                "inflated dims {render_width}x{render_height} exceed max {}",
+                cfg.max_image_dimension
+            ),
+        });
+    }
+    let dx = bbox.width() * f64::from(buffer_px) / f64::from(width);
+    let dy = bbox.height() * f64::from(buffer_px) / f64::from(height);
+    let inflated = Bbox::new(bbox.min_x - dx, bbox.min_y - dy, bbox.max_x + dx, bbox.max_y + dy);
+    // u32 fits: dims were just checked against `max_image_dimension` (u32).
+    Ok((render_width as u32, render_height as u32, inflated))
 }
 
 /// WMS 1.3.0 background rule: bgcolor wins when set; otherwise white if

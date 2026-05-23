@@ -54,6 +54,7 @@ impl Fixture {
             scale_pixel_size_m: crate::OGC_STANDARDIZED_PIXEL_SIZE_M,
             background: None,
             filter: None,
+            buffer_px: 0,
         }
     }
 }

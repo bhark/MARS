@@ -59,6 +59,7 @@ pub(crate) fn parse_viewport(kvp: &Kvp, version: WmsVersion) -> Result<ParsedVie
         bgcolor: parse_bgcolor(kvp)?,
         transparent: parse_transparent(kvp)?,
         filter: parse_filter(kvp)?,
+        buffer_px: parse_optional_u32(kvp, "buffer")?.unwrap_or(0),
     })
 }
 

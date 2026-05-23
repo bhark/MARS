@@ -202,6 +202,7 @@ fn webmercator_plan() -> RenderPlan {
         scale_pixel_size_m: 0.000_28,
         background: None,
         filter: None,
+        buffer_px: 0,
     }
 }
 
@@ -344,6 +345,7 @@ fn plan_origin_maps_world_tile_to_full_canvas() {
         scale_pixel_size_m: 0.000_28,
         background: None,
         filter: None,
+        buffer_px: 0,
     };
     let origin = MercatorPlanOrigin::for_plan(&plan);
     let dst = origin.tile_dst(tile_bbox_3857(0, 0, 0, 256));

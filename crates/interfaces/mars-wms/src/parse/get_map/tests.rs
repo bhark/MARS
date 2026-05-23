@@ -441,3 +441,50 @@ fn filter_empty_yields_none() {
     let plan = parse_get_map(&q, &cfg()).unwrap();
     assert!(plan.filter.is_none());
 }
+
+#[test]
+fn buffer_default_zero() {
+    let plan = parse_get_map(&base_query(), &cfg()).unwrap();
+    assert_eq!(plan.buffer_px, 0);
+    assert_eq!(plan.width, 1);
+    assert_eq!(plan.height, 1);
+}
+
+#[test]
+fn buffer_inflates_render_dims_and_bbox() {
+    let q = "request=GetMap&version=1.3.0&layers=a&crs=EPSG:25832&\
+                 bbox=0,0,256,256&width=256&height=256&format=image/png&buffer=64";
+    let plan = parse_get_map(q, &cfg()).unwrap();
+    assert_eq!(plan.buffer_px, 64);
+    // inflated render canvas: requested + 2*buffer on each axis.
+    assert_eq!(plan.width, 256 + 128);
+    assert_eq!(plan.height, 256 + 128);
+    // 1 crs-unit per output pixel; inflated bbox stretches 64 units per side.
+    assert!((plan.bbox.min_x - -64.0).abs() < 1e-9);
+    assert!((plan.bbox.max_x - 320.0).abs() < 1e-9);
+    assert!((plan.bbox.min_y - -64.0).abs() < 1e-9);
+    assert!((plan.bbox.max_y - 320.0).abs() < 1e-9);
+}
+
+#[test]
+fn buffer_invalid_negative_rejected() {
+    let q = format!("{}&buffer=-1", base_query());
+    let err = parse_get_map(&q, &cfg()).unwrap_err();
+    assert!(matches!(err, WmsError::InvalidParam { name: "buffer", .. }));
+}
+
+#[test]
+fn buffer_invalid_non_numeric_rejected() {
+    let q = format!("{}&buffer=foo", base_query());
+    let err = parse_get_map(&q, &cfg()).unwrap_err();
+    assert!(matches!(err, WmsError::InvalidParam { name: "buffer", .. }));
+}
+
+#[test]
+fn buffer_inflated_exceeds_max_dimension_rejected() {
+    // 8000 + 2*200 = 8400 > 8192 max_image_dimension.
+    let q = "request=GetMap&version=1.3.0&layers=a&crs=EPSG:25832&\
+                 bbox=0,0,8000,8000&width=8000&height=8000&format=image/png&buffer=200";
+    let err = parse_get_map(q, &cfg()).unwrap_err();
+    assert!(matches!(err, WmsError::InvalidParam { name: "buffer", .. }));
+}

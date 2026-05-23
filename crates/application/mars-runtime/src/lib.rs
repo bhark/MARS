@@ -197,6 +197,12 @@ pub struct RenderPlan {
     /// any draw op; `None` leaves the canvas fully transparent. WMS adapters
     /// resolve this from `BGCOLOR` + `TRANSPARENT` per the 1.3.0 spec.
     pub background: Option<mars_style::Colour>,
+    /// WMS `BUFFER=` gutter in pixels. When > 0, `width`/`height`/`bbox` are
+    /// already inflated by `2*buffer_px` on each axis (the render canvas
+    /// dims); the inner `(buffer_px, buffer_px, width-2*buffer_px,
+    /// height-2*buffer_px)` rectangle is cropped before encode so labels and
+    /// symbols rendered into the gutter bleed cleanly across the seam.
+    pub buffer_px: u32,
     /// Per-request feature filter parsed from WMS `FILTER=` / `CQL_FILTER=`.
     /// Applied post-spatial-index, pre-class-resolution against each
     /// surviving slot's decoded attribute row; features that do not satisfy

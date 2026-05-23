@@ -102,6 +102,7 @@ pub(crate) fn resolve_get_tile(p: ParsedGetTile, cfg: &WmtsConfig) -> Result<Res
             scale_pixel_size_m: mars_runtime::OGC_STANDARDIZED_PIXEL_SIZE_M,
             background: None,
             filter: None,
+            buffer_px: 0,
         },
     })
 }

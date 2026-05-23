@@ -25,7 +25,7 @@ use futures_util::StreamExt;
 use futures_util::stream::FuturesUnordered;
 use mars_config::{Layer, ScaleWindow};
 use mars_observability::Metrics;
-use mars_render_port::{Canvas, DrawOp, Encoder, RenderError, Renderer};
+use mars_render_port::{Canvas, DrawOp, Encoder, Pixmap, RenderError, Renderer};
 use mars_style::{LabelSurvival, LayerGeomKind, Placement, default_placement};
 use mars_types::{BindingMetadata, ImageFormat, LayerId, PageEntry};
 use tracing::{Instrument, Span, info_span};
@@ -46,7 +46,7 @@ pub(crate) async fn render_plan(state: &RuntimeState, deps: &Deps, plan: &Render
     async move {
         deps.metrics.observe_render_layers_per_request(plan.layers.len());
         let (canvas, all_ops) = assemble_all_ops(state, deps, plan).await?;
-        let bytes = paint_and_encode_on_pool(deps, canvas, all_ops, plan.format).await?;
+        let bytes = paint_and_encode_on_pool(deps, canvas, all_ops, plan.format, plan.buffer_px).await?;
         deps.metrics
             .observe_render_response_bytes(plan.format.metric_label(), bytes.len());
         Ok(bytes)
@@ -90,6 +90,7 @@ async fn paint_and_encode_on_pool(
     canvas: Canvas,
     ops: Vec<DrawOp>,
     format: ImageFormat,
+    buffer_px: u32,
 ) -> Result<Vec<u8>, RuntimeError> {
     let renderer = deps.renderer.clone();
     let encoder = deps.encoder.clone();
@@ -113,7 +114,15 @@ async fn paint_and_encode_on_pool(
         let _g_span = parent.enter();
         #[cfg(feature = "bench-internals")]
         mars_observability::bench_case::set_thread_local(bench_case.clone());
-        let result = paint_and_encode_inner(renderer.as_ref(), encoder.as_ref(), &metrics, canvas, &ops, format);
+        let result = paint_and_encode_inner(
+            renderer.as_ref(),
+            encoder.as_ref(),
+            &metrics,
+            canvas,
+            &ops,
+            format,
+            buffer_px,
+        );
         #[cfg(feature = "bench-internals")]
         mars_observability::bench_case::set_thread_local(None);
         let _ = tx.send(result);
@@ -206,6 +215,7 @@ pub(crate) fn paint_and_encode(
         canvas,
         ops,
         format,
+        0,
     )
 }
 
@@ -219,14 +229,46 @@ fn paint_and_encode_inner(
     canvas: Canvas,
     ops: &[DrawOp],
     format: ImageFormat,
+    buffer_px: u32,
 ) -> Result<Vec<u8>, RuntimeError> {
     let paint_started = std::time::Instant::now();
     let pixmap = info_span!("render.paint", ops = ops.len()).in_scope(|| renderer.render(canvas, ops))?;
     metrics.observe_render_stage(mars_observability::render_stage::PAINT, paint_started.elapsed());
+    let pixmap = crop_buffer(pixmap, buffer_px);
     let encode_started = std::time::Instant::now();
     let bytes = info_span!("render.encode", format = ?format).in_scope(|| encoder.encode(&pixmap, format))?;
     metrics.observe_render_encode(format.metric_label(), encode_started.elapsed());
     Ok(bytes)
+}
+
+/// crop the WMS BUFFER gutter off a rendered pixmap. zero-buffer fast path
+/// returns the input unchanged. for `buffer_px > 0` we allocate one inner
+/// buffer and copy row-by-row from the inflated source (a single per-row
+/// memcpy, no full pixmap clone); cheaper than two pixmap allocations.
+fn crop_buffer(pixmap: Pixmap, buffer_px: u32) -> Pixmap {
+    if buffer_px == 0 {
+        return pixmap;
+    }
+    let b = buffer_px as usize;
+    let src_w = pixmap.width as usize;
+    let src_h = pixmap.height as usize;
+    // tiny-skia paints into `src`, prepare expanded dst dims by stripping
+    // 2*b from each axis. malformed input (buffer too large) collapses to
+    // an empty pixmap with width 0 / height 0; callers should validate
+    // upstream.
+    let dst_w = src_w.saturating_sub(2 * b);
+    let dst_h = src_h.saturating_sub(2 * b);
+    let mut buf = Vec::with_capacity(dst_w * dst_h * 4);
+    let src = &pixmap.premultiplied_rgba;
+    for row in 0..dst_h {
+        let src_row = (row + b) * src_w * 4 + b * 4;
+        buf.extend_from_slice(&src[src_row..src_row + dst_w * 4]);
+    }
+    Pixmap {
+        width: dst_w as u32,
+        height: dst_h as u32,
+        premultiplied_rgba: buf,
+    }
 }
 
 /// bench-only re-export. `bench_internals::paint_and_encode` resolves to this
