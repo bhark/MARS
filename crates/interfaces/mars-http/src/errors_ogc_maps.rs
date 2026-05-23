@@ -17,13 +17,10 @@ const PROBLEM_JSON: &str = "application/problem+json";
 // neutral collection-not-found URI used by both the absent-collection helper
 // and the denied-operation mapping, so 404 responses are byte-identical and
 // do not leak existence via the `type` field.
-const TYPE_URI_MAPS_COLLECTION_NOT_FOUND: &str =
-    "https://mars.example/errors/ogc-maps/collection-not-found";
+const TYPE_URI_MAPS_COLLECTION_NOT_FOUND: &str = "https://mars.example/errors/ogc-maps/collection-not-found";
 // runtime-side responses are not produced by OgcMapsError variants.
-const TYPE_URI_RUNTIME_SERVICE_UNAVAILABLE: &str =
-    "https://mars.example/errors/ogc-maps/runtime-service-unavailable";
-const TYPE_URI_RUNTIME_NOT_IMPLEMENTED: &str =
-    "https://mars.example/errors/ogc-maps/runtime-not-implemented";
+const TYPE_URI_RUNTIME_SERVICE_UNAVAILABLE: &str = "https://mars.example/errors/ogc-maps/runtime-service-unavailable";
+const TYPE_URI_RUNTIME_NOT_IMPLEMENTED: &str = "https://mars.example/errors/ogc-maps/runtime-not-implemented";
 const TYPE_URI_RUNTIME_BAD_REQUEST: &str = "https://mars.example/errors/ogc-maps/runtime-bad-request";
 const TYPE_URI_RUNTIME_INTERNAL: &str = "https://mars.example/errors/ogc-maps/runtime-internal";
 

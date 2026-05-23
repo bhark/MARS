@@ -19,12 +19,9 @@ const PROBLEM_JSON: &str = "application/problem+json";
 // leak existence via the `type` field.
 const TYPE_URI_STYLES_STYLE_NOT_FOUND: &str = "https://mars.example/errors/ogc-styles/style-not-found";
 // runtime-side responses are not produced by OgcStylesError variants.
-const TYPE_URI_RUNTIME_SERVICE_UNAVAILABLE: &str =
-    "https://mars.example/errors/ogc-styles/runtime-service-unavailable";
-const TYPE_URI_RUNTIME_NOT_IMPLEMENTED: &str =
-    "https://mars.example/errors/ogc-styles/runtime-not-implemented";
-const TYPE_URI_RUNTIME_BAD_REQUEST: &str =
-    "https://mars.example/errors/ogc-styles/runtime-bad-request";
+const TYPE_URI_RUNTIME_SERVICE_UNAVAILABLE: &str = "https://mars.example/errors/ogc-styles/runtime-service-unavailable";
+const TYPE_URI_RUNTIME_NOT_IMPLEMENTED: &str = "https://mars.example/errors/ogc-styles/runtime-not-implemented";
+const TYPE_URI_RUNTIME_BAD_REQUEST: &str = "https://mars.example/errors/ogc-styles/runtime-bad-request";
 const TYPE_URI_RUNTIME_INTERNAL: &str = "https://mars.example/errors/ogc-styles/runtime-internal";
 
 /// RFC 7807 problem details. The `type` field carries a stable per-variant
