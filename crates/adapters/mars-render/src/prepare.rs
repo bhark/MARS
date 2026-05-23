@@ -5,10 +5,9 @@
 //! reads from `Resolved*` instead of re-doing the Option dance per call site.
 
 use mars_style::{Colour, FillPaint, FillSpec, MarkerAngleMode, ResolvedStyle};
-use tiny_skia::{BlendMode, LineCap, LineJoin, StrokeDash};
+use tiny_skia::{BlendMode, LineCap, LineJoin};
 
 use crate::canvas::{map_blend, map_cap, map_join};
-use crate::stroke;
 
 #[derive(Debug)]
 pub(crate) struct Resolved {
@@ -41,7 +40,17 @@ pub(crate) struct ResolvedStroke {
     pub width: f32,
     pub cap: LineCap,
     pub join: LineJoin,
-    pub dash: Option<StrokeDash>,
+    /// raw dasharray pattern (pre tiny-skia `StrokeDash`). kept as `Vec<f32>`
+    /// so the stroke pipeline can re-phase it per colour for
+    /// `dash_colors`-multi-pass rendering.
+    pub dash: Option<Vec<f32>>,
+    /// phase offset into the dash cycle, in pixels. ignored when `dash` is
+    /// `None`.
+    pub dash_offset: f32,
+    /// per-segment colour cycle. when present + `dash` is set and the
+    /// dasharray has `2 * len()` elements, the stroke pipeline emits one pass
+    /// per colour. Otherwise treated as `None` (single-colour stroke).
+    pub dash_colors: Option<Vec<mars_style::Colour>>,
     /// 0 if unset; positive = right of direction of travel in y-down pixel
     /// space.
     pub offset_px: f32,
@@ -82,7 +91,32 @@ pub(crate) fn resolve(style: &ResolvedStyle) -> Resolved {
         } else {
             (requested, 1.0)
         };
-        let dash = style.stroke_dasharray.as_deref().and_then(stroke::dash::build);
+        // reject odd-length dasharrays here so callers (and any per-colour
+        // re-phasing below) only ever see even-length patterns. matches the
+        // old `dash::build` contract: odd length renders solid + warns once.
+        let dash = style
+            .stroke_dasharray
+            .as_ref()
+            .filter(|d| !d.is_empty())
+            .and_then(|d| {
+                if d.len() % 2 == 0 {
+                    Some(d.clone())
+                } else {
+                    tracing::warn!(dashes = ?d, "invalid stroke dash array: odd length, rendering solid");
+                    None
+                }
+            });
+        let dash_offset = match style.stroke_dashoffset_px {
+            Some(o) if o.is_finite() => o,
+            _ => 0.0,
+        };
+        // per-segment colours need a dash cycle to slot into. with no
+        // dasharray there's nothing to phase-shift, so drop the colours.
+        let dash_colors = style
+            .stroke_dash_colors
+            .as_ref()
+            .filter(|cs| !cs.is_empty())
+            .and_then(|cs| dash.as_ref().map(|_| cs.clone()));
         let offset_px = match style.stroke_offset_px {
             Some(d) if d.is_finite() && d.abs() > f32::EPSILON => d,
             _ => 0.0,
@@ -113,6 +147,8 @@ pub(crate) fn resolve(style: &ResolvedStyle) -> Resolved {
             cap: style.stroke_linecap.map(map_cap).unwrap_or(LineCap::Butt),
             join: style.stroke_linejoin.map(map_join).unwrap_or(LineJoin::Miter),
             dash,
+            dash_offset,
+            dash_colors,
             offset_px,
             gap,
         })

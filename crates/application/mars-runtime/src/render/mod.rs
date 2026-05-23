@@ -163,7 +163,8 @@ async fn render_one_layer(
     page_fetch_concurrency: usize,
 ) -> Result<(usize, Option<LayerOutput>), RuntimeError> {
     let layer_span = info_span!("render.layer", name = %layer_id);
-    async move {
+    let layer_started = std::time::Instant::now();
+    let result = async move {
         let layer_cfg = lookup_layer(config, layer_id)?;
         if matches!(
             mars_style::LayerKind::parse(layer_cfg.kind.as_str()),
@@ -232,7 +233,13 @@ async fn render_one_layer(
         Ok((idx, Some(out)))
     }
     .instrument(layer_span)
-    .await
+    .await;
+    // observed on every path (raster, no-binding skip, empty-pages skip,
+    // error). gated inside Metrics::observe_layer_render so non-opted-in
+    // catalogs pay no cost.
+    deps.metrics
+        .observe_layer_render(layer_id.as_str(), layer_started.elapsed());
+    result
 }
 
 /// resolve a layer's label placement: explicit when set, otherwise the

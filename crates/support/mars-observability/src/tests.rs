@@ -120,6 +120,32 @@ fn manifest_loaded_at_gauge_registers_and_sets() {
 }
 
 #[test]
+fn layer_render_histogram_absent_by_default() {
+    let m = Metrics::new().unwrap();
+    m.observe_layer_render("roads", Duration::from_millis(1));
+    let text = m.encode_text().unwrap();
+    assert!(
+        !text.contains("mars_layer_render_seconds"),
+        "opt-in histogram leaked into /metrics without the flag:\n{text}"
+    );
+}
+
+#[test]
+fn layer_render_histogram_present_when_enabled() {
+    let m = Metrics::new_with_options(MetricsOptions {
+        per_layer_render_histogram: true,
+    })
+    .unwrap();
+    m.observe_layer_render("roads", Duration::from_millis(7));
+    let text = m.encode_text().unwrap();
+    assert!(
+        text.contains("mars_layer_render_seconds"),
+        "expected histogram when flag is on:\n{text}"
+    );
+    assert!(text.contains("layer=\"roads\""), "missing layer label:\n{text}");
+}
+
+#[test]
 fn features_metric_names_are_stable() {
     // dashboards depend on these exact strings; treat them as public api.
     assert_eq!(metrics::FEATURES_REQUESTS_TOTAL, "mars_features_requests_total");

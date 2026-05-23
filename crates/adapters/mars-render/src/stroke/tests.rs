@@ -142,6 +142,108 @@ fn subpixel_stroke_0_15_is_visible_and_soft() {
 }
 
 #[test]
+fn dash_offset_shifts_where_first_on_segment_starts() {
+    // baseline: no offset; dash pattern [8 on, 8 off] starting at x=8 means
+    // x=8..15 is "on" and x=16..23 is "off". with dashoffset=8 the pattern
+    // shifts so x=8..15 is now off and x=16..23 is on.
+    let canvas = Canvas {
+        width: 64,
+        height: 64,
+        background: None,
+    };
+    let path = PortPath {
+        subpaths: vec![Subpath {
+            points: vec![(8.0, 32.0), (56.0, 32.0)],
+            closed: false,
+        }],
+    };
+    fn pixel_is_painted(rgba: &[u8], w: u32, x: u32, y: u32) -> bool {
+        let off = ((y * w + x) * 4) as usize;
+        rgba[off + 3] > 0
+    }
+
+    let mk = |off: f32| {
+        vec![DrawOp::Path {
+            path: path.clone(),
+            style: Arc::new(
+                Style {
+                    stroke: Some(red()),
+                    stroke_width: Some(2.0.into()),
+                    stroke_dasharray: Some(vec![8.0, 8.0]),
+                    stroke_dashoffset_px: Some(off),
+                    ..Default::default()
+                }
+                .resolve(0),
+            ),
+        }]
+    };
+
+    let (w, _, rgba0) = decode(&render_png(canvas, &mk(0.0)));
+    let (_, _, rgba8) = decode(&render_png(canvas, &mk(8.0)));
+
+    // probe well inside the first on-segment (x=10) and well inside the
+    // first off-segment (x=18). they swap with an 8-px phase shift.
+    assert!(
+        pixel_is_painted(&rgba0, w, 10, 32),
+        "no-offset: x=10 should be on (start of first dash)"
+    );
+    assert!(
+        !pixel_is_painted(&rgba0, w, 18, 32),
+        "no-offset: x=18 should be off (first gap)"
+    );
+    assert!(
+        !pixel_is_painted(&rgba8, w, 10, 32),
+        "offset=8: x=10 should now be off"
+    );
+    assert!(
+        pixel_is_painted(&rgba8, w, 18, 32),
+        "offset=8: x=18 should now be on"
+    );
+}
+
+#[test]
+fn dash_colors_paint_two_distinct_colour_runs() {
+    use mars_style::Colour;
+    let canvas = Canvas {
+        width: 64,
+        height: 32,
+        background: None,
+    };
+    let path = PortPath {
+        subpaths: vec![Subpath {
+            points: vec![(0.0, 16.0), (64.0, 16.0)],
+            closed: false,
+        }],
+    };
+    let blue = Colour::rgba(0, 0, 255, 255);
+    let ops = vec![DrawOp::Path {
+        path,
+        style: Arc::new(
+            Style {
+                stroke: Some(red()),
+                stroke_width: Some(2.0.into()),
+                stroke_dasharray: Some(vec![8.0, 8.0]),
+                stroke_dash_colors: Some(vec![red(), blue]),
+                ..Default::default()
+            }
+            .resolve(0),
+        ),
+    }];
+    let (w, _, rgba) = decode(&render_png(canvas, &ops));
+    let row = 16usize * w as usize * 4;
+    let red_count = rgba[row..row + w as usize * 4]
+        .chunks_exact(4)
+        .filter(|p| p[0] > 200 && p[2] < 50 && p[3] > 200)
+        .count();
+    let blue_count = rgba[row..row + w as usize * 4]
+        .chunks_exact(4)
+        .filter(|p| p[2] > 200 && p[0] < 50 && p[3] > 200)
+        .count();
+    assert!(red_count > 4, "expected significant red coverage, got {red_count}");
+    assert!(blue_count > 4, "expected significant blue coverage, got {blue_count}");
+}
+
+#[test]
 fn stroke_offset_shifts_line_perpendicular() {
     let canvas = Canvas {
         width: 64,

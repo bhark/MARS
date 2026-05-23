@@ -116,6 +116,20 @@ pub mod bench_case {
     }
 }
 
+/// Construction-time options for [`Metrics`]. Controls registration of
+/// metrics that are off by default because of cardinality risk. A metric
+/// kept off here is absent from the `/metrics` exposition entirely (not
+/// registered with the Prometheus registry); the corresponding emit calls
+/// turn into cheap no-ops.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct MetricsOptions {
+    /// Register `mars_layer_render_seconds{layer}`. Off by default: with
+    /// thousands of layers in a catalog the time-series count multiplies
+    /// against every other layer label (and Prometheus retention costs go
+    /// with it). Operators turn it on for diagnosis windows.
+    pub per_layer_render_histogram: bool,
+}
+
 /// Strongly-typed Prometheus metrics facade. Cheap to clone (`Arc` inside).
 ///
 /// Hides the underlying `Registry` and individual metric handles; callers can
@@ -371,6 +385,15 @@ impl Metrics {
     /// Record one pages-per-request sample (sum across layers).
     pub fn observe_render_pages_per_request(&self, n: usize) {
         self.inner.render_pages_per_request.observe(n as f64);
+    }
+
+    /// Record one per-layer render duration. No-op when the per-layer
+    /// histogram is disabled via [`MetricsOptions`]; callers do not need to
+    /// gate the call themselves.
+    pub fn observe_layer_render(&self, layer: &str, duration: std::time::Duration) {
+        if let Some(h) = self.inner.layer_render_seconds.as_ref() {
+            h.with_label_values(&[layer]).observe(duration.as_secs_f64());
+        }
     }
 
     /// Record one encoded-response-bytes sample. `format` MUST be one of

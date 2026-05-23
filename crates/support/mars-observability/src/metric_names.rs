@@ -115,6 +115,11 @@ pub mod metrics {
     /// re-deriving it from logs.
     pub const RENDER_LAYERS_PER_REQUEST: &str = "mars_render_layers_per_request";
 
+    /// Histogram labelled by `layer` tracking per-layer render duration.
+    /// Opt-in (cardinality risk for catalogs with thousands of layers); the
+    /// metric is absent from `/metrics` when the registration flag is off.
+    pub const LAYER_RENDER_SECONDS: &str = "mars_layer_render_seconds";
+
     /// Histogram of pages fetched per render request (sum across layers).
     /// The May 2026 perf review established paint p50→p95 spread is
     /// workload-driven; this surfaces the same signal at /metrics.

@@ -62,6 +62,37 @@ fn style_opacity_offset_gap_roundtrip_yaml() {
 }
 
 #[test]
+fn style_dashoffset_and_dash_colors_default_to_none() {
+    let s = Style::default();
+    assert!(s.stroke_dashoffset_px.is_none());
+    assert!(s.stroke_dash_colors.is_none());
+    let r = s.resolve(0);
+    assert!(r.stroke_dashoffset_px.is_none());
+    assert!(r.stroke_dash_colors.is_none());
+}
+
+#[test]
+fn style_dashoffset_round_trips_and_resolves_through() {
+    let yaml = "stroke: '#000000'\nstroke_width: 1.0\nstroke_dasharray: [4, 4]\nstroke_dashoffset_px: 2.0\n";
+    let s: Style = serde_yaml_ng::from_str(yaml).unwrap();
+    assert!((s.stroke_dashoffset_px.unwrap() - 2.0).abs() < f32::EPSILON);
+    let r = s.resolve(0);
+    assert!((r.stroke_dashoffset_px.unwrap() - 2.0).abs() < f32::EPSILON);
+}
+
+#[test]
+fn style_dash_colors_round_trips_and_resolves_through() {
+    let yaml = "stroke: '#000000'\nstroke_width: 1.0\nstroke_dasharray: [8, 8]\nstroke_dash_colors: ['#ff0000', '#0000ff']\n";
+    let s: Style = serde_yaml_ng::from_str(yaml).unwrap();
+    let cs = s.stroke_dash_colors.as_ref().unwrap();
+    assert_eq!(cs.len(), 2);
+    assert_eq!(cs[0], Colour::rgba(0xff, 0, 0, 0xff));
+    assert_eq!(cs[1], Colour::rgba(0, 0, 0xff, 0xff));
+    let r = s.resolve(0);
+    assert_eq!(r.stroke_dash_colors.unwrap().len(), 2);
+}
+
+#[test]
 fn style_blend_mode_defaults_to_none_and_round_trips() {
     let s = Style::default();
     assert!(s.blend_mode.is_none());

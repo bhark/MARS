@@ -159,6 +159,58 @@ fn stroke_gap_drops_when_interval_non_positive() {
 }
 
 #[test]
+fn dash_offset_passes_through_when_finite() {
+    let s = Style {
+        stroke: Some(Colour::rgba(0, 0, 0, 255)),
+        stroke_width: Some(2.0.into()),
+        stroke_dasharray: Some(vec![4.0, 4.0]),
+        stroke_dashoffset_px: Some(3.5),
+        ..Default::default()
+    };
+    let st = r(&s).stroke.expect("stroke");
+    assert!((st.dash_offset - 3.5).abs() < 1e-6);
+}
+
+#[test]
+fn dash_offset_falls_back_to_zero_when_non_finite() {
+    let s = Style {
+        stroke: Some(Colour::rgba(0, 0, 0, 255)),
+        stroke_width: Some(2.0.into()),
+        stroke_dasharray: Some(vec![4.0, 4.0]),
+        stroke_dashoffset_px: Some(f32::NAN),
+        ..Default::default()
+    };
+    let st = r(&s).stroke.expect("stroke");
+    assert_eq!(st.dash_offset, 0.0);
+}
+
+#[test]
+fn dash_colors_resolve_when_dasharray_matches_length() {
+    let s = Style {
+        stroke: Some(Colour::rgba(0, 0, 0, 255)),
+        stroke_width: Some(2.0.into()),
+        stroke_dasharray: Some(vec![8.0, 8.0]),
+        stroke_dash_colors: Some(vec![Colour::rgba(255, 0, 0, 255), Colour::rgba(0, 0, 255, 255)]),
+        ..Default::default()
+    };
+    let st = r(&s).stroke.expect("stroke");
+    let cs = st.dash_colors.expect("dash_colors");
+    assert_eq!(cs.len(), 2);
+}
+
+#[test]
+fn dash_colors_dropped_when_dasharray_absent() {
+    let s = Style {
+        stroke: Some(Colour::rgba(0, 0, 0, 255)),
+        stroke_width: Some(2.0.into()),
+        stroke_dash_colors: Some(vec![Colour::rgba(255, 0, 0, 255), Colour::rgba(0, 0, 255, 255)]),
+        ..Default::default()
+    };
+    let st = r(&s).stroke.expect("stroke");
+    assert!(st.dash_colors.is_none());
+}
+
+#[test]
 fn stroke_offset_zero_when_tiny() {
     let s = Style {
         stroke: Some(Colour::rgba(0, 0, 0, 255)),

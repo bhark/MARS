@@ -24,7 +24,10 @@ const DEFAULT_LISTEN_ADDR: &str = "0.0.0.0:8080";
 
 pub(crate) async fn run(cfg: Arc<Config>, shutdown: CancellationToken) -> Result<()> {
     // build metrics up-front so adapter wiring can attach the same registry.
-    let metrics = mars_observability::Metrics::new().context("init metrics")?;
+    let metrics = mars_observability::Metrics::new_with_options(mars_observability::MetricsOptions {
+        per_layer_render_histogram: cfg.observability.per_layer_render_histogram,
+    })
+    .context("init metrics")?;
     let (store, publisher) = build_store_and_publisher(&cfg, &metrics)?;
     let cache = build_cache(&cfg, &metrics)?;
     let stylesheet = build_stylesheet(&cfg);

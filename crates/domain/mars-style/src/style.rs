@@ -64,6 +64,20 @@ pub struct Style {
     pub stroke_width: Option<ScaledSize>,
     #[serde(default)]
     pub stroke_dasharray: Option<Vec<f32>>,
+    /// Phase offset into the dash cycle in pixels. Forwarded to tiny-skia's
+    /// `StrokeDash::new` dash_offset. ignored when `stroke_dasharray` is unset.
+    /// mirrors svg `stroke-dashoffset`.
+    #[serde(default)]
+    pub stroke_dashoffset_px: Option<f32>,
+    /// Per-segment polyline colours. When set together with
+    /// `stroke_dasharray`, the renderer emits one stroke pass per colour with
+    /// phase shifted by `k * cycle_len / N` so the N colours distribute
+    /// evenly across the dash cycle (typical use: 2-colour railway pattern
+    /// over a `[on, off]` dasharray). Ignored when `stroke_dasharray` is
+    /// unset. Backward compatible: unset means single-colour stroke as
+    /// before.
+    #[serde(default)]
+    pub stroke_dash_colors: Option<Vec<Colour>>,
     #[serde(default)]
     pub stroke_linecap: Option<LineCap>,
     #[serde(default)]
@@ -127,6 +141,8 @@ impl Style {
             stroke: self.stroke,
             stroke_width: self.stroke_width.as_ref().map(|s| s.resolve_with_attrs(denom, attrs)),
             stroke_dasharray: self.stroke_dasharray.clone(),
+            stroke_dashoffset_px: self.stroke_dashoffset_px,
+            stroke_dash_colors: self.stroke_dash_colors.clone(),
             stroke_linecap: self.stroke_linecap,
             stroke_linejoin: self.stroke_linejoin,
             marker: self.marker.as_ref().map(|m| ResolvedMarker {
@@ -168,6 +184,8 @@ pub struct ResolvedStyle {
     pub stroke: Option<Colour>,
     pub stroke_width: Option<f32>,
     pub stroke_dasharray: Option<Vec<f32>>,
+    pub stroke_dashoffset_px: Option<f32>,
+    pub stroke_dash_colors: Option<Vec<Colour>>,
     pub stroke_linecap: Option<LineCap>,
     pub stroke_linejoin: Option<LineJoin>,
     pub marker: Option<ResolvedMarker>,

@@ -9,7 +9,7 @@ use std::sync::Arc;
 use prometheus::{Gauge, Histogram, HistogramOpts, HistogramVec, IntCounter, IntCounterVec, IntGauge, Opts, Registry};
 
 use crate::metrics;
-use crate::{Metrics, ObservabilityError};
+use crate::{Metrics, MetricsOptions, ObservabilityError};
 
 pub(crate) struct MetricsInner {
     pub(crate) registry: Registry,
@@ -44,11 +44,25 @@ pub(crate) struct MetricsInner {
     pub(crate) render_layers_per_request: Histogram,
     pub(crate) render_pages_per_request: Histogram,
     pub(crate) render_response_bytes: HistogramVec,
+    /// Opt-in per-layer render histogram. `None` when
+    /// `MetricsOptions::per_layer_render_histogram` is `false`; the metric is
+    /// not registered at all so it is absent from `/metrics`.
+    pub(crate) layer_render_seconds: Option<HistogramVec>,
 }
 
 impl Metrics {
-    /// Build a new metrics facade with a fresh registry.
+    /// Build a new metrics facade with a fresh registry and default options
+    /// (all opt-in metrics disabled).
     pub fn new() -> Result<Self, ObservabilityError> {
+        Self::new_with_options(MetricsOptions::default())
+    }
+
+    /// Build a new metrics facade with a fresh registry and explicit options.
+    /// Opt-in metrics are registered (and therefore exposed at `/metrics`)
+    /// only when their flag is set; this is the knob that keeps the per-layer
+    /// histogram off for catalogs where the layer cardinality would balloon
+    /// the time-series count.
+    pub fn new_with_options(options: MetricsOptions) -> Result<Self, ObservabilityError> {
         let registry = Registry::new();
         let HttpAndManifest {
             request_total,
@@ -86,7 +100,8 @@ impl Metrics {
             render_layers_per_request,
             render_pages_per_request,
             render_response_bytes,
-        } = build_render_metrics(&registry)?;
+            layer_render_seconds,
+        } = build_render_metrics(&registry, &options)?;
 
         // process collector: CPU, RSS, open FDs, start time. linux pulls
         // from /proc; non-linux registers but reports nothing.
@@ -126,6 +141,7 @@ impl Metrics {
                 render_layers_per_request,
                 render_pages_per_request,
                 render_response_bytes,
+                layer_render_seconds,
             }),
         })
     }
@@ -172,6 +188,7 @@ struct RenderMetrics {
     render_layers_per_request: Histogram,
     render_pages_per_request: Histogram,
     render_response_bytes: HistogramVec,
+    layer_render_seconds: Option<HistogramVec>,
 }
 
 fn build_http_and_manifest_metrics(registry: &Registry) -> Result<HttpAndManifest, ObservabilityError> {
@@ -331,7 +348,7 @@ fn build_compiler_metrics(registry: &Registry) -> Result<CompilerMetrics, Observ
     })
 }
 
-fn build_render_metrics(registry: &Registry) -> Result<RenderMetrics, ObservabilityError> {
+fn build_render_metrics(registry: &Registry, options: &MetricsOptions) -> Result<RenderMetrics, ObservabilityError> {
     let render_feature_unstyled = IntCounterVec::new(
         Opts::new(
             metrics::RENDER_FEATURE_UNSTYLED,
@@ -464,6 +481,26 @@ fn build_render_metrics(registry: &Registry) -> Result<RenderMetrics, Observabil
     registry.register(Box::new(render_pages_per_request.clone()))?;
     registry.register(Box::new(render_response_bytes.clone()))?;
 
+    // opt-in: only register when the operator turned the flag on. same
+    // bucket shape as render_stage_seconds so per-layer aggregates compare
+    // apples-to-apples against the stage totals.
+    let layer_render_seconds = if options.per_layer_render_histogram {
+        let h = HistogramVec::new(
+            HistogramOpts::new(
+                metrics::LAYER_RENDER_SECONDS,
+                "per-layer render duration in seconds, labeled by layer (opt-in; high cardinality)",
+            )
+            .buckets(vec![
+                0.0001, 0.0005, 0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0,
+            ]),
+            &["layer"],
+        )?;
+        registry.register(Box::new(h.clone()))?;
+        Some(h)
+    } else {
+        None
+    };
+
     Ok(RenderMetrics {
         render_feature_unstyled,
         adapter_error_total,
@@ -477,5 +514,6 @@ fn build_render_metrics(registry: &Registry) -> Result<RenderMetrics, Observabil
         render_layers_per_request,
         render_pages_per_request,
         render_response_bytes,
+        layer_render_seconds,
     })
 }

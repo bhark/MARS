@@ -30,6 +30,11 @@ pub struct Observability {
     /// policy or auth layer in front of MARS gates access to the pprof port.
     #[serde(default)]
     pub debug_pprof_allow_non_loopback: bool,
+    /// Register `mars_layer_render_seconds{layer}`. Off by default: layer is
+    /// an unbounded label and dense catalogs balloon the time-series count.
+    /// Enable for a diagnosis window, not as a steady-state setting.
+    #[serde(default)]
+    pub per_layer_render_histogram: bool,
 }
 
 /// OTLP tracing configuration.
