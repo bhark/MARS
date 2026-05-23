@@ -139,7 +139,7 @@ fn happy_path_builds_render_plan() {
     assert_eq!(r.plan.width, 256);
     assert_eq!(r.plan.height, 256);
     assert_eq!(r.plan.format, ImageFormat::Png);
-    assert_eq!(r.plan.styles, vec![None]);
+    assert_eq!(r.plan.overrides.styles, vec![None]);
 }
 
 #[test]
@@ -182,7 +182,7 @@ fn allowed_style_passes_through() {
     let mut p = parsed_min("demo");
     p.style = Some("road_blue".into());
     let r = resolve_get_map(p, &ogc, &cfg).unwrap();
-    assert_eq!(r.plan.styles, vec![Some("road_blue".to_owned())]);
+    assert_eq!(r.plan.overrides.styles, vec![Some("road_blue".to_owned())]);
 }
 
 #[test]
@@ -252,14 +252,14 @@ fn transparent_true_yields_no_background() {
     let mut p = parsed_min("demo");
     p.transparent = true;
     let r = resolve_get_map(p, &ogc_cfg(), &cfg).unwrap();
-    assert!(r.plan.background.is_none());
+    assert!(r.plan.overrides.background.is_none());
 }
 
 #[test]
 fn opaque_with_no_bgcolor_defaults_to_white() {
     let cfg = cfg_with_layers(vec![demo_layer("demo")]);
     let r = resolve_get_map(parsed_min("demo"), &ogc_cfg(), &cfg).unwrap();
-    assert_eq!(r.plan.background, Some(mars_style::Colour::rgb(0xff, 0xff, 0xff)));
+    assert_eq!(r.plan.overrides.background, Some(mars_style::Colour::rgb(0xff, 0xff, 0xff)));
 }
 
 #[test]
@@ -277,9 +277,9 @@ fn dimensions_thread_into_render_plan() {
         DimensionValue::Text("ir".into()),
     );
     let r = resolve_get_map(p, &ogc_cfg(), &cfg).unwrap();
-    assert_eq!(r.plan.dimensions.len(), 3);
+    assert_eq!(r.plan.overrides.dimensions.len(), 3);
     assert_eq!(
-        r.plan.dimensions.get(&DimensionName::Time),
+        r.plan.overrides.dimensions.get(&DimensionName::Time),
         Some(&DimensionValue::Instant(1_700_000_000_000))
     );
 }

@@ -13,7 +13,7 @@
 use mars_config::{Config, ServiceOp};
 use mars_ows_common::viewport::parse_bbox_4tuple;
 use mars_proj::{AxisOrder, axis_order};
-use mars_runtime::RenderPlan;
+use mars_runtime::{PerRequestOverrides, RenderPlan};
 use mars_types::{Bbox, CrsCode, LayerId};
 
 use crate::parse::ParsedGetMap;
@@ -141,11 +141,13 @@ pub fn resolve_get_map(
             crs,
             format,
             scale_pixel_size_m: cfg.service.scale_pixel_size_m(),
-            background,
-            filter: None,
-            buffer_px: 0,
-            styles,
-            dimensions: parsed.dimensions,
+            overrides: PerRequestOverrides {
+                background,
+                filter: None,
+                buffer_px: 0,
+                styles,
+                dimensions: parsed.dimensions,
+            },
         },
     })
 }
