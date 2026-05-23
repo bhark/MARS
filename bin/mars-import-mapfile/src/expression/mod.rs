@@ -7,11 +7,13 @@
 //! - postfix predicates: IN (..), NOT IN (..), LIKE 'pat', IS [NOT] NULL,
 //!   regex `~` / `~*` (and the `=~` alias), pattern as `'str'` or `/pat/[i]`
 //! - arithmetic: `+`, `-`, `*`, `/`, `%` with sql-style precedence
+//! - function calls against `mars_expr::functions` (length, upper, lower, abs,
+//!   round/1, round/2, substring/2, substring/3, trim, concat, coalesce).
+//!   unknown names still surface as Unsupported.
 //! - operands: bracketed attribute refs `[name]`, numeric, string, TRUE/FALSE
 //!
 //! anything outside this set returns `ExpressionError` so the caller can emit
-//! a # TODO: hand-translate comment + warning. notable still-unsupported:
-//! function calls.
+//! a # TODO: hand-translate comment + warning.
 
 mod lexer;
 mod parser;

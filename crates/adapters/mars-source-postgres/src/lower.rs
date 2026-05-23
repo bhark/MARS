@@ -5,6 +5,7 @@
 //! always parameterised as `$N`; the caller offsets `N` past the spatial
 //! params.
 
+use mars_expr::functions;
 use mars_expr::{ArithOp, CmpOp, Expr, InterpolateMode, Literal, LogicOp, ValueExpr};
 use mars_source::{SourceBinding, SourceError};
 
@@ -133,6 +134,16 @@ fn lower(e: &Expr, ctx: &mut LowerCtx<'_>) -> Result<String, SourceError> {
             let r = lower(rhs, ctx)?;
             Ok(arith_sql(*op, &l, &r))
         }
+        Expr::Call { name, args } => {
+            let desc = functions::lookup(name).ok_or_else(|| SourceError::UnknownIdent {
+                name: format!("function `{name}`"),
+            })?;
+            let mut frags = Vec::with_capacity(args.len());
+            for a in args {
+                frags.push(lower(a, ctx)?);
+            }
+            Ok((desc.sql)(&frags))
+        }
         Expr::IsNull(inner) => {
             let s = lower(inner, ctx)?;
             Ok(format!("{s} IS NULL"))
@@ -168,10 +179,15 @@ fn lower_literal(l: &Literal, ctx: &mut LowerCtx<'_>) -> String {
         // NULL is a keyword, not a parameter - postgres can't bind a typed
         // NULL via `$N` in arbitrary positions without explicit casts.
         Literal::Null => "NULL".to_string(),
-        Literal::Bool(b) => ctx.push_param(SqlParam::Bool(*b)),
-        Literal::Int(i) => ctx.push_param(SqlParam::Int(*i)),
-        Literal::Float(f) => ctx.push_param(SqlParam::Float(*f)),
-        Literal::String(s) => ctx.push_param(SqlParam::Text(s.clone())),
+        // params carry an explicit type cast so postgres can resolve operators
+        // even when both operands are bare params (literal-vs-literal arith)
+        // or the call is polymorphic (concat/coalesce). without the cast
+        // postgres infers from the other operand and bindings mismatch (e.g.
+        // char_length returns int4 but we bind i64).
+        Literal::Bool(b) => format!("{}::boolean", ctx.push_param(SqlParam::Bool(*b))),
+        Literal::Int(i) => format!("{}::bigint", ctx.push_param(SqlParam::Int(*i))),
+        Literal::Float(f) => format!("{}::double precision", ctx.push_param(SqlParam::Float(*f))),
+        Literal::String(s) => format!("{}::text", ctx.push_param(SqlParam::Text(s.clone()))),
     }
 }
 

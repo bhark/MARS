@@ -97,9 +97,128 @@ pub(crate) fn eval(expr: &Expr, attrs: &dyn AttributeAccess) -> Result<Literal, 
             let r = eval(rhs, attrs)?;
             arith(*op, &l, &r)
         }
+        Expr::Call { name, args } => eval_call(name, args, attrs),
         Expr::IsNull(inner) => Ok(Literal::Bool(matches!(eval(inner, attrs)?, Literal::Null))),
         Expr::IsNotNull(inner) => Ok(Literal::Bool(!matches!(eval(inner, attrs)?, Literal::Null))),
     }
+}
+
+fn eval_call(name: &str, args: &[Expr], attrs: &dyn AttributeAccess) -> Result<Literal, ExprError> {
+    // coalesce: short-circuit so postgres parity holds even when later args
+    // would raise (unknown ident, type error). matches the SQL contract.
+    if name.eq_ignore_ascii_case("coalesce") {
+        for a in args {
+            let v = eval(a, attrs)?;
+            if !matches!(v, Literal::Null) {
+                return Ok(v);
+            }
+        }
+        return Ok(Literal::Null);
+    }
+    let mut vals = Vec::with_capacity(args.len());
+    for a in args {
+        vals.push(eval(a, attrs)?);
+    }
+    match name {
+        "length" => match &vals[0] {
+            Literal::Null => Ok(Literal::Null),
+            Literal::String(s) => Ok(Literal::Int(s.chars().count() as i64)),
+            other => Err(ExprError::Type(format!("length requires string, got {other:?}"))),
+        },
+        "upper" => string1(&vals[0], "upper", str::to_uppercase),
+        "lower" => string1(&vals[0], "lower", str::to_lowercase),
+        "abs" => match &vals[0] {
+            Literal::Null => Ok(Literal::Null),
+            Literal::Int(n) => Ok(Literal::Int(n.saturating_abs())),
+            Literal::Float(f) => Ok(Literal::Float(f.abs())),
+            other => Err(ExprError::Type(format!("abs requires numeric, got {other:?}"))),
+        },
+        "round" => eval_round(&vals),
+        "substring" => eval_substring(&vals),
+        "trim" => match &vals[0] {
+            Literal::Null => Ok(Literal::Null),
+            Literal::String(s) => Ok(Literal::String(s.trim().to_string())),
+            other => Err(ExprError::Type(format!("trim requires string, got {other:?}"))),
+        },
+        "concat" => {
+            // postgres concat treats NULL args as empty strings.
+            let mut out = String::new();
+            for v in &vals {
+                match v {
+                    Literal::Null => {}
+                    Literal::String(s) => out.push_str(s),
+                    Literal::Int(n) => out.push_str(&n.to_string()),
+                    Literal::Float(x) => out.push_str(&format!("{x}")),
+                    Literal::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
+                }
+            }
+            Ok(Literal::String(out))
+        }
+        // arity + name validated at parse time; anything else is a bug.
+        other => Err(ExprError::Type(format!("unhandled function `{other}`"))),
+    }
+}
+
+fn string1(v: &Literal, name: &str, f: fn(&str) -> String) -> Result<Literal, ExprError> {
+    match v {
+        Literal::Null => Ok(Literal::Null),
+        Literal::String(s) => Ok(Literal::String(f(s))),
+        other => Err(ExprError::Type(format!("{name} requires string, got {other:?}"))),
+    }
+}
+
+fn eval_round(vals: &[Literal]) -> Result<Literal, ExprError> {
+    if vals.iter().any(|v| matches!(v, Literal::Null)) {
+        return Ok(Literal::Null);
+    }
+    let n = match &vals[0] {
+        Literal::Int(i) => *i as f64,
+        Literal::Float(f) => *f,
+        other => return Err(ExprError::Type(format!("round requires numeric, got {other:?}"))),
+    };
+    let decimals = if vals.len() == 2 {
+        match &vals[1] {
+            Literal::Int(i) => *i,
+            other => return Err(ExprError::Type(format!("round decimals must be int, got {other:?}"))),
+        }
+    } else {
+        0
+    };
+    let scale = 10f64.powi(decimals as i32);
+    let rounded = (n * scale).round() / scale;
+    Ok(Literal::Float(rounded))
+}
+
+fn eval_substring(vals: &[Literal]) -> Result<Literal, ExprError> {
+    if vals.iter().any(|v| matches!(v, Literal::Null)) {
+        return Ok(Literal::Null);
+    }
+    let s = match &vals[0] {
+        Literal::String(s) => s,
+        other => return Err(ExprError::Type(format!("substring requires string, got {other:?}"))),
+    };
+    let start = match &vals[1] {
+        Literal::Int(i) => *i,
+        other => return Err(ExprError::Type(format!("substring start must be int, got {other:?}"))),
+    };
+    let len = if vals.len() == 3 {
+        match &vals[2] {
+            Literal::Int(i) => Some(*i),
+            other => return Err(ExprError::Type(format!("substring length must be int, got {other:?}"))),
+        }
+    } else {
+        None
+    };
+    // postgres substring is 1-indexed and clamps to bounds; mirror that.
+    let chars: Vec<char> = s.chars().collect();
+    let begin = (start - 1).max(0) as usize;
+    let begin = begin.min(chars.len());
+    let end = match len {
+        Some(l) if l < 0 => return Err(ExprError::Type("substring length must be non-negative".into())),
+        Some(l) => (begin + l as usize).min(chars.len()),
+        None => chars.len(),
+    };
+    Ok(Literal::String(chars[begin..end].iter().collect()))
 }
 
 fn arith(op: ArithOp, l: &Literal, r: &Literal) -> Result<Literal, ExprError> {
@@ -158,7 +277,11 @@ fn arith_float(op: ArithOp, a: f64, b: f64) -> Literal {
         ArithOp::Div => a / b,
         ArithOp::Mod => a % b,
     };
-    if v.is_finite() { Literal::Float(v) } else { Literal::Null }
+    if v.is_finite() {
+        Literal::Float(v)
+    } else {
+        Literal::Null
+    }
 }
 
 pub(crate) fn eval_value(expr: &ValueExpr, attrs: &dyn AttributeAccess) -> Result<Literal, ExprError> {

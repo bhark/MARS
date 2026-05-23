@@ -157,6 +157,10 @@ fn canonicalize(e: Expr) -> Expr {
             lhs: Box::new(canonicalize(*lhs)),
             rhs: Box::new(canonicalize(*rhs)),
         },
+        Expr::Call { name, args } => Expr::Call {
+            name: name.to_ascii_lowercase(),
+            args: args.into_iter().map(canonicalize).collect(),
+        },
         Expr::IsNull(i) => Expr::IsNull(Box::new(canonicalize(*i))),
         Expr::IsNotNull(i) => Expr::IsNotNull(Box::new(canonicalize(*i))),
         other => other,

@@ -3,6 +3,7 @@ use super::ExpressionError;
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum Token {
     Ident(String),
+    Bareword(String),
     String(String),
     Number(String),
     Eq,
@@ -383,9 +384,9 @@ impl<'a> Lexer<'a> {
             "LE" => Token::Le,
             "GT" => Token::Gt,
             "GE" => Token::Ge,
-            _ => {
-                return Err(ExpressionError::Unsupported { op: s, line: self.line });
-            }
+            // not a keyword — emit a bareword so the parser can route it to
+            // function-call handling or surface an Unsupported error.
+            _ => Token::Bareword(s),
         };
         Ok(tok)
     }

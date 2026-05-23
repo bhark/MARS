@@ -1,3 +1,4 @@
+use mars_expr::functions;
 use mars_expr::{ArithOp, CmpOp, Expr, Literal, LogicOp};
 
 use super::lexer::Token;
@@ -207,6 +208,16 @@ impl<'a> Parser<'a> {
                 self.pos += 1;
                 Ok(Expr::Ident(s))
             }
+            Some(Token::Bareword(s)) => {
+                self.pos += 1;
+                // bareword is only valid as a function name; anything else
+                // surfaces as Unsupported so the caller emits its TODO.
+                if matches!(self.current(), Some(Token::LParen)) {
+                    self.parse_call(&s)
+                } else {
+                    Err(ExpressionError::Unsupported { op: s, line: self.line })
+                }
+            }
             Some(Token::String(s)) => {
                 self.pos += 1;
                 Ok(Expr::Literal(Literal::String(s)))
@@ -231,6 +242,40 @@ impl<'a> Parser<'a> {
                 msg: "unexpected end of expression".to_string(),
                 line: self.line,
             }),
+        }
+    }
+
+    fn parse_call(&mut self, name: &str) -> Result<Expr, ExpressionError> {
+        self.expect(&Token::LParen)?;
+        let mut args = Vec::new();
+        if !self.at(&Token::RParen) {
+            loop {
+                args.push(self.parse_expr()?);
+                if !self.eat(&Token::Comma) {
+                    break;
+                }
+            }
+        }
+        self.expect(&Token::RParen)?;
+        let lower = name.to_ascii_lowercase();
+        match functions::lookup(&lower) {
+            None => Err(ExpressionError::Unsupported {
+                op: name.to_string(),
+                line: self.line,
+            }),
+            Some(desc) => {
+                if !desc.arity.accepts(args.len()) {
+                    return Err(ExpressionError::Parse {
+                        msg: format!(
+                            "wrong arity for `{name}`: expected {}, got {}",
+                            desc.arity.describe(),
+                            args.len()
+                        ),
+                        line: self.line,
+                    });
+                }
+                Ok(Expr::Call { name: lower, args })
+            }
         }
     }
 

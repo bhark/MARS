@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use std::fmt;
 
 mod eval;
+pub mod functions;
 pub mod interpolate;
 mod parser;
 
@@ -125,6 +126,12 @@ pub enum Expr {
         lhs: Box<Expr>,
         rhs: Box<Expr>,
     },
+    // function call against the shared `functions::REGISTRY`. names are stored
+    // lowercased on the AST; arity is validated at parse time.
+    Call {
+        name: String,
+        args: Vec<Expr>,
+    },
     IsNull(Box<Expr>),
     IsNotNull(Box<Expr>),
 }
@@ -235,6 +242,11 @@ pub fn collect_idents(expr: &Expr, out: &mut std::collections::BTreeSet<String>)
         Expr::Arith { lhs, rhs, .. } => {
             collect_idents(lhs, out);
             collect_idents(rhs, out);
+        }
+        Expr::Call { args, .. } => {
+            for a in args {
+                collect_idents(a, out);
+            }
         }
     }
 }
@@ -361,6 +373,17 @@ impl fmt::Display for Expr {
                 write_arith_arg(f, *op, lhs, ArithSide::Left)?;
                 write!(f, " {op} ")?;
                 write_arith_arg(f, *op, rhs, ArithSide::Right)
+            }
+            Expr::Call { name, args } => {
+                f.write_str(name)?;
+                f.write_str("(")?;
+                for (i, a) in args.iter().enumerate() {
+                    if i > 0 {
+                        f.write_str(", ")?;
+                    }
+                    write!(f, "{a}")?;
+                }
+                f.write_str(")")
             }
             Expr::IsNull(inner) => write!(f, "{inner} IS NULL"),
             Expr::IsNotNull(inner) => write!(f, "{inner} IS NOT NULL"),

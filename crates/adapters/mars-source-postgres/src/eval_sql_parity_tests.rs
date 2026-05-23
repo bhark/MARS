@@ -352,6 +352,144 @@ fn cases() -> Vec<(&'static str, Expr)> {
                 rhs: Box::new(lit_float(3.0)),
             },
         ),
+        (
+            "call_length",
+            // length(label) > 5 -> matches alpha=5? no, gid=3 (alphabet=8)
+            Expr::Cmp {
+                op: CmpOp::Gt,
+                lhs: Box::new(Expr::Call {
+                    name: "length".into(),
+                    args: vec![ident("label")],
+                }),
+                rhs: Box::new(lit_int(5)),
+            },
+        ),
+        (
+            "call_upper",
+            // upper(kind) = 'A' -> matches gid=1, 3
+            Expr::Cmp {
+                op: CmpOp::Eq,
+                lhs: Box::new(Expr::Call {
+                    name: "upper".into(),
+                    args: vec![ident("kind")],
+                }),
+                rhs: Box::new(lit_str("A")),
+            },
+        ),
+        (
+            "call_lower",
+            // lower('ABC') = 'abc' -> matches all rows
+            Expr::Cmp {
+                op: CmpOp::Eq,
+                lhs: Box::new(Expr::Call {
+                    name: "lower".into(),
+                    args: vec![lit_str("ABC")],
+                }),
+                rhs: Box::new(lit_str("abc")),
+            },
+        ),
+        (
+            "call_abs",
+            // abs(qty - 25) > 10 -> matches gid=1 (|10-25|=15), gid=4 (|40-25|=15)
+            Expr::Cmp {
+                op: CmpOp::Gt,
+                lhs: Box::new(Expr::Call {
+                    name: "abs".into(),
+                    args: vec![Expr::Arith {
+                        op: ArithOp::Sub,
+                        lhs: Box::new(ident("qty")),
+                        rhs: Box::new(lit_int(25)),
+                    }],
+                }),
+                rhs: Box::new(lit_int(10)),
+            },
+        ),
+        (
+            "call_round_2arg",
+            // round(weight, 0) >= 3 -> rounds 1.5->2, 2.5->2/3, 3.5->4, 4.5->4/5
+            // postgres uses banker's rounding for numeric. our eval uses
+            // round-half-away-from-zero. divergence is possible at .5 boundaries.
+            // pick a non-half threshold to keep parity cleanly.
+            // weight + 0.1 rounded to 0 dp >= 3 -> matches gid=3 (3.6), gid=4 (4.6).
+            Expr::Cmp {
+                op: CmpOp::Ge,
+                lhs: Box::new(Expr::Call {
+                    name: "round".into(),
+                    args: vec![
+                        Expr::Arith {
+                            op: ArithOp::Add,
+                            lhs: Box::new(ident("weight")),
+                            rhs: Box::new(lit_float(0.1)),
+                        },
+                        lit_int(0),
+                    ],
+                }),
+                rhs: Box::new(lit_int(3)),
+            },
+        ),
+        (
+            "call_substring_2arg",
+            // substring(label, 2) = 'lpha' -> matches gid=1 (alpha->lpha)
+            Expr::Cmp {
+                op: CmpOp::Eq,
+                lhs: Box::new(Expr::Call {
+                    name: "substring".into(),
+                    args: vec![ident("label"), lit_int(2)],
+                }),
+                rhs: Box::new(lit_str("lpha")),
+            },
+        ),
+        (
+            "call_substring_3arg",
+            // substring(label, 1, 3) = 'alp' -> matches gid=1, 3
+            Expr::Cmp {
+                op: CmpOp::Eq,
+                lhs: Box::new(Expr::Call {
+                    name: "substring".into(),
+                    args: vec![ident("label"), lit_int(1), lit_int(3)],
+                }),
+                rhs: Box::new(lit_str("alp")),
+            },
+        ),
+        (
+            "call_trim",
+            // trim('  hi  ') = 'hi' -> all rows
+            Expr::Cmp {
+                op: CmpOp::Eq,
+                lhs: Box::new(Expr::Call {
+                    name: "trim".into(),
+                    args: vec![lit_str("  hi  ")],
+                }),
+                rhs: Box::new(lit_str("hi")),
+            },
+        ),
+        (
+            "call_concat_skips_null",
+            // concat(kind, optstr, 'x') = ... -- both backends drop NULL.
+            // for gid=1: 'a' + 'present' + 'x' = 'apresentx'
+            // for gid=2: 'b' + NULL + 'x' = 'bx'
+            // matches kind='a' AND optstr='present': only gid=1
+            Expr::Cmp {
+                op: CmpOp::Eq,
+                lhs: Box::new(Expr::Call {
+                    name: "concat".into(),
+                    args: vec![ident("kind"), ident("optstr"), lit_str("x")],
+                }),
+                rhs: Box::new(lit_str("apresentx")),
+            },
+        ),
+        (
+            "call_coalesce",
+            // coalesce(optstr, 'fallback') = 'fallback' -> matches null rows (gid=2, 3)
+            Expr::Cmp {
+                op: CmpOp::Eq,
+                lhs: Box::new(Expr::Call {
+                    name: "coalesce".into(),
+                    args: vec![ident("optstr"), lit_str("fallback")],
+                }),
+                rhs: Box::new(lit_str("fallback")),
+            },
+        ),
     ]
 }
 

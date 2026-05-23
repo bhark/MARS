@@ -32,7 +32,7 @@ fn binding_filter_lands_in_full_table_query() {
     let mut b = b();
     b.filter = Some(parse("name = 'x'").unwrap());
     let (sql, params) = build_full_table_query(&b).unwrap();
-    assert!(sql.ends_with(" AND (\"name\" = $1)"), "{sql}");
+    assert!(sql.ends_with(" AND (\"name\" = $1::text)"), "{sql}");
     assert_eq!(params.len(), 1);
 }
 
@@ -41,7 +41,7 @@ fn binding_filter_starts_at_two_in_feature_ids_query() {
     let mut b = b();
     b.filter = Some(parse("name = 'x'").unwrap());
     let (sql, params) = build_feature_ids_query(&b).unwrap();
-    assert!(sql.ends_with(" AND (\"name\" = $2)"), "{sql}");
+    assert!(sql.ends_with(" AND (\"name\" = $2::text)"), "{sql}");
     assert_eq!(params.len(), 1);
 }
 

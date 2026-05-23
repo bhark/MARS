@@ -1,3 +1,4 @@
+use crate::functions;
 use crate::{ArithOp, CmpOp, Expr, ExprError, Literal, LogicOp};
 
 use super::lexer::{Spanned, Tok};
@@ -273,6 +274,38 @@ impl Parser {
         }
     }
 
+    fn parse_call(&mut self, name: &str, pos: usize) -> Result<Expr, ExprError> {
+        self.expect(&Tok::LParen, "'(' to open call")?;
+        let mut args = Vec::new();
+        if !self.eat(&Tok::RParen) {
+            loop {
+                args.push(self.parse_or()?);
+                if self.eat(&Tok::Comma) {
+                    continue;
+                }
+                self.expect(&Tok::RParen, "')' or ',' in call")?;
+                break;
+            }
+        }
+        let lower = name.to_ascii_lowercase();
+        match functions::lookup(&lower) {
+            None => Err(parse_err(pos, &format!("unknown function `{name}`"))),
+            Some(desc) => {
+                if !desc.arity.accepts(args.len()) {
+                    return Err(parse_err(
+                        pos,
+                        &format!(
+                            "wrong arity for `{name}`: expected {}, got {}",
+                            desc.arity.describe(),
+                            args.len()
+                        ),
+                    ));
+                }
+                Ok(Expr::Call { name: lower, args })
+            }
+        }
+    }
+
     fn parse_additive(&mut self) -> Result<Expr, ExprError> {
         self.enter()?;
         let r = self.parse_additive_inner();
@@ -372,9 +405,8 @@ impl Parser {
             }
             Some(Tok::Ident(name)) => {
                 self.bump();
-                // reject function calls: ident '('
                 if matches!(self.peek(), Some(Tok::LParen)) {
-                    return Err(parse_err(self.pos(), "function calls are not allowed"));
+                    return self.parse_call(&name, pos);
                 }
                 Ok(Expr::Ident(name))
             }

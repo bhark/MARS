@@ -22,7 +22,7 @@ fn lowers_three_clause_filter() {
     let e = parse("ttype = 'forest' AND area >= 1000").unwrap();
     let b = binding(&["ttype", "area"], "gid");
     let (sql, params) = lower_to_sql(&e, &b, 1).unwrap();
-    assert_eq!(sql, "\"ttype\" = $1 AND \"area\" >= $2");
+    assert_eq!(sql, "\"ttype\" = $1::text AND \"area\" >= $2::bigint");
     assert_eq!(params.len(), 2);
     assert!(matches!(&params[0], SqlParam::Text(s) if s == "forest"));
     assert!(matches!(&params[1], SqlParam::Int(1000)));
@@ -41,7 +41,7 @@ fn lowers_in_list() {
     let e = parse("kind IN ('a','b')").unwrap();
     let b = binding(&["kind"], "gid");
     let (sql, params) = lower_to_sql(&e, &b, 1).unwrap();
-    assert_eq!(sql, "\"kind\" IN ($1, $2)");
+    assert_eq!(sql, "\"kind\" IN ($1::text, $2::text)");
     assert_eq!(params.len(), 2);
 }
 
@@ -95,7 +95,7 @@ fn lowers_not_group() {
     let e = parse("NOT (a = 1)").unwrap();
     let b = binding(&["a"], "gid");
     let (sql, params) = lower_to_sql(&e, &b, 1).unwrap();
-    assert_eq!(sql, "NOT (\"a\" = $1)");
+    assert_eq!(sql, "NOT (\"a\" = $1::bigint)");
     assert_eq!(params.len(), 1);
 }
 
@@ -104,7 +104,7 @@ fn id_field_in_allowlist() {
     let e = parse("gid = 7").unwrap();
     let b = binding(&[], "gid");
     let (sql, params) = lower_to_sql(&e, &b, 1).unwrap();
-    assert_eq!(sql, "\"gid\" = $1");
+    assert_eq!(sql, "\"gid\" = $1::bigint");
     assert!(matches!(&params[0], SqlParam::Int(7)));
 }
 
@@ -114,7 +114,7 @@ fn null_literal_not_parameterised() {
     let e = parse("a IN (NULL, 1)").unwrap();
     let b = binding(&["a"], "gid");
     let (sql, params) = lower_to_sql(&e, &b, 1).unwrap();
-    assert_eq!(sql, "\"a\" IN (NULL, $1)");
+    assert_eq!(sql, "\"a\" IN (NULL, $1::bigint)");
     assert_eq!(params.len(), 1);
 }
 
@@ -125,7 +125,7 @@ fn lowers_value_literal() {
     let e = parse_value("42").unwrap();
     let b = binding(&[], "gid");
     let (sql, params) = lower_value_to_sql(&e, &b, 1).unwrap();
-    assert_eq!(sql, "$1");
+    assert_eq!(sql, "$1::bigint");
     assert!(matches!(&params[0], SqlParam::Int(42)));
 }
 
@@ -144,7 +144,7 @@ fn lowers_categorize_to_case_chain() {
     let (sql, params) = lower_value_to_sql(&e, &b, 1).unwrap();
     assert_eq!(
         sql,
-        "CASE WHEN \"pop\" < $1 THEN $2 WHEN \"pop\" < $3 THEN $4 ELSE $5 END"
+        "CASE WHEN \"pop\" < $1::bigint THEN $2::text WHEN \"pop\" < $3::bigint THEN $4::text ELSE $5::text END"
     );
     assert_eq!(params.len(), 5);
     assert!(matches!(&params[0], SqlParam::Int(1000)));
@@ -161,7 +161,7 @@ fn lowers_recode_to_case_chain() {
     let (sql, params) = lower_value_to_sql(&e, &b, 1).unwrap();
     assert_eq!(
         sql,
-        "CASE WHEN \"kind\" = $1 THEN $2 WHEN \"kind\" = $3 THEN $4 ELSE $5 END"
+        "CASE WHEN \"kind\" = $1::text THEN $2::bigint WHEN \"kind\" = $3::text THEN $4::bigint ELSE $5::bigint END"
     );
     assert_eq!(params.len(), 5);
 }
@@ -172,8 +172,11 @@ fn lowers_interpolate_linear_clamps_and_interpolates() {
     let b = binding(&["p"], "gid");
     let (sql, params) = lower_value_to_sql(&e, &b, 1).unwrap();
     // shape: clamp-below WHEN, one segment WHEN with lerp formula, ELSE last.
-    assert!(sql.starts_with("CASE WHEN \"p\" <= $1 THEN $2"), "got: {sql}");
-    assert!(sql.contains("WHEN \"p\" < $4 THEN"), "got: {sql}");
+    assert!(
+        sql.starts_with("CASE WHEN \"p\" <= $1::bigint THEN $2::double precision"),
+        "got: {sql}"
+    );
+    assert!(sql.contains("WHEN \"p\" < $4::bigint THEN"), "got: {sql}");
     assert!(sql.contains("\"p\"::double precision"), "got: {sql}");
     assert!(sql.ends_with("END"), "got: {sql}");
     // 6 distinct params: s0, o0, s_lo, s_hi (== s0/s1), o_lo, o_hi, plus

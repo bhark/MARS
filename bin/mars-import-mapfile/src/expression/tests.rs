@@ -143,16 +143,12 @@ fn arith_precedence_mul_over_add() {
     };
     match rhs {
         Expr::Arith {
-            op: ArithOp::Add, lhs, rhs,
+            op: ArithOp::Add,
+            lhs,
+            rhs,
         } => {
             assert!(matches!(*lhs, Expr::Literal(Literal::Int(1))));
-            assert!(matches!(
-                *rhs,
-                Expr::Arith {
-                    op: ArithOp::Mul,
-                    ..
-                }
-            ));
+            assert!(matches!(*rhs, Expr::Arith { op: ArithOp::Mul, .. }));
         }
         other => panic!("expected outer Add, got {other:?}"),
     }
@@ -162,16 +158,12 @@ fn arith_precedence_mul_over_add() {
 fn arith_div_and_mod() {
     let e = parse_mapfile_expression("[count] / [total] > 0.5", 1).unwrap();
     match e {
-        Expr::Cmp {
-            op: CmpOp::Gt, lhs, ..
-        } => assert!(matches!(*lhs, Expr::Arith { op: ArithOp::Div, .. })),
+        Expr::Cmp { op: CmpOp::Gt, lhs, .. } => assert!(matches!(*lhs, Expr::Arith { op: ArithOp::Div, .. })),
         _ => panic!("expected Cmp"),
     }
     let e = parse_mapfile_expression("[n] % 2 = 0", 1).unwrap();
     match e {
-        Expr::Cmp {
-            op: CmpOp::Eq, lhs, ..
-        } => assert!(matches!(*lhs, Expr::Arith { op: ArithOp::Mod, .. })),
+        Expr::Cmp { op: CmpOp::Eq, lhs, .. } => assert!(matches!(*lhs, Expr::Arith { op: ArithOp::Mod, .. })),
         _ => panic!("expected Cmp"),
     }
 }
@@ -182,7 +174,9 @@ fn arith_unary_minus_on_ident() {
     match e {
         Expr::Cmp { rhs, .. } => match *rhs {
             Expr::Arith {
-                op: ArithOp::Sub, lhs, rhs,
+                op: ArithOp::Sub,
+                lhs,
+                rhs,
             } => {
                 assert!(matches!(*lhs, Expr::Literal(Literal::Int(0))));
                 assert!(matches!(*rhs, Expr::Ident(ref s) if s == "b"));
@@ -209,13 +203,76 @@ fn regex_unclosed_slash_form_is_parse_error() {
 }
 
 #[test]
-fn unsupported_function_call() {
-    let err = parse_mapfile_expression("func(x)", 2).unwrap_err();
+fn function_call_length() {
+    let e = parse_mapfile_expression("length([name]) > 10", 1).unwrap();
+    match e {
+        Expr::Cmp { op: CmpOp::Gt, lhs, .. } => match *lhs {
+            Expr::Call { name, args } => {
+                assert_eq!(name, "length");
+                assert_eq!(args.len(), 1);
+                assert!(matches!(args[0], Expr::Ident(ref s) if s == "name"));
+            }
+            other => panic!("expected Call, got {other:?}"),
+        },
+        _ => panic!("expected Cmp"),
+    }
+}
+
+#[test]
+fn function_call_upper_lower_case_insensitive() {
+    let e = parse_mapfile_expression("UPPER([type]) = 'A'", 1).unwrap();
+    match e {
+        Expr::Cmp { lhs, .. } => match *lhs {
+            Expr::Call { name, .. } => assert_eq!(name, "upper"),
+            other => panic!("expected Call, got {other:?}"),
+        },
+        _ => panic!("expected Cmp"),
+    }
+}
+
+#[test]
+fn function_call_coalesce_multi_arg() {
+    let e = parse_mapfile_expression("coalesce([a], [b], 'x') = 'x'", 1).unwrap();
+    match e {
+        Expr::Cmp { lhs, .. } => match *lhs {
+            Expr::Call { name, args } => {
+                assert_eq!(name, "coalesce");
+                assert_eq!(args.len(), 3);
+            }
+            other => panic!("expected Call, got {other:?}"),
+        },
+        _ => panic!("expected Cmp"),
+    }
+}
+
+#[test]
+fn unsupported_function_name_falls_through() {
+    let err = parse_mapfile_expression("commify([n]) = '1,000'", 2).unwrap_err();
     assert_eq!(
         err,
         ExpressionError::Unsupported {
-            op: "func".to_string(),
+            op: "commify".to_string(),
             line: 2,
+        }
+    );
+}
+
+#[test]
+fn function_call_wrong_arity_rejected() {
+    let err = parse_mapfile_expression("length([a], [b])", 1).unwrap_err();
+    assert!(matches!(err, ExpressionError::Parse { .. }), "got {err:?}");
+}
+
+#[test]
+fn bareword_outside_function_call_is_unsupported() {
+    // a stray non-keyword bareword is still rejected, preserving prior
+    // behaviour for malformed expressions.
+    let err = parse_mapfile_expression("[a] = foo", 3).unwrap_err();
+    assert_eq!(
+        err,
+        ExpressionError::Unsupported {
+            op: "foo".to_string(),
+            line: 3,
         }
     );
 }
@@ -522,6 +579,10 @@ fn roundtrip_through_mars_expr_parse() {
         "[a] = (1 + 2) * 3",
         "[a] = -5",
         "[n] % 7 = 0",
+        "length([name]) > 10",
+        "upper([type]) = 'A'",
+        "coalesce([a], [b], 'x') = 'x'",
+        "round([w], 2) = 1.5",
     ];
     for src in inputs {
         let e = parse_mapfile_expression(src, 1).unwrap_or_else(|err| panic!("parse `{src}`: {err}"));

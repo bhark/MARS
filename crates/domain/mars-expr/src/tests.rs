@@ -78,12 +78,8 @@ fn parse_string_with_escaped_quote() {
 fn parse_arithmetic_in_cmp() {
     let e = parse("a + 1 > 10").unwrap();
     match e {
-        Expr::Cmp {
-            op: CmpOp::Gt, lhs, ..
-        } => match *lhs {
-            Expr::Arith {
-                op: ArithOp::Add, ..
-            } => {}
+        Expr::Cmp { op: CmpOp::Gt, lhs, .. } => match *lhs {
+            Expr::Arith { op: ArithOp::Add, .. } => {}
             other => panic!("expected Arith Add, got {other:?}"),
         },
         _ => panic!("expected Cmp"),
@@ -100,13 +96,13 @@ fn parse_arithmetic_precedence() {
     };
     match rhs {
         Expr::Arith {
-            op: ArithOp::Add, lhs, rhs,
+            op: ArithOp::Add,
+            lhs,
+            rhs,
         } => {
             assert!(matches!(*lhs, Expr::Literal(Literal::Int(1))));
             match *rhs {
-                Expr::Arith {
-                    op: ArithOp::Mul, ..
-                } => {}
+                Expr::Arith { op: ArithOp::Mul, .. } => {}
                 other => panic!("expected inner Mul, got {other:?}"),
             }
         }
@@ -138,7 +134,9 @@ fn parse_unary_minus_ident_wraps() {
     match e {
         Expr::Cmp { rhs, .. } => match *rhs {
             Expr::Arith {
-                op: ArithOp::Sub, lhs, rhs,
+                op: ArithOp::Sub,
+                lhs,
+                rhs,
             } => {
                 assert!(matches!(*lhs, Expr::Literal(Literal::Int(0))));
                 assert!(matches!(*rhs, Expr::Ident(ref s) if s == "x"));
@@ -223,8 +221,163 @@ fn arith_roundtrip_via_display() {
 }
 
 #[test]
-fn reject_function_call() {
-    assert!(matches!(parse("func(x)"), Err(ExprError::Parse(_))));
+fn parse_function_call_length() {
+    let e = parse("length(name) > 5").unwrap();
+    match e {
+        Expr::Cmp { op: CmpOp::Gt, lhs, .. } => match *lhs {
+            Expr::Call { name, args } => {
+                assert_eq!(name, "length");
+                assert_eq!(args.len(), 1);
+            }
+            other => panic!("expected Call, got {other:?}"),
+        },
+        _ => panic!("expected Cmp"),
+    }
+}
+
+#[test]
+fn parse_function_unknown_name_rejected() {
+    // arity/name validation happens at parse time.
+    assert!(matches!(parse("commify(n)"), Err(ExprError::Parse(_))));
+    assert!(matches!(parse("foo()"), Err(ExprError::Parse(_))));
+}
+
+#[test]
+fn parse_function_wrong_arity_rejected() {
+    assert!(matches!(parse("length()"), Err(ExprError::Parse(_))));
+    assert!(matches!(parse("length(a, b)"), Err(ExprError::Parse(_))));
+    assert!(matches!(parse("concat(a)"), Err(ExprError::Parse(_))));
+}
+
+#[test]
+fn parse_function_case_insensitive() {
+    // names normalise to lowercase on the AST.
+    let e = parse("UPPER(name) = 'X'").unwrap();
+    match e {
+        Expr::Cmp { lhs, .. } => match *lhs {
+            Expr::Call { name, .. } => assert_eq!(name, "upper"),
+            other => panic!("expected Call, got {other:?}"),
+        },
+        _ => panic!("expected Cmp"),
+    }
+}
+
+#[test]
+fn eval_function_length_string() {
+    let a = attrs(&[("s", Literal::String("hellö".into()))]);
+    let e = parse("length(s)").unwrap();
+    assert_eq!(eval(&e, &a).unwrap(), Literal::Int(5));
+}
+
+#[test]
+fn eval_function_length_null_propagates() {
+    let a = attrs(&[("s", Literal::Null)]);
+    let e = parse("length(s)").unwrap();
+    assert!(matches!(eval(&e, &a).unwrap(), Literal::Null));
+}
+
+#[test]
+fn eval_function_upper_lower() {
+    let a = attrs(&[("s", Literal::String("Foo".into()))]);
+    assert_eq!(
+        eval(&parse("upper(s)").unwrap(), &a).unwrap(),
+        Literal::String("FOO".into())
+    );
+    assert_eq!(
+        eval(&parse("lower(s)").unwrap(), &a).unwrap(),
+        Literal::String("foo".into())
+    );
+}
+
+#[test]
+fn eval_function_abs() {
+    assert_eq!(eval(&parse("abs(-5)").unwrap(), &attrs(&[])).unwrap(), Literal::Int(5));
+}
+
+#[test]
+fn eval_function_round() {
+    assert_eq!(
+        eval(&parse("round(3.5)").unwrap(), &attrs(&[])).unwrap(),
+        Literal::Float(4.0)
+    );
+    assert_eq!(
+        eval(&parse("round(2.71828, 2)").unwrap(), &attrs(&[])).unwrap(),
+        Literal::Float(2.72)
+    );
+}
+
+#[test]
+fn eval_function_substring() {
+    let a = attrs(&[("s", Literal::String("abcdef".into()))]);
+    // 1-indexed
+    assert_eq!(
+        eval(&parse("substring(s, 2, 3)").unwrap(), &a).unwrap(),
+        Literal::String("bcd".into())
+    );
+    assert_eq!(
+        eval(&parse("substring(s, 4)").unwrap(), &a).unwrap(),
+        Literal::String("def".into())
+    );
+}
+
+#[test]
+fn eval_function_trim() {
+    let a = attrs(&[("s", Literal::String("  hello  ".into()))]);
+    assert_eq!(
+        eval(&parse("trim(s)").unwrap(), &a).unwrap(),
+        Literal::String("hello".into())
+    );
+}
+
+#[test]
+fn eval_function_concat_skips_null() {
+    let a = attrs(&[("a", Literal::String("x".into())), ("b", Literal::Null)]);
+    assert_eq!(
+        eval(&parse("concat(a, b, 'y')").unwrap(), &a).unwrap(),
+        Literal::String("xy".into())
+    );
+}
+
+#[test]
+fn eval_function_coalesce_short_circuits() {
+    let a = attrs(&[("a", Literal::Null), ("b", Literal::Int(5))]);
+    // first non-null wins
+    assert_eq!(
+        eval(&parse("coalesce(a, b, 99)").unwrap(), &a).unwrap(),
+        Literal::Int(5)
+    );
+    // all-null returns NULL
+    let a2 = attrs(&[("a", Literal::Null), ("b", Literal::Null)]);
+    assert!(matches!(
+        eval(&parse("coalesce(a, b)").unwrap(), &a2).unwrap(),
+        Literal::Null
+    ));
+}
+
+#[test]
+fn eval_function_coalesce_skips_failing_args() {
+    // first arg is non-null; later args (which would raise) are never visited.
+    let a = attrs(&[("a", Literal::Int(7))]);
+    let e = parse("coalesce(a, missing)").unwrap();
+    assert_eq!(eval(&e, &a).unwrap(), Literal::Int(7));
+}
+
+#[test]
+fn function_roundtrip_via_display() {
+    let inputs = [
+        "length(name) > 5",
+        "upper(name) = 'X'",
+        "round(x, 2)",
+        "substring(s, 2, 3)",
+        "concat(a, b, c)",
+        "coalesce(a, b, 0)",
+    ];
+    for s in inputs {
+        let e1 = parse(s).unwrap();
+        let s2 = format!("{e1}");
+        let e2 = parse(&s2).unwrap_or_else(|err| panic!("reparse `{s2}` failed: {err}"));
+        assert_eq!(e1, e2, "roundtrip mismatch for `{s}` -> `{s2}`");
+    }
 }
 
 #[test]
