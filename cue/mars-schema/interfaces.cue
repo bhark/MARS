@@ -2,10 +2,15 @@ package mars_schema
 
 // external interface toggles.
 #Interfaces: {
-	wms?:        #Wms
-	wmts?:       #Wmts
-	tile_cache?: #TileCache
-	cors?:       #Cors
+	wms?:          #Wms
+	wmts?:         #Wmts
+	ogc_tiles?:    #OgcTiles
+	ogc_maps?:     #OgcMaps
+	ogc_styles?:   #OgcStyles
+	ogc_features?: #OgcFeatures
+	wfs?:          #Wfs
+	tile_cache?:   #TileCache
+	cors?:         #Cors
 }
 
 // http cors policy. `allow_origins: ["*"]` is wildcard; otherwise exact-match.
@@ -21,12 +26,12 @@ package mars_schema
 	versions?: [...string]
 	formats?: [...string]
 	// optional `host:port` override.
-	listen?: string
+	listen?:              string
 	max_image_dimension?: int & >0
 	max_pixels?:          int & >0
 	// mime used when `FORMAT=` is missing. unset = require explicit format.
-	default_format?:              string
-	prefer_webp_when_accepted?:   bool
+	default_format?:            string
+	prefer_webp_when_accepted?: bool
 }
 
 // wmts endpoint config.
@@ -38,6 +43,76 @@ package mars_schema
 	// mime used when a kvp gettile omits `FORMAT=`.
 	default_format?:            string
 	prefer_webp_when_accepted?: bool
+}
+
+// ogc api - tiles endpoint config. modern sibling of wmts; shares renders.
+#OgcTiles: {
+	enabled: bool
+	tile_matrix_sets?: [...string]
+	formats?: [...string]
+	// mime used when a request omits `f=`. must appear in `formats` when set.
+	default_format?:            string
+	prefer_webp_when_accepted?: bool
+	// `Cache-Control: max-age=...` on tile responses.
+	tile_cache_max_age_seconds?: int & >=0
+	// `Cache-Control: max-age=...` on metadata responses.
+	metadata_cache_max_age_seconds?: int & >=0
+}
+
+// ogc api - maps endpoint config. dynamic-viewport sibling of wms getmap.
+#OgcMaps: {
+	enabled: bool
+	formats?: [...string]
+	// mime used when a request omits `f=`. must appear in `formats` when set.
+	default_format?:            string
+	prefer_webp_when_accepted?: bool
+	max_image_dimension?:       int & >0
+	max_pixels?:                int & >0
+	// `Cache-Control: max-age=...` on map image responses.
+	map_cache_max_age_seconds?: int & >=0
+	// `Cache-Control: max-age=...` on metadata responses.
+	metadata_cache_max_age_seconds?: int & >=0
+}
+
+// ogc api - styles endpoint config. exposes `config.styles` discoverably.
+#OgcStyles: {
+	enabled: bool
+	// allowlist of style ids surfaced to clients. empty = expose all.
+	exposed_styles?: [...string]
+	// `Cache-Control: max-age=...` on metadata responses.
+	metadata_cache_max_age_seconds?: int & >=0
+}
+
+// ogc api - features endpoint config. json/rest vector delivery.
+#OgcFeatures: {
+	enabled: bool
+	// supported mime formats (e.g. geojson, gml32, html).
+	formats?: [...string]
+	default_format?: string
+	// hard cap on returned features per request.
+	max_features?: int & >0
+	// default count when the client omits `limit=`.
+	count_default?: int & >0
+	// additional crs we will reproject to.
+	declared_crs?: [...string]
+	metadata_cache_max_age_seconds?: int & >=0
+	items_cache_max_age_seconds?:    int & >=0
+	// toggle html representation.
+	html?: bool
+}
+
+// wfs 2.0 endpoint config. legacy xml/kvp sibling of ogc api - features.
+#Wfs: {
+	enabled: bool
+	versions?: [...string]
+	formats?: [...string]
+	default_format?: string
+	// hard cap on returned features per request.
+	max_features?: int & >0
+	// default count when the client omits `count=`.
+	count_default?: int & >0
+	// additional crs we will reproject to.
+	declared_crs?: [...string]
 }
 
 // final tile cache config.
