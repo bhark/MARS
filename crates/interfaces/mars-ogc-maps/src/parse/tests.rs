@@ -192,8 +192,61 @@ fn reserved_keys_excluded_from_dimensions() {
 }
 
 #[test]
-fn subset_param_rejected() {
-    let kvp = parse_kvp("subset=time(2026-05-23T00:00:00Z/2026-05-24T00:00:00Z)");
+fn subset_two_axes_parses() {
+    let kvp = parse_kvp("subset=Lat(55:56),Lon(10:11)");
+    let p = parse_get_map(&["demo"], None, &kvp).unwrap();
+    let s = p.subset.unwrap();
+    assert_eq!(s.axes[0], ("Lat".into(), 55.0, 56.0));
+    assert_eq!(s.axes[1], ("Lon".into(), 10.0, 11.0));
+}
+
+#[test]
+fn subset_tolerates_whitespace() {
+    let kvp = parse_kvp("subset= Lat( 55 : 56 ) ,  Lon (10:11)");
+    let p = parse_get_map(&["demo"], None, &kvp).unwrap();
+    let s = p.subset.unwrap();
+    assert_eq!(s.axes[0].0, "Lat");
+    assert_eq!(s.axes[1].0, "Lon");
+}
+
+#[test]
+fn subset_crs_captured_as_raw_string() {
+    let kvp = parse_kvp("subset=Lat(55:56),Lon(10:11)&subset-crs=http://example/crs/EPSG/0/4326");
+    let p = parse_get_map(&["demo"], None, &kvp).unwrap();
+    assert_eq!(p.subset_crs.as_deref(), Some("http://example/crs/EPSG/0/4326"));
+}
+
+#[test]
+fn subset_single_axis_rejected() {
+    let kvp = parse_kvp("subset=Lat(55:56)");
+    let err = parse_get_map(&["demo"], None, &kvp).unwrap_err();
+    assert!(matches!(err, OgcMapsError::InvalidParam { name: "subset", .. }));
+}
+
+#[test]
+fn subset_three_axes_rejected() {
+    let kvp = parse_kvp("subset=Lat(0:1),Lon(0:1),Elev(0:1)");
+    let err = parse_get_map(&["demo"], None, &kvp).unwrap_err();
+    assert!(matches!(err, OgcMapsError::InvalidParam { name: "subset", .. }));
+}
+
+#[test]
+fn subset_malformed_parens_rejected() {
+    let kvp = parse_kvp("subset=Lat55:56,Lon(10:11)");
+    let err = parse_get_map(&["demo"], None, &kvp).unwrap_err();
+    assert!(matches!(err, OgcMapsError::InvalidParam { name: "subset", .. }));
+}
+
+#[test]
+fn subset_non_numeric_bound_rejected() {
+    let kvp = parse_kvp("subset=Lat(low:56),Lon(10:11)");
+    let err = parse_get_map(&["demo"], None, &kvp).unwrap_err();
+    assert!(matches!(err, OgcMapsError::InvalidParam { name: "subset", .. }));
+}
+
+#[test]
+fn subset_missing_colon_rejected() {
+    let kvp = parse_kvp("subset=Lat(55-56),Lon(10:11)");
     let err = parse_get_map(&["demo"], None, &kvp).unwrap_err();
     assert!(matches!(err, OgcMapsError::InvalidParam { name: "subset", .. }));
 }

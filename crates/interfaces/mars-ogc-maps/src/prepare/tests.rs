@@ -10,7 +10,7 @@ use mars_config::{
 use mars_types::{CrsCode, DimensionName, DimensionValue, ImageFormat, LayerId};
 
 use super::resolve_get_map;
-use crate::parse::ParsedGetMap;
+use crate::parse::{ParsedGetMap, ParsedSubset};
 use crate::{OgcMapsConfig, OgcMapsError, OgcMapsLayerPolicy};
 
 fn cfg_with_layers(layers: Vec<Layer>) -> Config {
@@ -123,6 +123,8 @@ fn parsed_min(collection: &str) -> ParsedGetMap {
         bbox: Some("0,0,1000,1000".into()),
         bbox_crs: None,
         crs: Some("EPSG:25832".into()),
+        subset: None,
+        subset_crs: None,
         width: Some(256),
         height: Some(256),
         format: Some(ImageFormat::Png),
@@ -275,6 +277,103 @@ fn bbox_crs_unknown_crs_returns_400() {
             ..
         }
     ));
+}
+
+// --- subset= -------------------------------------------------------------
+
+fn subset(a: (&str, f64, f64), b: (&str, f64, f64)) -> ParsedSubset {
+    ParsedSubset {
+        axes: [(a.0.to_owned(), a.1, a.2), (b.0.to_owned(), b.1, b.2)],
+    }
+}
+
+#[test]
+fn subset_geographic_axes_resolve_to_bbox() {
+    // CRS84 lon/lat in canonical east/north slots regardless of wire order
+    // of Lat/Lon tokens.
+    let cfg = cfg_with_layers(vec![demo_layer("demo")]);
+    let mut p = parsed_min("demo");
+    p.bbox = None;
+    p.subset = Some(subset(("Lat", 55.0, 56.0), ("Lon", 10.0, 11.0)));
+    p.crs = Some("http://www.opengis.net/def/crs/OGC/1.3/CRS84".into());
+    let r = resolve_get_map(p, &ogc_cfg(), &cfg).unwrap();
+    let b = r.plan.bbox;
+    assert_eq!((b.min_x, b.min_y, b.max_x, b.max_y), (10.0, 55.0, 11.0, 56.0));
+}
+
+#[test]
+fn subset_projected_axes_resolve_to_bbox() {
+    let cfg = cfg_with_layers(vec![demo_layer("demo")]);
+    let mut p = parsed_min("demo");
+    p.bbox = None;
+    p.subset = Some(subset(("E", 500_000.0, 600_000.0), ("N", 6_100_000.0, 6_200_000.0)));
+    p.crs = Some("EPSG:25832".into());
+    let r = resolve_get_map(p, &ogc_cfg(), &cfg).unwrap();
+    let b = r.plan.bbox;
+    assert_eq!(
+        (b.min_x, b.min_y, b.max_x, b.max_y),
+        (500_000.0, 6_100_000.0, 600_000.0, 6_200_000.0)
+    );
+}
+
+#[test]
+fn subset_with_subset_crs_reprojects() {
+    // subset axes in CRS84 lon/lat over Denmark; render to EPSG:25832. exercises
+    // the same reproject_bbox helper as the bbox-crs path.
+    let cfg = cfg_with_layers(vec![demo_layer("demo")]);
+    let mut p = parsed_min("demo");
+    p.bbox = None;
+    p.subset = Some(subset(("Lat", 55.0, 56.0), ("Lon", 10.0, 11.0)));
+    p.subset_crs = Some("http://www.opengis.net/def/crs/OGC/1.3/CRS84".into());
+    p.crs = Some("EPSG:25832".into());
+    let r = resolve_get_map(p, &ogc_cfg(), &cfg).unwrap();
+    let b = r.plan.bbox;
+    assert!(b.max_x > b.min_x && b.max_y > b.min_y);
+    assert!((400_000.0..900_000.0).contains(&b.min_x));
+    assert!((5_000_000.0..7_000_000.0).contains(&b.min_y));
+}
+
+#[test]
+fn subset_and_bbox_mutually_exclusive_returns_400() {
+    let cfg = cfg_with_layers(vec![demo_layer("demo")]);
+    let mut p = parsed_min("demo");
+    p.subset = Some(subset(("Lat", 55.0, 56.0), ("Lon", 10.0, 11.0)));
+    // p.bbox stays Some from parsed_min
+    let err = resolve_get_map(p, &ogc_cfg(), &cfg).unwrap_err();
+    assert!(matches!(err, OgcMapsError::InvalidParam { name: "subset", .. }));
+}
+
+#[test]
+fn subset_unknown_axis_returns_400() {
+    let cfg = cfg_with_layers(vec![demo_layer("demo")]);
+    let mut p = parsed_min("demo");
+    p.bbox = None;
+    p.subset = Some(subset(("Bogus", 0.0, 1.0), ("Lon", 10.0, 11.0)));
+    p.crs = Some("http://www.opengis.net/def/crs/OGC/1.3/CRS84".into());
+    let err = resolve_get_map(p, &ogc_cfg(), &cfg).unwrap_err();
+    assert!(matches!(err, OgcMapsError::InvalidParam { name: "subset", .. }));
+}
+
+#[test]
+fn subset_duplicate_direction_returns_400() {
+    let cfg = cfg_with_layers(vec![demo_layer("demo")]);
+    let mut p = parsed_min("demo");
+    p.bbox = None;
+    p.subset = Some(subset(("Lat", 55.0, 56.0), ("Latitude", 57.0, 58.0)));
+    p.crs = Some("http://www.opengis.net/def/crs/OGC/1.3/CRS84".into());
+    let err = resolve_get_map(p, &ogc_cfg(), &cfg).unwrap_err();
+    assert!(matches!(err, OgcMapsError::InvalidParam { name: "subset", .. }));
+}
+
+#[test]
+fn subset_low_ge_high_returns_400() {
+    let cfg = cfg_with_layers(vec![demo_layer("demo")]);
+    let mut p = parsed_min("demo");
+    p.bbox = None;
+    p.subset = Some(subset(("Lat", 56.0, 56.0), ("Lon", 10.0, 11.0)));
+    p.crs = Some("http://www.opengis.net/def/crs/OGC/1.3/CRS84".into());
+    let err = resolve_get_map(p, &ogc_cfg(), &cfg).unwrap_err();
+    assert!(matches!(err, OgcMapsError::InvalidParam { name: "subset", .. }));
 }
 
 #[test]

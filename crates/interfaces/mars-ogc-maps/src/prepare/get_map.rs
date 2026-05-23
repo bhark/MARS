@@ -11,7 +11,7 @@ use mars_proj::{AxisOrder, axis_order, cached_transformer};
 use mars_runtime::{PerRequestOverrides, RenderPlan};
 use mars_types::{Bbox, CrsCode, LayerId};
 
-use crate::parse::ParsedGetMap;
+use crate::parse::{ParsedGetMap, ParsedSubset};
 use crate::{OgcMapsConfig, OgcMapsError};
 
 /// OGC API - Maps default CRS. Equivalent to EPSG:4326 but with the OGC API
@@ -115,19 +115,41 @@ pub fn resolve_get_map(
         });
     }
 
-    // crs / bbox-crs. default to CRS84 per spec when omitted. bbox is parsed
-    // in bbox-crs axis order, then reprojected into crs when the two differ.
+    // crs / bbox-crs / subset / subset-crs. default to CRS84 per spec when
+    // omitted. one and only one of bbox= / subset= must drive the viewport;
+    // either side is parsed in its declared CRS axis order, then reprojected
+    // into `crs` when the two differ.
     let crs_raw = parsed.crs.as_deref().unwrap_or(CRS84_URI);
-    let bbox_crs_raw = parsed.bbox_crs.as_deref().unwrap_or(crs_raw);
     let crs = CrsCode::new(crs_raw);
-    let bbox_crs = CrsCode::new(bbox_crs_raw);
-
-    let bbox_raw = parsed.bbox.as_deref().ok_or(OgcMapsError::MissingParam("bbox"))?;
-    let bbox_in_source = resolve_bbox(bbox_raw, &bbox_crs, ogc_cfg.max_bbox_coord)?;
-    let bbox = if crs_raw.eq_ignore_ascii_case(bbox_crs_raw) {
-        bbox_in_source
-    } else {
-        reproject_bbox(bbox_in_source, &bbox_crs, &crs, ogc_cfg.max_bbox_coord)?
+    if parsed.bbox.is_some() && parsed.subset.is_some() {
+        return Err(OgcMapsError::InvalidParam {
+            name: "subset",
+            reason: "`bbox=` and `subset=` are mutually exclusive".into(),
+        });
+    }
+    let bbox = match (&parsed.bbox, &parsed.subset) {
+        (Some(bbox_raw), None) => {
+            let bbox_crs_raw = parsed.bbox_crs.as_deref().unwrap_or(crs_raw);
+            let bbox_crs = CrsCode::new(bbox_crs_raw);
+            let in_source = resolve_bbox(bbox_raw, &bbox_crs, ogc_cfg.max_bbox_coord)?;
+            if crs_raw.eq_ignore_ascii_case(bbox_crs_raw) {
+                in_source
+            } else {
+                reproject_bbox(in_source, &bbox_crs, &crs, ogc_cfg.max_bbox_coord)?
+            }
+        }
+        (None, Some(subset)) => {
+            let subset_crs_raw = parsed.subset_crs.as_deref().unwrap_or(crs_raw);
+            let subset_crs = CrsCode::new(subset_crs_raw);
+            let in_source = resolve_subset_bbox(subset, ogc_cfg.max_bbox_coord)?;
+            if crs_raw.eq_ignore_ascii_case(subset_crs_raw) {
+                in_source
+            } else {
+                reproject_bbox(in_source, &subset_crs, &crs, ogc_cfg.max_bbox_coord)?
+            }
+        }
+        (None, None) => return Err(OgcMapsError::MissingParam("bbox")),
+        (Some(_), Some(_)) => unreachable!("checked above"),
     };
 
     // background derivation matches the wms 1.3.0 rule: bgcolor wins when
@@ -191,6 +213,83 @@ fn resolve_bbox(raw: &str, crs: &CrsCode, max_coord: f64) -> Result<Bbox, OgcMap
         });
     }
     Ok(Bbox::new(min_x, min_y, max_x, max_y))
+}
+
+/// Canonical horizontal axis: east/west vs north/south. Wire axis names from
+/// `subset=` are resolved against this so the (low, high) ranges land in the
+/// right Bbox slot regardless of CRS-specific labelling.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum HorizontalAxis {
+    EastWest,
+    NorthSouth,
+}
+
+/// Map a raw axis label off the wire to its canonical horizontal direction.
+/// Accepts the common aliases (geographic + projected) used by OGC clients;
+/// returns `None` for anything unrecognised so the resolver can 400 cleanly.
+fn canonical_axis(label: &str) -> Option<HorizontalAxis> {
+    match label.trim().to_ascii_lowercase().as_str() {
+        "lat" | "latitude" | "n" | "north" | "northing" | "y" => Some(HorizontalAxis::NorthSouth),
+        "lon" | "long" | "longitude" | "e" | "east" | "easting" | "x" => Some(HorizontalAxis::EastWest),
+        _ => None,
+    }
+}
+
+/// Build a same-CRS `Bbox` from a [`ParsedSubset`]. Canonicalises axis names,
+/// rejects duplicates / missing directions / degenerate or oversized ranges.
+/// Reprojection (when `subset-crs != crs`) is layered on top by the caller.
+fn resolve_subset_bbox(subset: &ParsedSubset, max_coord: f64) -> Result<Bbox, OgcMapsError> {
+    let mut ew: Option<(f64, f64)> = None;
+    let mut ns: Option<(f64, f64)> = None;
+    for (label, low, high) in &subset.axes {
+        let canon = canonical_axis(label).ok_or_else(|| OgcMapsError::InvalidParam {
+            name: "subset",
+            reason: format!("unknown axis `{label}`"),
+        })?;
+        if high <= low {
+            return Err(OgcMapsError::InvalidParam {
+                name: "subset",
+                reason: format!("axis `{label}` low must be < high"),
+            });
+        }
+        match canon {
+            HorizontalAxis::EastWest => {
+                if ew.is_some() {
+                    return Err(OgcMapsError::InvalidParam {
+                        name: "subset",
+                        reason: "two east/west axes; need one east/west and one north/south".into(),
+                    });
+                }
+                ew = Some((*low, *high));
+            }
+            HorizontalAxis::NorthSouth => {
+                if ns.is_some() {
+                    return Err(OgcMapsError::InvalidParam {
+                        name: "subset",
+                        reason: "two north/south axes; need one east/west and one north/south".into(),
+                    });
+                }
+                ns = Some((*low, *high));
+            }
+        }
+    }
+    let (ew_lo, ew_hi) = ew.ok_or_else(|| OgcMapsError::InvalidParam {
+        name: "subset",
+        reason: "missing east/west axis".into(),
+    })?;
+    let (ns_lo, ns_hi) = ns.ok_or_else(|| OgcMapsError::InvalidParam {
+        name: "subset",
+        reason: "missing north/south axis".into(),
+    })?;
+    for v in [ew_lo, ew_hi, ns_lo, ns_hi] {
+        if v.abs() > max_coord {
+            return Err(OgcMapsError::InvalidParam {
+                name: "subset",
+                reason: format!("coordinate magnitude exceeds {max_coord}"),
+            });
+        }
+    }
+    Ok(Bbox::new(ew_lo, ns_lo, ew_hi, ns_hi))
 }
 
 /// Reproject `bbox` from `from` to `to` via the per-thread transformer cache.

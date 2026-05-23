@@ -14,8 +14,7 @@ use mars_types::{DimensionName, DimensionValue, ImageFormat};
 use crate::OgcMapsError;
 
 /// reserved query keys at the GetMap endpoint - these MUST NOT be collected as
-/// custom dimensions. `subset` is reserved-but-rejected (interval subsetting
-/// is deferred). mirrors the allowlist semantics of `parse_ogc_dimensions`.
+/// custom dimensions. mirrors the allowlist semantics of `parse_ogc_dimensions`.
 const RESERVED_QUERY_KEYS: &[&str] = &[
     "bbox",
     "bbox-crs",
@@ -26,6 +25,7 @@ const RESERVED_QUERY_KEYS: &[&str] = &[
     "transparent",
     "bgcolor",
     "subset",
+    "subset-crs",
     "collections",
     "styles",
 ];
@@ -49,6 +49,12 @@ pub struct ParsedGetMap {
     pub bbox: Option<String>,
     pub bbox_crs: Option<String>,
     pub crs: Option<String>,
+    /// OGC API - Maps `spatial-subsetting` alternative to `bbox=`. Exactly two
+    /// axes, one per spatial dimension of the request CRS. Resolver maps the
+    /// axis labels to canonical east/north + reprojects via `subset-crs` when
+    /// supplied. Mutually exclusive with `bbox=`.
+    pub subset: Option<ParsedSubset>,
+    pub subset_crs: Option<String>,
     pub width: Option<u32>,
     pub height: Option<u32>,
     pub format: Option<ImageFormat>,
@@ -58,6 +64,14 @@ pub struct ParsedGetMap {
     /// validation against the layer's declared axes happens at the runtime
     /// layer; this parser only enforces shape.
     pub dimensions: BTreeMap<DimensionName, DimensionValue>,
+}
+
+/// `subset=Axis(low:high),Axis(low:high)` after shape parsing. axis labels
+/// stay in wire form here; canonical east/north resolution + range validation
+/// happens in the prepare layer.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ParsedSubset {
+    pub axes: [(String, f64, f64); 2],
 }
 
 /// Parse the dataset-level `?collections=a,b,c` KVP into an order-preserving
@@ -95,13 +109,10 @@ pub fn parse_get_map(collections: &[&str], style: Option<&str>, query: &Kvp) -> 
     if collections.iter().any(|c| c.is_empty()) {
         return Err(OgcMapsError::MissingParam("collectionId"));
     }
-    // `subset=` is reserved-but-rejected; interval subsetting is deferred.
-    if let Some(raw) = nonempty(query, "subset") {
-        return Err(OgcMapsError::InvalidParam {
-            name: "subset",
-            reason: format!("interval subsetting is deferred (got `{raw}`)"),
-        });
-    }
+    let subset = match nonempty(query, "subset") {
+        Some(raw) => Some(parse_subset(&raw)?),
+        None => None,
+    };
     // reject interval / range form `start/end` on datetime up front: ogc api
     // maps requires a single instant, and the shared scalar parser would
     // surface this as an opaque ISO 8601 parse failure otherwise.
@@ -132,6 +143,8 @@ pub fn parse_get_map(collections: &[&str], style: Option<&str>, query: &Kvp) -> 
         bbox: nonempty(query, "bbox"),
         bbox_crs: nonempty(query, "bbox-crs"),
         crs: nonempty(query, "crs"),
+        subset,
+        subset_crs: nonempty(query, "subset-crs"),
         width: parse_optional_u32(query, "width")?,
         height: parse_optional_u32(query, "height")?,
         format,
@@ -139,6 +152,56 @@ pub fn parse_get_map(collections: &[&str], style: Option<&str>, query: &Kvp) -> 
         bgcolor,
         dimensions,
     })
+}
+
+/// Tokenise `subset=Axis(low:high),Axis(low:high)`. Whitespace-tolerant,
+/// returns a typed `InvalidParam("subset", ..)` on any structural error.
+/// Exactly two axis entries are required; the prepare layer maps the labels
+/// to canonical east/north + validates the ranges.
+fn parse_subset(raw: &str) -> Result<ParsedSubset, OgcMapsError> {
+    let inv = |reason: String| OgcMapsError::InvalidParam { name: "subset", reason };
+    let mut s = raw.trim();
+    let mut axes: Vec<(String, f64, f64)> = Vec::with_capacity(2);
+    while !s.is_empty() {
+        let open = s.find('(').ok_or_else(|| inv(format!("missing `(` in `{s}`")))?;
+        let close = s.find(')').ok_or_else(|| inv(format!("missing `)` in `{s}`")))?;
+        if close <= open {
+            return Err(inv(format!("malformed parens in `{s}`")));
+        }
+        let name = s[..open].trim().to_owned();
+        if name.is_empty() {
+            return Err(inv("missing axis name before `(`".into()));
+        }
+        let inner = &s[open + 1..close];
+        let (lo, hi) = inner
+            .split_once(':')
+            .ok_or_else(|| inv(format!("axis `{name}`: range must be `low:high`")))?;
+        let low: f64 = lo
+            .trim()
+            .parse()
+            .map_err(|e: std::num::ParseFloatError| inv(format!("axis `{name}` low: {e}")))?;
+        let high: f64 = hi
+            .trim()
+            .parse()
+            .map_err(|e: std::num::ParseFloatError| inv(format!("axis `{name}` high: {e}")))?;
+        if !low.is_finite() || !high.is_finite() {
+            return Err(inv(format!("axis `{name}` range must be finite")));
+        }
+        axes.push((name, low, high));
+        s = s[close + 1..].trim_start();
+        if let Some(rest) = s.strip_prefix(',') {
+            s = rest.trim_start();
+        } else if !s.is_empty() {
+            return Err(inv(format!("unexpected trailing `{s}` after axis subset")));
+        }
+        if axes.len() > 2 {
+            return Err(inv("more than two axis subsets supplied".into()));
+        }
+    }
+    let axes: [(String, f64, f64); 2] = axes
+        .try_into()
+        .map_err(|v: Vec<_>| inv(format!("expected exactly two axis subsets, got {}", v.len())))?;
+    Ok(ParsedSubset { axes })
 }
 
 /// Map a shared dimension parse failure into the maps-side `InvalidParam`.
