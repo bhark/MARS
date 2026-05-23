@@ -1,4 +1,4 @@
-#![allow(clippy::unwrap_used)]
+#![allow(clippy::unwrap_used, clippy::panic)]
 
 use super::*;
 
@@ -93,6 +93,30 @@ async fn render_stage_carries_case_label_under_bench_scope() {
         .collect();
     assert!(stage_lines.iter().any(|l| l.contains("case=\"water\"")), "{text}");
     assert!(stage_lines.iter().any(|l| l.contains("case=\"default\"")), "{text}");
+}
+
+#[test]
+fn manifest_loaded_at_gauge_registers_and_sets() {
+    let m = Metrics::new().unwrap();
+    let before = m.encode_text().unwrap();
+    // registered up-front at zero so the gauge is always exported.
+    assert!(
+        before.contains("mars_manifest_loaded_at_seconds 0"),
+        "expected zero baseline, got:\n{before}"
+    );
+    m.set_manifest_loaded_at_now();
+    let after = m.encode_text().unwrap();
+    let line = after
+        .lines()
+        .find(|l| l.starts_with("mars_manifest_loaded_at_seconds "))
+        .unwrap_or_else(|| panic!("gauge missing:\n{after}"));
+    let secs: i64 = line
+        .split_whitespace()
+        .nth(1)
+        .and_then(|s| s.parse().ok())
+        .unwrap_or_else(|| panic!("bad gauge line: {line}"));
+    // sanity: post-2020 unix-seconds clear the 1.6e9 watermark.
+    assert!(secs > 1_600_000_000, "gauge value looks unset: {secs}");
 }
 
 #[test]

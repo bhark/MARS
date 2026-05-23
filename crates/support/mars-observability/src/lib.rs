@@ -152,6 +152,18 @@ impl Metrics {
         self.inner.manifest_version.set(v);
     }
 
+    /// Set the manifest-loaded-at gauge to the current wall-clock time in
+    /// unix-seconds. Co-located with `set_manifest_version` at every manifest
+    /// swap so dashboards plotting `time() - manifest_loaded_at_seconds` see
+    /// a fresh "age" reading on each activation.
+    pub fn set_manifest_loaded_at_now(&self) {
+        let secs = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
+            .unwrap_or(0);
+        self.inner.manifest_loaded_at_seconds.set(secs);
+    }
+
     /// Increment the manifest reject counter for `reason`. Use the constants
     /// in [`reject_reason`] so labels stay bounded.
     pub fn inc_manifest_reject(&self, reason: &str) {

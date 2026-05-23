@@ -16,6 +16,7 @@ pub(crate) struct MetricsInner {
     pub(crate) request_total: IntCounterVec,
     pub(crate) request_duration: HistogramVec,
     pub(crate) manifest_version: IntGauge,
+    pub(crate) manifest_loaded_at_seconds: IntGauge,
     pub(crate) manifest_reject_total: IntCounterVec,
     pub(crate) compiler_change_events: IntCounter,
     pub(crate) compiler_dirty_cells: IntCounter,
@@ -53,6 +54,7 @@ impl Metrics {
             request_total,
             request_duration,
             manifest_version,
+            manifest_loaded_at_seconds,
             manifest_reject_total,
         } = build_http_and_manifest_metrics(&registry)?;
         let CompilerMetrics {
@@ -96,6 +98,7 @@ impl Metrics {
                 request_total,
                 request_duration,
                 manifest_version,
+                manifest_loaded_at_seconds,
                 manifest_reject_total,
                 compiler_change_events,
                 compiler_dirty_cells,
@@ -135,6 +138,7 @@ struct HttpAndManifest {
     request_total: IntCounterVec,
     request_duration: HistogramVec,
     manifest_version: IntGauge,
+    manifest_loaded_at_seconds: IntGauge,
     manifest_reject_total: IntCounterVec,
 }
 
@@ -183,6 +187,10 @@ fn build_http_and_manifest_metrics(registry: &Registry) -> Result<HttpAndManifes
         &["interface"],
     )?;
     let manifest_version = IntGauge::new(metrics::MANIFEST_VERSION, "active manifest version")?;
+    let manifest_loaded_at_seconds = IntGauge::new(
+        metrics::MANIFEST_LOADED_AT_SECONDS,
+        "unix-seconds at the moment the runtime swapped to the current manifest",
+    )?;
     let manifest_reject_total = IntCounterVec::new(
         Opts::new(
             metrics::MANIFEST_REJECT_TOTAL,
@@ -194,12 +202,14 @@ fn build_http_and_manifest_metrics(registry: &Registry) -> Result<HttpAndManifes
     registry.register(Box::new(request_total.clone()))?;
     registry.register(Box::new(request_duration.clone()))?;
     registry.register(Box::new(manifest_version.clone()))?;
+    registry.register(Box::new(manifest_loaded_at_seconds.clone()))?;
     registry.register(Box::new(manifest_reject_total.clone()))?;
 
     Ok(HttpAndManifest {
         request_total,
         request_duration,
         manifest_version,
+        manifest_loaded_at_seconds,
         manifest_reject_total,
     })
 }

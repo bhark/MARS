@@ -23,6 +23,10 @@ pub mod metrics {
     pub const COMPILER_REBALANCE_RUNS: &str = "mars_compiler_rebalance_runs_total";
     pub const CAPABILITIES_REBUILD_FAILURES: &str = "mars_capabilities_rebuild_failures_total";
     pub const MANIFEST_VERSION: &str = "mars_manifest_version";
+    /// Gauge of unix-seconds at the moment the runtime swapped to the
+    /// current manifest. Dashboards plot `time() - manifest_loaded_at_seconds`
+    /// to detect stuck runtimes that have not picked up a publish in N hours.
+    pub const MANIFEST_LOADED_AT_SECONDS: &str = "mars_manifest_loaded_at_seconds";
     pub const MANIFEST_REJECT_TOTAL: &str = "mars_manifest_reject_total";
 
     /// Counter labelled by `layer` tracking features whose class chain failed
