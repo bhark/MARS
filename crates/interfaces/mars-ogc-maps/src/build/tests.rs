@@ -153,7 +153,7 @@ fn landing_advertises_dataset_map_link() {
         .unwrap()
         .iter()
         .find(|l| l["rel"] == "http://www.opengis.net/def/rel/ogc/1.0/map")
-        .expect("dataset map link missing");
+        .unwrap();
     assert_eq!(link["href"], "https://h/ogc/maps/map");
 }
 

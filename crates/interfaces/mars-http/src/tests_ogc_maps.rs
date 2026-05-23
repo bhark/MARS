@@ -967,7 +967,7 @@ async fn landing_advertises_dataset_map_link() {
         .unwrap()
         .iter()
         .find(|l| l["rel"] == "http://www.opengis.net/def/rel/ogc/1.0/map")
-        .expect("dataset map link missing from landing");
+        .unwrap();
     let href = link["href"].as_str().unwrap();
     assert!(href.ends_with("/ogc/maps/map"), "unexpected href: {href}");
 }
