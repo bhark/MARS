@@ -56,6 +56,7 @@ pub(crate) fn apply_validators(headers: &mut HeaderMap, etag: &str, max_age: u64
 /// axis maps fold into identical bytes - two tiles at the same x/y/z that
 /// differ only in `datetime=` hash apart. Truncated to 16 hex digits =
 /// 64 bits, collision-safe for the cache key space.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn tile_etag(
     state: &AppState,
     collection: &str,
