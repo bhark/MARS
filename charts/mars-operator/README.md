@@ -55,6 +55,49 @@ See `examples/marsservice-s3.yaml` (object-store-backed),
 consuming a K8s-native Postgres operator's Secret directly - zero
 user-managed Secrets in the common case).
 
+## Overriding `interfaces` from the CR
+
+Both `MarsServiceCluster.spec.defaults.interfaces` and
+`MarsService.spec.interfaces` accept an opaque [`mars_config::Interfaces`]
+payload (the same shape consumed by the standalone `mars` binary). When
+either is set, the operator overlays it onto the resolved render definition
+before composing the runnable `Config`.
+
+Merge semantic is whole-value overwrite:
+
+1. `MarsService.spec.interfaces` wins entirely when present.
+2. Otherwise `MarsServiceCluster.spec.defaults.interfaces` is used entirely.
+3. Otherwise the `interfaces:` block inside the render definition flows
+   through untouched.
+
+This lets operators flip per-service toggles (`wfs.enabled`,
+`ogc_features.enabled`, additional CRS, payload caps, ...) without editing
+the render definition itself. Flipping `wfs.enabled` or
+`ogc_features.enabled` to `true` also promotes the runtime to live-DB mode,
+so the operator projects the DSN env vars that today only the compiler sees.
+
+```yaml
+apiVersion: mars.forn.dk/v1alpha1
+kind: MarsService
+metadata: { name: dagi }
+spec:
+  clusterRef: { name: prod-eu }
+  sources: [pgsrc]
+  definition: { configMapRef: { name: dagi-definition } }
+  interfaces:
+    wms:  { enabled: true }
+    wmts: { enabled: true, versions: ["1.0.0"] }
+    wfs:  { enabled: true, max_features: 5000 }
+```
+
+Per-protocol semantics and tuning knobs:
+
+- [`docs/wfs.md`](../../docs/wfs.md) - WFS 2.0
+- [`docs/ogc-features.md`](../../docs/ogc-features.md) - OGC API - Features
+- [`docs/ogc-tiles.md`](../../docs/ogc-tiles.md) - OGC API - Tiles
+- [`docs/ogc-maps.md`](../../docs/ogc-maps.md) - OGC API - Maps
+- [`docs/ogc-styles.md`](../../docs/ogc-styles.md) - OGC API - Styles
+
 ## Upgrading
 
 `helm upgrade` reapplies operator manifests *and* the CRD (we ship the CRD
