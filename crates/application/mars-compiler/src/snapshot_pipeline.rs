@@ -184,6 +184,11 @@ fn assemble_manifest(
     }
 
     bindings_meta.sort_by(|a, b| a.binding_id.as_str().cmp(b.binding_id.as_str()));
+    // total order: (binding, level, dim_tuple, hilbert_range.0, page_id). lo
+    // alone can tie when two pages share the same lower hilbert key (e.g. a
+    // single-feature page where lo == hi, or pages within the same bucket
+    // emitted from non-deterministic completion order); page_id is the
+    // unique disambiguator within (binding, level, dim_tuple).
     pages_meta.sort_by(|a, b| {
         a.key
             .binding_id
@@ -192,6 +197,7 @@ fn assemble_manifest(
             .then_with(|| a.key.level.cmp(&b.key.level))
             .then_with(|| a.key.dim_tuple.cmp(&b.key.dim_tuple))
             .then_with(|| a.hilbert_range.0.cmp(&b.hilbert_range.0))
+            .then_with(|| a.key.page_id.cmp(&b.key.page_id))
     });
     let sidecar_cmp = |a: &LayerSidecarEntry, b: &LayerSidecarEntry| {
         a.layer_id
