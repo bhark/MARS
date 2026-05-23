@@ -143,6 +143,7 @@ fn ref_to_missing_stylesheet_entry_surfaces_drift() {
         scale: None,
         style: ClassStyle::Ref { name: "absent".into() },
         label: None,
+        is_else: false,
     });
     let deps = deps_with(Arc::new(CountingRenderer::default()));
     let plan = LegendPlan {

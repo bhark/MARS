@@ -152,6 +152,7 @@ fn styles_for_layer_skips_inline_styles() {
         scale: None,
         style: ClassStyle::Inline(Box::<Style>::default()),
         label: None,
+        is_else: false,
     });
     assert_eq!(styles_for_layer(&l), vec!["named"]);
 }
