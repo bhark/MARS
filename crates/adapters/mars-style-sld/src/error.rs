@@ -1,3 +1,4 @@
+use serde::Serialize;
 use thiserror::Error;
 
 /// Fatal errors from [`crate::parse_sld`]. Recoverable / lossy issues are
@@ -35,7 +36,7 @@ pub enum SldError {
 /// match against (e.g. `"stroke-dashoffset-dropped"`,
 /// `"graphic-fill-degraded"`); `element_path` localises the warning inside
 /// the source document; `message` is a human-readable explanation.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize)]
 pub struct SldWarning {
     pub kind: &'static str,
     pub message: String,
