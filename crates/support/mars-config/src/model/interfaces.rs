@@ -22,6 +22,12 @@ pub struct Interfaces {
     /// OGC API - Styles endpoint config.
     #[serde(default)]
     pub ogc_styles: Option<OgcStylesConfig>,
+    /// WFS 2.0 endpoint config.
+    #[serde(default)]
+    pub wfs: WfsConfig,
+    /// OGC API - Features endpoint config.
+    #[serde(default)]
+    pub ogc_features: OgcFeaturesConfig,
     /// Final tile cache config.
     #[serde(default)]
     pub tile_cache: Option<TileCacheConfig>,
@@ -230,3 +236,163 @@ impl TileCacheConfig {
         units::parse_bytes(&self.max_size)
     }
 }
+
+/// WFS 2.0 endpoint configuration. Vector feature delivery via the legacy
+/// XML/KVP OWS protocol; peer of `OgcFeaturesConfig` which exposes the same
+/// features over the modern JSON/REST OGC API.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct WfsConfig {
+    /// Whether the endpoint is mounted.
+    #[serde(default)]
+    pub enabled: bool,
+    /// Supported WFS versions.
+    #[serde(default = "default_wfs_versions")]
+    pub versions: Vec<String>,
+    /// Supported MIME formats.
+    #[serde(default = "default_wfs_formats")]
+    pub formats: Vec<String>,
+    /// MIME format used when a request omits `outputFormat=`. Must also appear
+    /// in `formats` when set.
+    #[serde(default)]
+    pub default_format: Option<String>,
+    /// Hard upper bound on features returned in a single response; requests
+    /// asking for more are clamped down at the protocol edge.
+    #[serde(default = "default_max_features")]
+    pub max_features: u32,
+    /// Default count when a request omits `count=`.
+    #[serde(default = "default_count_default")]
+    pub count_default: u32,
+    /// Additional declared CRS surfaced in capabilities beyond the binding's
+    /// native CRS. Empty = native-only.
+    #[serde(default)]
+    pub declared_crs: Vec<String>,
+}
+
+/// OGC API - Features endpoint configuration. Modern JSON/REST sibling of
+/// `WfsConfig`; coexists indefinitely so both protocols share the same
+/// `FeatureSource` but expose independent toggles.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct OgcFeaturesConfig {
+    /// Whether the endpoint is mounted.
+    #[serde(default)]
+    pub enabled: bool,
+    /// Supported MIME formats.
+    #[serde(default = "default_ogc_features_formats")]
+    pub formats: Vec<String>,
+    /// MIME format used when a request omits `f=`. Must also appear in
+    /// `formats` when set.
+    #[serde(default)]
+    pub default_format: Option<String>,
+    /// Hard upper bound on features returned in a single response.
+    #[serde(default = "default_max_features")]
+    pub max_features: u32,
+    /// Default count when a request omits `limit=`.
+    #[serde(default = "default_count_default")]
+    pub count_default: u32,
+    /// Additional declared CRS surfaced on collections beyond the binding's
+    /// native CRS. Empty = native-only.
+    #[serde(default)]
+    pub declared_crs: Vec<String>,
+    /// `Cache-Control: max-age=...` value on landing / collections /
+    /// conformance responses.
+    #[serde(default = "default_features_metadata_max_age")]
+    pub metadata_cache_max_age_seconds: u32,
+    /// `Cache-Control: max-age=...` value on items responses.
+    #[serde(default = "default_features_items_max_age")]
+    pub items_cache_max_age_seconds: u32,
+    /// Toggle for the HTML representation (Features Part 1 HTML conformance).
+    #[serde(default = "default_true")]
+    pub html: bool,
+}
+
+fn default_wfs_versions() -> Vec<String> {
+    vec!["2.0.0".to_owned()]
+}
+
+fn default_wfs_formats() -> Vec<String> {
+    vec![
+        "application/geo+json".to_owned(),
+        "application/gml+xml;version=3.2".to_owned(),
+    ]
+}
+
+fn default_ogc_features_formats() -> Vec<String> {
+    vec![
+        "application/geo+json".to_owned(),
+        "application/gml+xml;version=3.2".to_owned(),
+        "text/html".to_owned(),
+    ]
+}
+
+fn default_max_features() -> u32 {
+    10_000
+}
+
+fn default_count_default() -> u32 {
+    1_000
+}
+
+fn default_features_metadata_max_age() -> u32 {
+    300
+}
+
+fn default_features_items_max_age() -> u32 {
+    60
+}
+
+fn default_true() -> bool {
+    true
+}
+
+impl Default for WfsConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            versions: default_wfs_versions(),
+            formats: default_wfs_formats(),
+            default_format: None,
+            max_features: default_max_features(),
+            count_default: default_count_default(),
+            declared_crs: Vec::new(),
+        }
+    }
+}
+
+impl Default for OgcFeaturesConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            formats: default_ogc_features_formats(),
+            default_format: None,
+            max_features: default_max_features(),
+            count_default: default_count_default(),
+            declared_crs: Vec::new(),
+            metadata_cache_max_age_seconds: default_features_metadata_max_age(),
+            items_cache_max_age_seconds: default_features_items_max_age(),
+            html: true,
+        }
+    }
+}
+
+impl WfsConfig {
+    /// Distil a `WfsConfig` from a full service `Config`. Returns the
+    /// configured block verbatim, or `Default` when the interface is unset.
+    #[must_use]
+    pub fn from_config(cfg: &super::Config) -> Self {
+        cfg.interfaces.wfs.clone()
+    }
+}
+
+impl OgcFeaturesConfig {
+    /// Distil an `OgcFeaturesConfig` from a full service `Config`. Returns the
+    /// configured block verbatim, or `Default` when the interface is unset.
+    #[must_use]
+    pub fn from_config(cfg: &super::Config) -> Self {
+        cfg.interfaces.ogc_features.clone()
+    }
+}
+
+#[cfg(test)]
+mod tests;

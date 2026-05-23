@@ -65,6 +65,19 @@ pub enum ServiceOp {
     OgcStylesGetStyles,
     OgcStylesGetStyle,
     OgcStylesGetStyleMetadata,
+    WfsGetCapabilities,
+    WfsDescribeFeatureType,
+    WfsGetFeature,
+    WfsGetPropertyValue,
+    WfsListStoredQueries,
+    WfsDescribeStoredQueries,
+    OgcFeaturesGetLanding,
+    OgcFeaturesGetCollections,
+    OgcFeaturesGetCollection,
+    OgcFeaturesGetItems,
+    OgcFeaturesGetItem,
+    OgcFeaturesGetQueryables,
+    OgcFeaturesGetSchema,
 }
 
 impl ServiceOp {
@@ -88,6 +101,19 @@ impl ServiceOp {
             Self::OgcStylesGetStyles => "ogc_styles_get_styles",
             Self::OgcStylesGetStyle => "ogc_styles_get_style",
             Self::OgcStylesGetStyleMetadata => "ogc_styles_get_style_metadata",
+            Self::WfsGetCapabilities => "wfs_get_capabilities",
+            Self::WfsDescribeFeatureType => "wfs_describe_feature_type",
+            Self::WfsGetFeature => "wfs_get_feature",
+            Self::WfsGetPropertyValue => "wfs_get_property_value",
+            Self::WfsListStoredQueries => "wfs_list_stored_queries",
+            Self::WfsDescribeStoredQueries => "wfs_describe_stored_queries",
+            Self::OgcFeaturesGetLanding => "ogc_features_get_landing",
+            Self::OgcFeaturesGetCollections => "ogc_features_get_collections",
+            Self::OgcFeaturesGetCollection => "ogc_features_get_collection",
+            Self::OgcFeaturesGetItems => "ogc_features_get_items",
+            Self::OgcFeaturesGetItem => "ogc_features_get_item",
+            Self::OgcFeaturesGetQueryables => "ogc_features_get_queryables",
+            Self::OgcFeaturesGetSchema => "ogc_features_get_schema",
         }
     }
 }
@@ -129,3 +155,6 @@ pub struct LayerOws {
     #[serde(default)]
     pub request_gating: BTreeMap<ServiceOp, bool>,
 }
+
+#[cfg(test)]
+mod tests;
