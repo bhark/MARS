@@ -7,8 +7,7 @@
 //! beats everything; otherwise, `Forwarded` (RFC 7239) / `X-Forwarded-*`
 //! are honoured only when [`crate::trust::TrustPolicy::trusts`] approves
 //! the connection peer. Untrusted peers fall through to request-URI
-//! inference. The override is plumbed in a later commit; for now the
-//! resolver always sees `None`.
+//! inference.
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::Arc;
