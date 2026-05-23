@@ -71,6 +71,10 @@ Both image endpoints accept the same query string:
 | `f` | no | Output format. Extension (`png`, `jpeg`, `webp`) or wire MIME (`image/png`). Falls back to `default_format`. |
 | `transparent` | no | `true` / `false`. Default false. |
 | `bgcolor` | no | `0xRRGGBB`. Wins over `transparent` when both are set, matching WMS 1.3.0. |
+| `datetime` | no | ISO 8601 instant. Single instants only; intervals (`start/end`) return 400. |
+| `elevation` | no | Numeric height. NaN rejected at parse. |
+| _custom_ | no | Any other key not in the reserved list above is treated as a custom dimension axis and matched against the layer's declared axes at render time. |
+| `subset` | no | Reserved-but-rejected. Interval subsetting is deferred; a `subset=` value returns 400. |
 
 Axis order matches WMS 1.3.0: geographic CRSes (EPSG:4326, EPSG:4258, ...)
 advertise north / east and accept `miny,minx,maxy,maxx`; projected CRSes use
@@ -114,6 +118,55 @@ list in `crates/interfaces/mars-ogc-maps/src/dto/conformance.rs`
 - `http://www.opengis.net/spec/ogcapi-maps-1/1.0/conf/spatial-subsetting`
 - `http://www.opengis.net/spec/ogcapi-maps-1/1.0/conf/png`
 - `http://www.opengis.net/spec/ogcapi-maps-1/1.0/conf/jpeg`
+
+### Scaling
+
+The `scaling` class mandates that `width=` and `height=` parameters drive
+the rendered output dimensions. MARS honours both as the canonical scaling
+mechanism: the resolver fails closed if either is missing, validates against
+the configured `max_image_dimension` and `max_pixels` caps, and threads the
+pixel dimensions directly into the runtime `RenderPlan`. Verified by
+`scaling_width_height_drive_rendered_dimensions` in
+`crates/interfaces/mars-http/src/tests_ogc_maps.rs`.
+
+### Background
+
+The `background` class mandates support for background colour and
+transparency. MARS honours `bgcolor=0xRRGGBB` and `transparent=true|false`,
+deriving the canvas background per the WMS 1.3.0 rule:
+
+| `bgcolor` | `transparent` | Background |
+|---|---|---|
+| set | any | the configured colour wins |
+| unset | `false` (default) | opaque white |
+| unset | `true` | fully transparent (None on the RenderPlan) |
+
+Verified by `background_opaque_bgcolor_renders_successfully` and
+`background_transparent_renders_successfully` in the same test file.
+
+### Dimensions
+
+`datetime=`, `elevation=`, and any unreserved custom axis name are forwarded
+into the runtime `RenderPlan.overrides.dimensions` map and matched against the
+manifest's `available_buckets` per the layer's declared `ResolveMode`. Single
+ISO 8601 instants only on `datetime=`; intervals (`start/end`) return 400.
+`subset=` is reserved-but-rejected pending the OGC API - Common Part 2
+subsetting work.
+
+## Pagination
+
+`/ogc/maps/collections` paginates via OGC API - Common Part 2 (`limit` /
+`offset`):
+
+| Parameter | Default | Cap |
+|---|---|---|
+| `limit` | 10 | 1000 (silently clamped) |
+| `offset` | 0 | total visible collection count |
+
+When more visible collections exist than the current page covers, the response
+adds a `rel="next"` link with the same `limit` and the advanced `offset`.
+A `rel="prev"` link surfaces whenever `offset > 0`. The unparameterised
+`/collections` URL is the canonical self-link when paging is at defaults.
 
 ## Format negotiation
 

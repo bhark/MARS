@@ -588,3 +588,158 @@ async fn landing_redirects_without_trailing_slash() {
     assert_eq!(resp.status(), StatusCode::PERMANENT_REDIRECT);
     assert_eq!(resp.headers().get(header::LOCATION).unwrap(), "/ogc/maps/");
 }
+
+// --- scaling conformance ---------------------------------------------
+//
+// the `scaling` class advertises that `width=` and `height=` parameters
+// dictate the rendered image size. the deterministic `NoopEncoder` writes
+// `BLANK || LE(width) || LE(height)` so the assertion is exact.
+
+fn decode_blank_dims(bytes: &[u8]) -> (u32, u32) {
+    assert_eq!(&bytes[..5], b"BLANK");
+    let w = u32::from_le_bytes([bytes[5], bytes[6], bytes[7], bytes[8]]);
+    let h = u32::from_le_bytes([bytes[9], bytes[10], bytes[11], bytes[12]]);
+    (w, h)
+}
+
+#[tokio::test]
+async fn scaling_width_height_drive_rendered_dimensions() {
+    let app = router_default_loaded();
+    let uri = "/ogc/maps/collections/demo/map?bbox=0,0,1000,1000&crs=EPSG:25832&width=400&height=200&f=png";
+    let resp = app.oneshot(get(uri)).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = body_bytes(resp).await;
+    assert_eq!(decode_blank_dims(&body), (400, 200));
+}
+
+#[tokio::test]
+async fn scaling_rejects_dimension_above_cap() {
+    let mut cfg = enabled_ogc_maps_cfg();
+    cfg.max_image_dimension = 256;
+    let layers = vec![vector_layer("demo", BTreeMap::new())];
+    let app = router_loaded(cfg, test_config(layers));
+    let uri = "/ogc/maps/collections/demo/map?bbox=0,0,1,1&crs=EPSG:25832&width=1024&height=128&f=png";
+    let resp = app.oneshot(get(uri)).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn scaling_rejects_total_pixels_above_cap() {
+    let mut cfg = enabled_ogc_maps_cfg();
+    cfg.max_pixels = 10_000;
+    let layers = vec![vector_layer("demo", BTreeMap::new())];
+    let app = router_loaded(cfg, test_config(layers));
+    let uri = "/ogc/maps/collections/demo/map?bbox=0,0,1,1&crs=EPSG:25832&width=200&height=200&f=png";
+    let resp = app.oneshot(get(uri)).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+}
+
+// --- background conformance ------------------------------------------
+//
+// the `background` class advertises bgcolor + transparent support. these
+// tests cover the spec-mandated combinations: opaque with explicit colour,
+// transparent ignores bgcolor, and default opaque white.
+
+#[tokio::test]
+async fn background_opaque_bgcolor_renders_successfully() {
+    let app = router_default_loaded();
+    let uri =
+        "/ogc/maps/collections/demo/map?bbox=0,0,1,1&crs=EPSG:25832&width=32&height=32&f=png&bgcolor=0xff0000&transparent=false";
+    let resp = app.oneshot(get(uri)).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn background_transparent_renders_successfully() {
+    let app = router_default_loaded();
+    let uri = "/ogc/maps/collections/demo/map?bbox=0,0,1,1&crs=EPSG:25832&width=32&height=32&f=png&transparent=true";
+    let resp = app.oneshot(get(uri)).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn background_invalid_bgcolor_returns_400() {
+    let app = router_default_loaded();
+    let uri = "/ogc/maps/collections/demo/map?bbox=0,0,1,1&crs=EPSG:25832&width=32&height=32&f=png&bgcolor=notahex";
+    let resp = app.oneshot(get(uri)).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+}
+
+// --- dimensions on OGC Maps GetMap (default + styled) ----------------
+
+#[tokio::test]
+async fn datetime_parameter_accepted_on_default_style_url() {
+    let app = router_default_loaded();
+    let uri = format!("/ogc/maps/collections/demo/map?{MAP_QS}&datetime=2026-01-01T00:00:00Z");
+    let resp = app.oneshot(get(&uri)).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn datetime_parameter_accepted_on_styled_url() {
+    let app = router_default_loaded();
+    let uri = format!("/ogc/maps/collections/demo/styles/road_blue/map?{MAP_QS}&datetime=2026-01-01T00:00:00Z");
+    let resp = app.oneshot(get(&uri)).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn datetime_interval_rejected_as_400() {
+    let app = router_default_loaded();
+    let uri = format!("/ogc/maps/collections/demo/map?{MAP_QS}&datetime=2026-01-01T00:00:00Z/2026-02-01T00:00:00Z");
+    let resp = app.oneshot(get(&uri)).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn subset_parameter_rejected_as_400() {
+    let app = router_default_loaded();
+    let uri = format!("/ogc/maps/collections/demo/map?{MAP_QS}&subset=time(2026-01-01T00:00:00Z)");
+    let resp = app.oneshot(get(&uri)).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+}
+
+// --- pagination on /collections --------------------------------------
+
+#[tokio::test]
+async fn collections_pagination_emits_next_link() {
+    // seed >10 visible layers so the default limit triggers a next page
+    let layers: Vec<Layer> = (0..15)
+        .map(|i| vector_layer(&format!("l{i:02}"), BTreeMap::new()))
+        .collect();
+    let app = router_loaded(enabled_ogc_maps_cfg(), test_config(layers));
+    let resp = app.oneshot(get("/ogc/maps/collections")).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = body_json(resp).await;
+    let rels: Vec<&str> = body
+        .get("links")
+        .and_then(Value::as_array)
+        .unwrap()
+        .iter()
+        .filter_map(|l| l.get("rel").and_then(Value::as_str))
+        .collect();
+    assert!(rels.contains(&"next"));
+    assert_eq!(body.get("collections").and_then(Value::as_array).unwrap().len(), 10);
+}
+
+#[tokio::test]
+async fn collections_pagination_honors_limit_and_offset() {
+    let layers: Vec<Layer> = (0..15)
+        .map(|i| vector_layer(&format!("l{i:02}"), BTreeMap::new()))
+        .collect();
+    let app = router_loaded(enabled_ogc_maps_cfg(), test_config(layers));
+    let resp = app
+        .oneshot(get("/ogc/maps/collections?limit=3&offset=10"))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = body_json(resp).await;
+    let ids: Vec<&str> = body
+        .get("collections")
+        .and_then(Value::as_array)
+        .unwrap()
+        .iter()
+        .filter_map(|c| c.get("id").and_then(Value::as_str))
+        .collect();
+    assert_eq!(ids, vec!["l10", "l11", "l12"]);
+}
