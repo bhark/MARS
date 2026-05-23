@@ -15,6 +15,7 @@ mod emit;
 mod fontset;
 mod label;
 mod layer;
+mod legend;
 mod output_format;
 mod resolved;
 mod style_block;
@@ -45,11 +46,13 @@ mod map_metadata;
 /// keywords whose presence we don't translate yet. some are block openers,
 /// some are scalar directives - `walk` handles both.
 ///
-/// METADATA and OUTPUTFORMAT are intentionally absent: MAP-level METADATA
-/// flows through `parse_map_metadata`, LAYER-level METADATA flows through
-/// `parse_layer_metadata`, and OUTPUTFORMAT blocks flow through
-/// `parse_output_format` + `Skeleton.output_formats`.
-const UNSUPPORTED: &[&str] = &["LEGEND", "FEATURE", "JOIN", "CLUSTER", "GRID", "VALIDATION"];
+/// METADATA, OUTPUTFORMAT, and LEGEND are intentionally absent: MAP-level
+/// METADATA flows through `parse_map_metadata`, LAYER-level METADATA flows
+/// through `parse_layer_metadata`, OUTPUTFORMAT blocks flow through
+/// `parse_output_format` + `Skeleton.output_formats`, and LEGEND flows
+/// through `legend::scan_legend` (mars does not render legends but the
+/// importer parses and surfaces the encountered sub-directives).
+const UNSUPPORTED: &[&str] = &["FEATURE", "JOIN", "CLUSTER", "GRID", "VALIDATION"];
 
 pub(crate) fn is_unsupported(kw: &str) -> bool {
     let up = kw.to_ascii_uppercase();
@@ -230,6 +233,27 @@ fn walk(tokens: &[Token], skel: &mut Skeleton, include_layers: Option<&HashSet<S
                 {
                     skel.image_type = Some(v.clone());
                 }
+            }
+            MapDirective::Legend(open) => {
+                let range = block_range(tokens, i).unwrap_or(i..i + 1);
+                let body: &[Token] = if range.end > range.start + 1 {
+                    &tokens[range.start + 1..range.end - 1]
+                } else {
+                    &[]
+                };
+                let seen = legend::scan_legend(body);
+                let directives = if seen.is_empty() {
+                    "<empty>".to_string()
+                } else {
+                    seen.join(", ")
+                };
+                warn!(
+                    line = open.line,
+                    directives = %directives,
+                    "LEGEND block is not rendered by MARS; skipping (encountered: {directives})",
+                );
+                i = range.end;
+                continue;
             }
             // fontset is resolved up front in `translate_tokens`; absorb the
             // token here so the unknown-keyword path doesn't trip on it.

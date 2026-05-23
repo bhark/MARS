@@ -44,6 +44,10 @@ pub(crate) enum MapDirective<'a> {
     /// `OUTPUTFORMAT.name` reference or a builtin tag. Captured for
     /// future use; today the emitter only checks it resolves.
     ImageType(&'a Token),
+    /// `LEGEND { ... }` block at MAP scope. MARS does not render legends;
+    /// the parser surfaces the encountered sub-directives in a single
+    /// warning and skips the block body.
+    Legend(&'a Token),
     /// Keyword present in the `UNSUPPORTED` list - the parser warns at use
     /// site and skips a matching block range when applicable.
     Unsupported(&'a Token),
@@ -64,6 +68,7 @@ impl<'a> MapDirective<'a> {
             "RESOLUTION" => Self::Resolution(t),
             "OUTPUTFORMAT" => Self::OutputFormat,
             "IMAGETYPE" => Self::ImageType(t),
+            "LEGEND" => Self::Legend(t),
             other if is_unsupported(other) => Self::Unsupported(t),
             _ => Self::Unknown,
         }
