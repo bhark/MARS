@@ -4,7 +4,7 @@
 //! mapserver's `GAP` / `INITIALGAP`.
 
 use mars_render_port::{Path as PortPath, RenderError};
-use mars_style::{ResolvedMarker, ResolvedStyle};
+use mars_style::{MarkerAngleMode, ResolvedMarker, ResolvedStyle};
 use mars_text::Fonts;
 use tiny_skia::Pixmap;
 
@@ -46,13 +46,24 @@ pub(crate) fn stamp(
         let mut t = gap.initial_px;
         while t <= total {
             if let Some(sample) = sample_at(&sub.points, &cum, t) {
-                let angle = sample.tangent.1.atan2(sample.tangent.0);
+                let angle = resolve_stamp_angle(gap.angle_mode, sample.tangent);
                 symbol::dispatch(pm, sample.pos, angle, &marker_style, fonts)?;
             }
             t += gap.interval_px;
         }
     }
     Ok(())
+}
+
+// resolve per-stamp rotation in radians. `Static(deg)` returns a fixed
+// orientation independent of the path; `TangentReverse` adds pi to the
+// tangent angle. tangent is the unit (dx, dy) at the sample.
+pub(super) fn resolve_stamp_angle(mode: MarkerAngleMode, tangent: (f32, f32)) -> f32 {
+    match mode {
+        MarkerAngleMode::Tangent => tangent.1.atan2(tangent.0),
+        MarkerAngleMode::TangentReverse => tangent.1.atan2(tangent.0) + std::f32::consts::PI,
+        MarkerAngleMode::Static(deg) => deg.to_radians(),
+    }
 }
 
 #[cfg(test)]

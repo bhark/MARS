@@ -23,7 +23,7 @@ pub use layer::{LayerGeomKind, LayerKind, default_placement};
 pub use marker::{MarkerShape, MarkerSymbol};
 pub use numeric::NumericField;
 pub use scaled::ScaledSize;
-pub use stroke::{BlendMode, GeomTransform, LineCap, LineJoin, StrokeGap};
+pub use stroke::{BlendMode, GeomTransform, LineCap, LineJoin, MarkerAngleMode, StrokeGap};
 pub use style::{ResolvedMarker, ResolvedStyle, Style};
 pub use stylesheet::Stylesheet;
 

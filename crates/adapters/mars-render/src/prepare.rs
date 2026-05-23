@@ -4,7 +4,7 @@
 //! adding a new `Style` field touches `resolve` in one place; downstream code
 //! reads from `Resolved*` instead of re-doing the Option dance per call site.
 
-use mars_style::{FillPaint, ResolvedStyle};
+use mars_style::{FillPaint, MarkerAngleMode, ResolvedStyle};
 use tiny_skia::{BlendMode, LineCap, LineJoin, StrokeDash};
 
 use crate::canvas::{map_blend, map_cap, map_join};
@@ -54,6 +54,7 @@ pub(crate) struct ResolvedStroke {
 pub(crate) struct ResolvedStrokeGap {
     pub interval_px: f32,
     pub initial_px: f32,
+    pub angle_mode: MarkerAngleMode,
 }
 
 pub(crate) fn resolve(style: &ResolvedStyle) -> Resolved {
@@ -93,6 +94,7 @@ pub(crate) fn resolve(style: &ResolvedStyle) -> Resolved {
             Some(ResolvedStrokeGap {
                 interval_px: g.interval_px,
                 initial_px,
+                angle_mode: g.angle_mode,
             })
         });
         Some(ResolvedStroke {

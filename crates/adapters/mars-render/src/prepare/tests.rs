@@ -114,6 +114,7 @@ fn stroke_gap_resolves_when_marker_present() {
         stroke_gap: Some(mars_style::StrokeGap {
             interval_px: 12.0,
             initial_px: 3.0,
+            angle_mode: Default::default(),
         }),
         ..Default::default()
     };
@@ -130,6 +131,7 @@ fn stroke_gap_drops_when_marker_absent() {
         stroke_gap: Some(mars_style::StrokeGap {
             interval_px: 12.0,
             initial_px: 0.0,
+            angle_mode: Default::default(),
         }),
         ..Default::default()
     };
@@ -149,6 +151,7 @@ fn stroke_gap_drops_when_interval_non_positive() {
         stroke_gap: Some(mars_style::StrokeGap {
             interval_px: 0.0,
             initial_px: 0.0,
+            angle_mode: Default::default(),
         }),
         ..Default::default()
     };

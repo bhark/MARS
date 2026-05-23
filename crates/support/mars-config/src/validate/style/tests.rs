@@ -192,6 +192,7 @@ fn accepts_well_formed_stroke_gap() {
             StrokeGap {
                 interval_px: 12.0,
                 initial_px: 3.0,
+                angle_mode: Default::default(),
             },
         ),
     );
@@ -212,6 +213,7 @@ fn rejects_zero_stroke_gap_interval() {
             StrokeGap {
                 interval_px: 0.0,
                 initial_px: 0.0,
+                angle_mode: Default::default(),
             },
         ),
     );
@@ -233,6 +235,7 @@ fn rejects_negative_initial_gap() {
             StrokeGap {
                 interval_px: 10.0,
                 initial_px: -1.0,
+                angle_mode: Default::default(),
             },
         ),
     );
@@ -250,6 +253,7 @@ fn rejects_stroke_gap_without_marker() {
             StrokeGap {
                 interval_px: 10.0,
                 initial_px: 0.0,
+                angle_mode: Default::default(),
             },
         ),
     );
