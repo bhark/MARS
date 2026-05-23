@@ -1,6 +1,6 @@
 //! sql three-valued-logic evaluator over `&dyn AttributeAccess`.
 
-use crate::{AttributeAccess, CmpOp, Expr, ExprError, InterpolateMode, Literal, LogicOp, ValueExpr};
+use crate::{ArithOp, AttributeAccess, CmpOp, Expr, ExprError, InterpolateMode, Literal, LogicOp, ValueExpr};
 
 pub(crate) fn eval(expr: &Expr, attrs: &dyn AttributeAccess) -> Result<Literal, ExprError> {
     match expr {
@@ -92,9 +92,73 @@ pub(crate) fn eval(expr: &Expr, attrs: &dyn AttributeAccess) -> Result<Literal, 
                 other => Err(ExprError::Type(format!("~ requires string operand, got {other:?}"))),
             }
         }
+        Expr::Arith { op, lhs, rhs } => {
+            let l = eval(lhs, attrs)?;
+            let r = eval(rhs, attrs)?;
+            arith(*op, &l, &r)
+        }
         Expr::IsNull(inner) => Ok(Literal::Bool(matches!(eval(inner, attrs)?, Literal::Null))),
         Expr::IsNotNull(inner) => Ok(Literal::Bool(!matches!(eval(inner, attrs)?, Literal::Null))),
     }
+}
+
+fn arith(op: ArithOp, l: &Literal, r: &Literal) -> Result<Literal, ExprError> {
+    if matches!(l, Literal::Null) || matches!(r, Literal::Null) {
+        return Ok(Literal::Null);
+    }
+    match (l, r) {
+        (Literal::Int(a), Literal::Int(b)) => Ok(arith_int(op, *a, *b)),
+        (Literal::Float(a), Literal::Float(b)) => Ok(arith_float(op, *a, *b)),
+        (Literal::Int(a), Literal::Float(b)) => Ok(arith_float(op, *a as f64, *b)),
+        (Literal::Float(a), Literal::Int(b)) => Ok(arith_float(op, *a, *b as f64)),
+        (a, b) => Err(ExprError::Type(format!(
+            "arithmetic requires numeric operands, got {a:?} and {b:?}"
+        ))),
+    }
+}
+
+fn arith_int(op: ArithOp, a: i64, b: i64) -> Literal {
+    // saturating overflow keeps eval total. divzero -> Null mirrors the SQL
+    // story (postgres raises; parity tests catch any case where one backend
+    // succeeds and the other does not).
+    match op {
+        ArithOp::Add => Literal::Int(a.saturating_add(b)),
+        ArithOp::Sub => Literal::Int(a.saturating_sub(b)),
+        ArithOp::Mul => Literal::Int(a.saturating_mul(b)),
+        ArithOp::Div => {
+            if b == 0 {
+                Literal::Null
+            } else {
+                // i64::MIN / -1 overflows; saturate to MAX as we do for *.
+                match a.checked_div(b) {
+                    Some(q) => Literal::Int(q),
+                    None => Literal::Int(i64::MAX),
+                }
+            }
+        }
+        ArithOp::Mod => {
+            if b == 0 {
+                Literal::Null
+            } else {
+                // i64::MIN % -1 overflows; mathematically zero.
+                match a.checked_rem(b) {
+                    Some(r) => Literal::Int(r),
+                    None => Literal::Int(0),
+                }
+            }
+        }
+    }
+}
+
+fn arith_float(op: ArithOp, a: f64, b: f64) -> Literal {
+    let v = match op {
+        ArithOp::Add => a + b,
+        ArithOp::Sub => a - b,
+        ArithOp::Mul => a * b,
+        ArithOp::Div => a / b,
+        ArithOp::Mod => a % b,
+    };
+    if v.is_finite() { Literal::Float(v) } else { Literal::Null }
 }
 
 pub(crate) fn eval_value(expr: &ValueExpr, attrs: &dyn AttributeAccess) -> Result<Literal, ExprError> {

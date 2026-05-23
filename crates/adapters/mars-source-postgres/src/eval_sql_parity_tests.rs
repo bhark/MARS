@@ -11,7 +11,7 @@
 
 use std::collections::BTreeSet;
 
-use mars_expr::{AttributeAccess, CmpOp, Expr, Literal, LogicOp, eval};
+use mars_expr::{ArithOp, AttributeAccess, CmpOp, Expr, Literal, LogicOp, eval};
 use mars_source::{SourceBinding, SourceCollectionId};
 use mars_types::CrsCode;
 use rand::distr::{Alphanumeric, SampleString};
@@ -271,6 +271,87 @@ fn cases() -> Vec<(&'static str, Expr)> {
         ),
         ("is_null", Expr::IsNull(Box::new(ident("optstr")))),
         ("is_not_null", Expr::IsNotNull(Box::new(ident("optstr")))),
+        (
+            "arith_add",
+            Expr::Cmp {
+                op: CmpOp::Gt,
+                lhs: Box::new(Expr::Arith {
+                    op: ArithOp::Add,
+                    lhs: Box::new(ident("qty")),
+                    rhs: Box::new(lit_int(5)),
+                }),
+                rhs: Box::new(lit_int(25)),
+            },
+        ),
+        (
+            "arith_sub_mul_precedence",
+            // qty - 2 * 3 > 5  ->  qty - 6 > 5  ->  qty > 11
+            Expr::Cmp {
+                op: CmpOp::Gt,
+                lhs: Box::new(Expr::Arith {
+                    op: ArithOp::Sub,
+                    lhs: Box::new(ident("qty")),
+                    rhs: Box::new(Expr::Arith {
+                        op: ArithOp::Mul,
+                        lhs: Box::new(lit_int(2)),
+                        rhs: Box::new(lit_int(3)),
+                    }),
+                }),
+                rhs: Box::new(lit_int(5)),
+            },
+        ),
+        (
+            "arith_div_int_truncates",
+            // qty / 7 > 1  -> matches qty=20,30,40 (20/7=2, 30/7=4, 40/7=5)
+            Expr::Cmp {
+                op: CmpOp::Gt,
+                lhs: Box::new(Expr::Arith {
+                    op: ArithOp::Div,
+                    lhs: Box::new(ident("qty")),
+                    rhs: Box::new(lit_int(7)),
+                }),
+                rhs: Box::new(lit_int(1)),
+            },
+        ),
+        (
+            "arith_mod",
+            // qty % 20 = 0  -> matches qty=20,40
+            Expr::Cmp {
+                op: CmpOp::Eq,
+                lhs: Box::new(Expr::Arith {
+                    op: ArithOp::Mod,
+                    lhs: Box::new(ident("qty")),
+                    rhs: Box::new(lit_int(20)),
+                }),
+                rhs: Box::new(lit_int(0)),
+            },
+        ),
+        (
+            "arith_divzero_is_null",
+            // qty / 0 > 0 -> NULL -> never matches under sql three-valued logic
+            Expr::Cmp {
+                op: CmpOp::Gt,
+                lhs: Box::new(Expr::Arith {
+                    op: ArithOp::Div,
+                    lhs: Box::new(ident("qty")),
+                    rhs: Box::new(lit_int(0)),
+                }),
+                rhs: Box::new(lit_int(0)),
+            },
+        ),
+        (
+            "arith_float_promotion",
+            // weight + 0.5 > 3.0 -> matches gid=3 (3.5+0.5=4.0), gid=4 (4.5+0.5=5.0)
+            Expr::Cmp {
+                op: CmpOp::Gt,
+                lhs: Box::new(Expr::Arith {
+                    op: ArithOp::Add,
+                    lhs: Box::new(ident("weight")),
+                    rhs: Box::new(lit_float(0.5)),
+                }),
+                rhs: Box::new(lit_float(3.0)),
+            },
+        ),
     ]
 }
 

@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use mars_expr::{CmpOp, Expr, Literal, LogicOp};
+use mars_expr::{ArithOp, CmpOp, Expr, Literal, LogicOp};
 
 use super::*;
 
@@ -115,6 +115,91 @@ fn regex_match_slash_form_with_i_flag() {
             case_insensitive: true,
         }
     );
+}
+
+#[test]
+fn arith_add_in_cmp() {
+    let e = parse_mapfile_expression("[year] + 1 > 2025", 1).unwrap();
+    assert_eq!(
+        e,
+        Expr::Cmp {
+            op: CmpOp::Gt,
+            lhs: Box::new(Expr::Arith {
+                op: ArithOp::Add,
+                lhs: Box::new(Expr::Ident("year".into())),
+                rhs: Box::new(Expr::Literal(Literal::Int(1))),
+            }),
+            rhs: Box::new(Expr::Literal(Literal::Int(2025))),
+        }
+    );
+}
+
+#[test]
+fn arith_precedence_mul_over_add() {
+    let e = parse_mapfile_expression("[a] = 1 + 2 * 3", 1).unwrap();
+    let rhs = match e {
+        Expr::Cmp { rhs, .. } => *rhs,
+        _ => panic!("expected Cmp"),
+    };
+    match rhs {
+        Expr::Arith {
+            op: ArithOp::Add, lhs, rhs,
+        } => {
+            assert!(matches!(*lhs, Expr::Literal(Literal::Int(1))));
+            assert!(matches!(
+                *rhs,
+                Expr::Arith {
+                    op: ArithOp::Mul,
+                    ..
+                }
+            ));
+        }
+        other => panic!("expected outer Add, got {other:?}"),
+    }
+}
+
+#[test]
+fn arith_div_and_mod() {
+    let e = parse_mapfile_expression("[count] / [total] > 0.5", 1).unwrap();
+    match e {
+        Expr::Cmp {
+            op: CmpOp::Gt, lhs, ..
+        } => assert!(matches!(*lhs, Expr::Arith { op: ArithOp::Div, .. })),
+        _ => panic!("expected Cmp"),
+    }
+    let e = parse_mapfile_expression("[n] % 2 = 0", 1).unwrap();
+    match e {
+        Expr::Cmp {
+            op: CmpOp::Eq, lhs, ..
+        } => assert!(matches!(*lhs, Expr::Arith { op: ArithOp::Mod, .. })),
+        _ => panic!("expected Cmp"),
+    }
+}
+
+#[test]
+fn arith_unary_minus_on_ident() {
+    let e = parse_mapfile_expression("[a] = -[b]", 1).unwrap();
+    match e {
+        Expr::Cmp { rhs, .. } => match *rhs {
+            Expr::Arith {
+                op: ArithOp::Sub, lhs, rhs,
+            } => {
+                assert!(matches!(*lhs, Expr::Literal(Literal::Int(0))));
+                assert!(matches!(*rhs, Expr::Ident(ref s) if s == "b"));
+            }
+            other => panic!("expected Sub wrapping ident, got {other:?}"),
+        },
+        _ => panic!("expected Cmp"),
+    }
+}
+
+#[test]
+fn arith_negative_literal_in_in_list() {
+    let e = parse_mapfile_expression("[a] IN (-1, -2, 3)", 1).unwrap();
+    match e {
+        Expr::In { list, .. } => assert_eq!(list, vec![Literal::Int(-1), Literal::Int(-2), Literal::Int(3)]),
+        _ => panic!("expected In"),
+    }
 }
 
 #[test]
@@ -432,6 +517,11 @@ fn roundtrip_through_mars_expr_parse() {
         "[a] ~* 'bar'",
         "[a] =~ /^Service/",
         "[a] ~ /pat/i",
+        "[year] + 1 > 2025",
+        "[a] = 1 + 2 * 3",
+        "[a] = (1 + 2) * 3",
+        "[a] = -5",
+        "[n] % 7 = 0",
     ];
     for src in inputs {
         let e = parse_mapfile_expression(src, 1).unwrap_or_else(|err| panic!("parse `{src}`: {err}"));

@@ -1,4 +1,4 @@
-use crate::{CmpOp, Expr, ExprError, Literal, LogicOp};
+use crate::{ArithOp, CmpOp, Expr, ExprError, Literal, LogicOp};
 
 use super::lexer::{Spanned, Tok};
 use super::{MAX_DEPTH, parse_err};
@@ -149,10 +149,10 @@ impl Parser {
     }
 
     fn parse_predicate(&mut self) -> Result<Expr, ExprError> {
-        let lhs = self.parse_primary()?;
+        let lhs = self.parse_additive()?;
         if let Some(op) = self.peek().and_then(tok_to_cmp) {
             self.bump();
-            let rhs = self.parse_primary()?;
+            let rhs = self.parse_additive()?;
             if matches!(op, CmpOp::Eq | CmpOp::Ne) {
                 reject_null_compare(&lhs, &rhs, op)?;
             }
@@ -271,6 +271,87 @@ impl Parser {
             Some(Tok::Str(s)) => Ok(s),
             _ => Err(parse_err(pos, &format!("expected {what}"))),
         }
+    }
+
+    fn parse_additive(&mut self) -> Result<Expr, ExprError> {
+        self.enter()?;
+        let r = self.parse_additive_inner();
+        self.leave();
+        r
+    }
+
+    fn parse_additive_inner(&mut self) -> Result<Expr, ExprError> {
+        let mut lhs = self.parse_multiplicative()?;
+        loop {
+            let op = match self.peek() {
+                Some(Tok::Plus) => ArithOp::Add,
+                Some(Tok::Minus) => ArithOp::Sub,
+                _ => break,
+            };
+            self.bump();
+            let rhs = self.parse_multiplicative()?;
+            lhs = Expr::Arith {
+                op,
+                lhs: Box::new(lhs),
+                rhs: Box::new(rhs),
+            };
+        }
+        Ok(lhs)
+    }
+
+    fn parse_multiplicative(&mut self) -> Result<Expr, ExprError> {
+        self.enter()?;
+        let r = self.parse_multiplicative_inner();
+        self.leave();
+        r
+    }
+
+    fn parse_multiplicative_inner(&mut self) -> Result<Expr, ExprError> {
+        let mut lhs = self.parse_unary()?;
+        loop {
+            let op = match self.peek() {
+                Some(Tok::Star) => ArithOp::Mul,
+                Some(Tok::Slash) => ArithOp::Div,
+                Some(Tok::Percent) => ArithOp::Mod,
+                _ => break,
+            };
+            self.bump();
+            let rhs = self.parse_unary()?;
+            lhs = Expr::Arith {
+                op,
+                lhs: Box::new(lhs),
+                rhs: Box::new(rhs),
+            };
+        }
+        Ok(lhs)
+    }
+
+    fn parse_unary(&mut self) -> Result<Expr, ExprError> {
+        self.enter()?;
+        let r = self.parse_unary_inner();
+        self.leave();
+        r
+    }
+
+    fn parse_unary_inner(&mut self) -> Result<Expr, ExprError> {
+        if self.eat(&Tok::Plus) {
+            return self.parse_unary();
+        }
+        if self.eat(&Tok::Minus) {
+            let inner = self.parse_unary()?;
+            // constant-fold negation of int/float literals so `-5` stays a
+            // plain literal in the AST; otherwise wrap as `0 - inner`.
+            return Ok(match inner {
+                Expr::Literal(Literal::Int(n)) => Expr::Literal(Literal::Int(n.wrapping_neg())),
+                Expr::Literal(Literal::Float(f)) => Expr::Literal(Literal::Float(-f)),
+                other => Expr::Arith {
+                    op: ArithOp::Sub,
+                    lhs: Box::new(Expr::Literal(Literal::Int(0))),
+                    rhs: Box::new(other),
+                },
+            });
+        }
+        self.parse_primary()
     }
 
     fn parse_primary(&mut self) -> Result<Expr, ExprError> {

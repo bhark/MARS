@@ -16,6 +16,11 @@ pub(super) enum Tok {
     // postgres-style regex match operators
     Tilde,
     TildeStar,
+    Plus,
+    Minus,
+    Star,
+    Slash,
+    Percent,
     Ident(String),
     KwAnd,
     KwOr,
@@ -112,46 +117,62 @@ pub(super) fn tokenize(input: &str) -> Result<Vec<Spanned>, ExprError> {
                     i += 1;
                 }
             }
-            b'+' | b'*' | b'/' | b'%' | b'^' | b'&' | b'|' | b'?' | b'@' | b'#' | b'$' | b':' | b';' => {
+            b'^' | b'&' | b'|' | b'?' | b'@' | b'#' | b'$' | b':' | b';' => {
                 return Err(parse_err(pos, &format!("unexpected character '{}'", b as char)));
             }
+            b'+' => {
+                out.push(Spanned { tok: Tok::Plus, pos });
+                i += 1;
+            }
+            b'*' => {
+                out.push(Spanned { tok: Tok::Star, pos });
+                i += 1;
+            }
+            b'/' => {
+                out.push(Spanned { tok: Tok::Slash, pos });
+                i += 1;
+            }
+            b'%' => {
+                out.push(Spanned { tok: Tok::Percent, pos });
+                i += 1;
+            }
             b'-' => {
-                // unary minus only on a following digit forms a negative numeric literal.
-                // anything else (binary subtract / arithmetic) is rejected.
-                if i + 1 < bytes.len() && bytes[i + 1].is_ascii_digit() {
-                    let prev_allows_unary = match out.last().map(|s| &s.tok) {
-                        None => true,
-                        Some(t) => matches!(
-                            t,
-                            Tok::LParen
-                                | Tok::Comma
-                                | Tok::Eq
-                                | Tok::Ne
-                                | Tok::Lt
-                                | Tok::Le
-                                | Tok::Gt
-                                | Tok::Ge
-                                | Tok::KwAnd
-                                | Tok::KwOr
-                                | Tok::KwNot
-                                | Tok::KwIn
-                                | Tok::KwLike
-                                | Tok::KwIs
-                        ),
-                    };
-                    if !prev_allows_unary {
-                        return Err(parse_err(pos, "arithmetic operators are not allowed"));
-                    }
+                // constant-fold `-N` into a negative literal when context says a
+                // unary slot. preserves negative literals inside IN-lists where
+                // the parser only accepts a literal token. otherwise emit a
+                // binary subtract token; precedence handles the rest.
+                let prev_allows_unary = match out.last().map(|s| &s.tok) {
+                    None => true,
+                    Some(t) => matches!(
+                        t,
+                        Tok::LParen
+                            | Tok::Comma
+                            | Tok::Eq
+                            | Tok::Ne
+                            | Tok::Lt
+                            | Tok::Le
+                            | Tok::Gt
+                            | Tok::Ge
+                            | Tok::KwAnd
+                            | Tok::KwOr
+                            | Tok::KwNot
+                            | Tok::KwIn
+                            | Tok::KwLike
+                            | Tok::KwIs
+                    ),
+                };
+                if prev_allows_unary && i + 1 < bytes.len() && bytes[i + 1].is_ascii_digit() {
                     let (tok, end) = read_number(bytes, i + 1)?;
                     let neg = match tok {
-                        Tok::Int(n) => Tok::Int(-n),
+                        Tok::Int(n) => Tok::Int(n.wrapping_neg()),
                         Tok::Float(f) => Tok::Float(-f),
                         other => other,
                     };
                     out.push(Spanned { tok: neg, pos });
                     i = end;
                 } else {
-                    return Err(parse_err(pos, "arithmetic operators are not allowed"));
+                    out.push(Spanned { tok: Tok::Minus, pos });
+                    i += 1;
                 }
             }
             _ if b.is_ascii_digit() => {

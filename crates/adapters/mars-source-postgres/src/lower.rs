@@ -5,7 +5,7 @@
 //! always parameterised as `$N`; the caller offsets `N` past the spatial
 //! params.
 
-use mars_expr::{CmpOp, Expr, InterpolateMode, Literal, LogicOp, ValueExpr};
+use mars_expr::{ArithOp, CmpOp, Expr, InterpolateMode, Literal, LogicOp, ValueExpr};
 use mars_source::{SourceBinding, SourceError};
 
 use crate::SqlParam;
@@ -126,6 +126,13 @@ fn lower(e: &Expr, ctx: &mut LowerCtx<'_>) -> Result<String, SourceError> {
             let op = if *case_insensitive { "~*" } else { "~" };
             Ok(format!("{l} {op} {p}"))
         }
+        Expr::Arith { op, lhs, rhs } => {
+            // postgres raises on divzero where our eval returns NULL; wrap div
+            // and mod in NULLIF so both backends agree on null-propagation.
+            let l = lower(lhs, ctx)?;
+            let r = lower(rhs, ctx)?;
+            Ok(arith_sql(*op, &l, &r))
+        }
         Expr::IsNull(inner) => {
             let s = lower(inner, ctx)?;
             Ok(format!("{s} IS NULL"))
@@ -134,6 +141,18 @@ fn lower(e: &Expr, ctx: &mut LowerCtx<'_>) -> Result<String, SourceError> {
             let s = lower(inner, ctx)?;
             Ok(format!("{s} IS NOT NULL"))
         }
+    }
+}
+
+fn arith_sql(op: ArithOp, l: &str, r: &str) -> String {
+    match op {
+        ArithOp::Add => format!("({l} + {r})"),
+        ArithOp::Sub => format!("({l} - {r})"),
+        ArithOp::Mul => format!("({l} * {r})"),
+        // NULLIF(rhs, 0) -> NULL on divzero so postgres returns NULL instead
+        // of raising, matching the eval contract.
+        ArithOp::Div => format!("({l} / NULLIF({r}, 0))"),
+        ArithOp::Mod => format!("({l} % NULLIF({r}, 0))"),
     }
 }
 

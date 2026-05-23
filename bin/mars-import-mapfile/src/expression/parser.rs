@@ -1,4 +1,4 @@
-use mars_expr::{CmpOp, Expr, Literal, LogicOp};
+use mars_expr::{ArithOp, CmpOp, Expr, Literal, LogicOp};
 
 use super::lexer::Token;
 use super::{ExpressionError, number_or_string};
@@ -60,7 +60,7 @@ impl<'a> Parser<'a> {
             return Ok(e);
         }
 
-        let lhs = self.parse_operand()?;
+        let lhs = self.parse_additive()?;
 
         match self.current().cloned() {
             Some(Token::Is) => {
@@ -123,7 +123,7 @@ impl<'a> Parser<'a> {
             Some(tok) => match cmp_op_for(&tok) {
                 Some(op) => {
                     self.pos += 1;
-                    let rhs = self.parse_operand()?;
+                    let rhs = self.parse_additive()?;
                     Ok(Expr::Cmp {
                         op,
                         lhs: Box::new(lhs),
@@ -134,6 +134,71 @@ impl<'a> Parser<'a> {
             },
             None => Ok(lhs),
         }
+    }
+
+    fn parse_additive(&mut self) -> Result<Expr, ExpressionError> {
+        let mut lhs = self.parse_multiplicative()?;
+        loop {
+            let op = match self.current() {
+                Some(Token::Plus) => ArithOp::Add,
+                Some(Token::Minus) => ArithOp::Sub,
+                _ => break,
+            };
+            self.pos += 1;
+            let rhs = self.parse_multiplicative()?;
+            lhs = Expr::Arith {
+                op,
+                lhs: Box::new(lhs),
+                rhs: Box::new(rhs),
+            };
+        }
+        Ok(lhs)
+    }
+
+    fn parse_multiplicative(&mut self) -> Result<Expr, ExpressionError> {
+        let mut lhs = self.parse_unary()?;
+        loop {
+            let op = match self.current() {
+                Some(Token::Star) => ArithOp::Mul,
+                Some(Token::Slash) => ArithOp::Div,
+                Some(Token::Percent) => ArithOp::Mod,
+                _ => break,
+            };
+            self.pos += 1;
+            let rhs = self.parse_unary()?;
+            lhs = Expr::Arith {
+                op,
+                lhs: Box::new(lhs),
+                rhs: Box::new(rhs),
+            };
+        }
+        Ok(lhs)
+    }
+
+    fn parse_unary(&mut self) -> Result<Expr, ExpressionError> {
+        if self.eat(&Token::Plus) {
+            return self.parse_unary();
+        }
+        if self.eat(&Token::Minus) {
+            let inner = self.parse_unary()?;
+            // constant-fold negation of literal int/float so `-x` stays a
+            // plain literal in the AST.
+            return Ok(match inner {
+                Expr::Literal(Literal::Int(n)) => Expr::Literal(Literal::Int(n.wrapping_neg())),
+                Expr::Literal(Literal::Float(f)) => Expr::Literal(Literal::Float(-f)),
+                other => Expr::Arith {
+                    op: ArithOp::Sub,
+                    lhs: Box::new(Expr::Literal(Literal::Int(0))),
+                    rhs: Box::new(other),
+                },
+            });
+        }
+        if self.eat(&Token::LParen) {
+            let e = self.parse_expr()?;
+            self.expect(&Token::RParen)?;
+            return Ok(e);
+        }
+        self.parse_operand()
     }
 
     fn parse_operand(&mut self) -> Result<Expr, ExpressionError> {

@@ -14,6 +14,11 @@ pub(super) enum Token {
     Tilde,
     TildeStar,
     Regex { pattern: String, case_insensitive: bool },
+    Plus,
+    Minus,
+    Star,
+    Slash,
+    Percent,
     LParen,
     RParen,
     Comma,
@@ -85,7 +90,24 @@ impl<'a> Lexer<'a> {
                         out.push(Token::Tilde);
                     }
                 }
-                '/' => out.push(self.read_slash_regex()?),
+                '/' => {
+                    // `/` after a regex operator opens a `/pat/[i]` literal;
+                    // anywhere else it's the division operator.
+                    if matches!(out.last(), Some(Token::Tilde) | Some(Token::TildeStar)) {
+                        out.push(self.read_slash_regex()?);
+                    } else {
+                        self.chars.next();
+                        out.push(Token::Slash);
+                    }
+                }
+                '*' => {
+                    self.chars.next();
+                    out.push(Token::Star);
+                }
+                '%' => {
+                    self.chars.next();
+                    out.push(Token::Percent);
+                }
                 '<' => {
                     self.chars.next();
                     match self.chars.peek() {
@@ -142,7 +164,51 @@ impl<'a> Lexer<'a> {
                         });
                     }
                 }
-                '0'..='9' | '-' | '+' => out.push(self.read_number()),
+                '0'..='9' => out.push(self.read_number()),
+                '-' | '+' => {
+                    // unary slot: previous token is none / opener / operator /
+                    // keyword, so fold a following digit into a signed literal
+                    // (preserves negative-literal behaviour inside IN-lists and
+                    // postfix predicates). otherwise emit a binary +/- token.
+                    let prev_allows_unary = matches!(
+                        out.last(),
+                        None | Some(
+                            Token::LParen
+                                | Token::Comma
+                                | Token::Eq
+                                | Token::Ne
+                                | Token::Lt
+                                | Token::Le
+                                | Token::Gt
+                                | Token::Ge
+                                | Token::Tilde
+                                | Token::TildeStar
+                                | Token::Plus
+                                | Token::Minus
+                                | Token::Star
+                                | Token::Slash
+                                | Token::Percent
+                                | Token::And
+                                | Token::Or
+                                | Token::Not
+                                | Token::In
+                                | Token::Like
+                                | Token::Is
+                        )
+                    );
+                    let next_is_digit = {
+                        let mut peek = self.chars.clone();
+                        peek.next();
+                        peek.peek().is_some_and(|c| c.is_ascii_digit())
+                    };
+                    if prev_allows_unary && next_is_digit {
+                        out.push(self.read_number());
+                    } else {
+                        let tok = if ch == '+' { Token::Plus } else { Token::Minus };
+                        self.chars.next();
+                        out.push(tok);
+                    }
+                }
                 _ if ch.is_alphabetic() => out.push(self.read_word()?),
                 _ => {
                     return Err(ExpressionError::Unsupported {
@@ -247,13 +313,43 @@ impl<'a> Lexer<'a> {
     }
 
     fn read_number(&mut self) -> Token {
+        // leading sign (only entered from the unary-slot branch); digits;
+        // optional '.' fraction; optional 'e/E' exponent with its own signed
+        // run. `-`/`+` mid-token are only allowed right after an exponent
+        // marker, so that `1-2` lexes as three tokens (number, minus, number).
         let mut s = String::new();
+        if let Some(&c) = self.chars.peek()
+            && (c == '-' || c == '+')
+        {
+            s.push(c);
+            self.chars.next();
+        }
         while let Some(&c) = self.chars.peek() {
-            if c.is_ascii_digit() || c == '.' || c == 'e' || c == 'E' || c == '-' || c == '+' {
+            if c.is_ascii_digit() || c == '.' {
                 s.push(c);
                 self.chars.next();
             } else {
                 break;
+            }
+        }
+        if let Some(&c) = self.chars.peek()
+            && (c == 'e' || c == 'E')
+        {
+            s.push(c);
+            self.chars.next();
+            if let Some(&c) = self.chars.peek()
+                && (c == '-' || c == '+')
+            {
+                s.push(c);
+                self.chars.next();
+            }
+            while let Some(&c) = self.chars.peek() {
+                if c.is_ascii_digit() {
+                    s.push(c);
+                    self.chars.next();
+                } else {
+                    break;
+                }
             }
         }
         Token::Number(s)

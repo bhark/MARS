@@ -40,6 +40,16 @@ fn arb_primary() -> impl Strategy<Value = Expr> {
     prop_oneof![arb_literal().prop_map(Expr::Literal), arb_ident().prop_map(Expr::Ident),]
 }
 
+fn arb_arith_op() -> impl Strategy<Value = ArithOp> {
+    prop_oneof![
+        Just(ArithOp::Add),
+        Just(ArithOp::Sub),
+        Just(ArithOp::Mul),
+        Just(ArithOp::Div),
+        Just(ArithOp::Mod),
+    ]
+}
+
 fn arb_predicate() -> impl Strategy<Value = Expr> {
     prop_oneof![
         arb_primary(),
@@ -57,6 +67,11 @@ fn arb_predicate() -> impl Strategy<Value = Expr> {
                 lhs: Box::new(l),
                 rhs: Box::new(r),
             }),
+        (arb_arith_op(), arb_primary(), arb_primary()).prop_map(|(op, l, r)| Expr::Arith {
+            op,
+            lhs: Box::new(l),
+            rhs: Box::new(r),
+        }),
         (arb_primary(), prop::collection::vec(arb_literal(), 0..4)).prop_map(|(lhs, list)| Expr::In {
             lhs: Box::new(lhs),
             list
@@ -136,6 +151,11 @@ fn canonicalize(e: Expr) -> Expr {
             lhs: Box::new(canonicalize(*lhs)),
             pattern,
             case_insensitive,
+        },
+        Expr::Arith { op, lhs, rhs } => Expr::Arith {
+            op,
+            lhs: Box::new(canonicalize(*lhs)),
+            rhs: Box::new(canonicalize(*rhs)),
         },
         Expr::IsNull(i) => Expr::IsNull(Box::new(canonicalize(*i))),
         Expr::IsNotNull(i) => Expr::IsNotNull(Box::new(canonicalize(*i))),

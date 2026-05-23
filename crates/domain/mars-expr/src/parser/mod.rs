@@ -1,16 +1,19 @@
 //! tokenizer + recursive-descent parser for the dialect.
 //!
 //! grammar (low → high precedence):
-//!   or      := and ( OR and )*
-//!   and     := not ( AND not )*
-//!   not     := NOT not | predicate
-//!   predicate := primary postfix?
-//!   postfix := IS [NOT] NULL
-//!            | [NOT] IN '(' literal_list ')'
-//!            | [NOT] LIKE string
-//!            | ('~' | '~*') string
-//!            | cmp_op primary
-//!   primary := literal | ident | '(' or ')'
+//!   or          := and ( OR and )*
+//!   and         := not ( AND not )*
+//!   not         := NOT not | predicate
+//!   predicate   := additive postfix?
+//!   postfix     := IS [NOT] NULL
+//!                | [NOT] IN '(' literal_list ')'
+//!                | [NOT] LIKE string
+//!                | ('~' | '~*') string
+//!                | cmp_op additive
+//!   additive    := multiplicative ( ('+'|'-') multiplicative )*
+//!   multiplicative := unary ( ('*'|'/'|'%') unary )*
+//!   unary       := ('+'|'-') unary | primary
+//!   primary     := literal | ident | '(' or ')'
 
 use crate::{Expr, ExprError, ValueExpr};
 

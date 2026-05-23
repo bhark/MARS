@@ -75,11 +75,151 @@ fn parse_string_with_escaped_quote() {
 }
 
 #[test]
-fn reject_arithmetic() {
-    assert!(matches!(parse("a + 1"), Err(ExprError::Parse(_))));
-    assert!(matches!(parse("a - 1"), Err(ExprError::Parse(_))));
-    assert!(matches!(parse("a * 1"), Err(ExprError::Parse(_))));
-    assert!(matches!(parse("a / 1"), Err(ExprError::Parse(_))));
+fn parse_arithmetic_in_cmp() {
+    let e = parse("a + 1 > 10").unwrap();
+    match e {
+        Expr::Cmp {
+            op: CmpOp::Gt, lhs, ..
+        } => match *lhs {
+            Expr::Arith {
+                op: ArithOp::Add, ..
+            } => {}
+            other => panic!("expected Arith Add, got {other:?}"),
+        },
+        _ => panic!("expected Cmp"),
+    }
+}
+
+#[test]
+fn parse_arithmetic_precedence() {
+    // `1 + 2 * 3` must parse as `1 + (2 * 3)`, not `(1 + 2) * 3`.
+    let e = parse("a = 1 + 2 * 3").unwrap();
+    let rhs = match e {
+        Expr::Cmp { rhs, .. } => *rhs,
+        _ => panic!("expected Cmp"),
+    };
+    match rhs {
+        Expr::Arith {
+            op: ArithOp::Add, lhs, rhs,
+        } => {
+            assert!(matches!(*lhs, Expr::Literal(Literal::Int(1))));
+            match *rhs {
+                Expr::Arith {
+                    op: ArithOp::Mul, ..
+                } => {}
+                other => panic!("expected inner Mul, got {other:?}"),
+            }
+        }
+        other => panic!("expected outer Add, got {other:?}"),
+    }
+}
+
+#[test]
+fn parse_arithmetic_left_assoc() {
+    // `10 - 3 - 2` is `(10 - 3) - 2 = 5`, not `10 - (3 - 2) = 9`.
+    let e = parse("a = 10 - 3 - 2").unwrap();
+    let r = eval(&e, &attrs(&[("a", Literal::Int(5))])).unwrap();
+    assert_eq!(r, Literal::Bool(true));
+}
+
+#[test]
+fn parse_unary_minus_literal_folds() {
+    let e = parse("a = -5").unwrap();
+    match e {
+        Expr::Cmp { rhs, .. } => assert_eq!(*rhs, Expr::Literal(Literal::Int(-5))),
+        _ => panic!("expected Cmp"),
+    }
+}
+
+#[test]
+fn parse_unary_minus_ident_wraps() {
+    // `-x` where x is an ident folds to `0 - x` since negation isn't a literal.
+    let e = parse("a = -x").unwrap();
+    match e {
+        Expr::Cmp { rhs, .. } => match *rhs {
+            Expr::Arith {
+                op: ArithOp::Sub, lhs, rhs,
+            } => {
+                assert!(matches!(*lhs, Expr::Literal(Literal::Int(0))));
+                assert!(matches!(*rhs, Expr::Ident(ref s) if s == "x"));
+            }
+            other => panic!("expected Sub, got {other:?}"),
+        },
+        _ => panic!("expected Cmp"),
+    }
+}
+
+#[test]
+fn eval_arith_int_overflow_saturates() {
+    let e = parse("a = 9000000000000000000 + 9000000000000000000").unwrap();
+    // saturating add: both ~9e18 saturate to i64::MAX
+    let r = eval(&e, &attrs(&[("a", Literal::Int(i64::MAX))])).unwrap();
+    assert_eq!(r, Literal::Bool(true));
+}
+
+#[test]
+fn eval_arith_divzero_int_is_null() {
+    let e = parse("a / 0 > 0").unwrap();
+    // Cmp on a null lhs yields null; the outer cmp returns Null, not error.
+    let r = eval(&e, &attrs(&[("a", Literal::Int(5))])).unwrap();
+    assert!(matches!(r, Literal::Null));
+}
+
+#[test]
+fn eval_arith_divzero_float_is_null() {
+    let e = parse("a / b").unwrap();
+    // wrap as identity-cmp to round through arith
+    let combined = Expr::Cmp {
+        op: CmpOp::Gt,
+        lhs: Box::new(e),
+        rhs: Box::new(Expr::Literal(Literal::Float(0.0))),
+    };
+    let r = eval(
+        &combined,
+        &attrs(&[("a", Literal::Float(1.0)), ("b", Literal::Float(0.0))]),
+    )
+    .unwrap();
+    assert!(matches!(r, Literal::Null));
+}
+
+#[test]
+fn eval_arith_null_propagates() {
+    let e = parse("a + b > 0").unwrap();
+    let r = eval(&e, &attrs(&[("a", Literal::Int(1)), ("b", Literal::Null)])).unwrap();
+    assert!(matches!(r, Literal::Null));
+}
+
+#[test]
+fn eval_arith_int_float_promotion() {
+    let e = parse("a + 0.5 > 2.0").unwrap();
+    let r = eval(&e, &attrs(&[("a", Literal::Int(2))])).unwrap();
+    assert_eq!(r, Literal::Bool(true));
+}
+
+#[test]
+fn eval_arith_string_is_type_error() {
+    let e = parse("a + 1 > 2").unwrap();
+    let r = eval(&e, &attrs(&[("a", Literal::String("x".into()))]));
+    assert!(matches!(r, Err(ExprError::Type(_))));
+}
+
+#[test]
+fn arith_roundtrip_via_display() {
+    let inputs = [
+        "a + 1 > 10",
+        "a = 1 + 2 * 3",
+        "a = 10 - 3 - 2",
+        "a = (1 + 2) * 3",
+        "a = 1 - (2 - 3)",
+        "a = -5",
+        "a = b % 7",
+    ];
+    for s in inputs {
+        let e1 = parse(s).unwrap();
+        let s2 = format!("{e1}");
+        let e2 = parse(&s2).unwrap_or_else(|err| panic!("reparse `{s2}` failed: {err}"));
+        assert_eq!(e1, e2, "roundtrip mismatch for `{s}` -> `{s2}`");
+    }
 }
 
 #[test]

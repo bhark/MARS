@@ -117,6 +117,14 @@ pub enum Expr {
         pattern: String,
         case_insensitive: bool,
     },
+    // numeric arithmetic. mixed int/float follows SQL: int+int stays int with
+    // saturating overflow, any float operand promotes to float. divzero and
+    // non-finite results lower to Literal::Null so eval stays total.
+    Arith {
+        op: ArithOp,
+        lhs: Box<Expr>,
+        rhs: Box<Expr>,
+    },
     IsNull(Box<Expr>),
     IsNotNull(Box<Expr>),
 }
@@ -144,6 +152,25 @@ pub enum CmpOp {
 pub enum LogicOp {
     And,
     Or,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ArithOp {
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Mod,
+}
+
+impl ArithOp {
+    // higher number = tighter binding. `*`,`/`,`%` bind tighter than `+`,`-`.
+    pub(crate) fn precedence(self) -> u8 {
+        match self {
+            ArithOp::Add | ArithOp::Sub => 1,
+            ArithOp::Mul | ArithOp::Div | ArithOp::Mod => 2,
+        }
+    }
 }
 
 /// Parser entry point for boolean filter expressions.
@@ -205,6 +232,10 @@ pub fn collect_idents(expr: &Expr, out: &mut std::collections::BTreeSet<String>)
         }
         Expr::Not(inner) | Expr::IsNull(inner) | Expr::IsNotNull(inner) => collect_idents(inner, out),
         Expr::In { lhs, .. } | Expr::Like { lhs, .. } | Expr::Regex { lhs, .. } => collect_idents(lhs, out),
+        Expr::Arith { lhs, rhs, .. } => {
+            collect_idents(lhs, out);
+            collect_idents(rhs, out);
+        }
     }
 }
 
@@ -221,6 +252,18 @@ impl fmt::Display for CmpOp {
             CmpOp::Le => "<=",
             CmpOp::Gt => ">",
             CmpOp::Ge => ">=",
+        })
+    }
+}
+
+impl fmt::Display for ArithOp {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            ArithOp::Add => "+",
+            ArithOp::Sub => "-",
+            ArithOp::Mul => "*",
+            ArithOp::Div => "/",
+            ArithOp::Mod => "%",
         })
     }
 }
@@ -314,9 +357,42 @@ impl fmt::Display for Expr {
                 write!(f, "{lhs} {op} ")?;
                 write_quoted(f, pattern)
             }
+            Expr::Arith { op, lhs, rhs } => {
+                write_arith_arg(f, *op, lhs, ArithSide::Left)?;
+                write!(f, " {op} ")?;
+                write_arith_arg(f, *op, rhs, ArithSide::Right)
+            }
             Expr::IsNull(inner) => write!(f, "{inner} IS NULL"),
             Expr::IsNotNull(inner) => write!(f, "{inner} IS NOT NULL"),
         }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum ArithSide {
+    Left,
+    Right,
+}
+
+fn write_arith_arg(f: &mut fmt::Formatter<'_>, parent: ArithOp, child: &Expr, side: ArithSide) -> fmt::Result {
+    // parenthesise a child arith node whose precedence is strictly lower than
+    // the parent, or equal but on the right side of a non-commutative op
+    // (`-`,`/`,`%`) to preserve grouping on round-trip.
+    let needs_paren = match child {
+        Expr::Arith { op: child_op, .. } => {
+            let pp = parent.precedence();
+            let cp = child_op.precedence();
+            cp < pp
+                || (cp == pp
+                    && matches!(side, ArithSide::Right)
+                    && matches!(parent, ArithOp::Sub | ArithOp::Div | ArithOp::Mod))
+        }
+        _ => false,
+    };
+    if needs_paren {
+        write!(f, "({child})")
+    } else {
+        write!(f, "{child}")
     }
 }
 
