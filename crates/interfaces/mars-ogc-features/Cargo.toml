@@ -1,0 +1,32 @@
+[package]
+name        = "mars-ogc-features"
+version.workspace = true
+edition.workspace     = true
+license.workspace     = true
+repository.workspace  = true
+authors.workspace     = true
+publish.workspace     = true
+rust-version.workspace = true
+description = "OGC API - Features 1.0 protocol crate: DTOs, JSON builders, request parsing, FeatureQuery resolution."
+
+[lints]
+workspace = true
+
+[dependencies]
+mars-config     = { workspace = true }
+mars-types      = { workspace = true }
+mars-expr       = { workspace = true }
+mars-features   = { workspace = true }
+mars-source     = { workspace = true }
+mars-proj       = { workspace = true }
+mars-wfs        = { workspace = true }
+mars-ogc-common = { workspace = true }
+mars-ows-common = { workspace = true }
+serde           = { workspace = true, features = ["derive"] }
+serde_json      = { workspace = true }
+thiserror       = { workspace = true }
+utoipa          = { workspace = true }
+
+[dev-dependencies]
+bytes         = { workspace = true }
+serde_yaml_ng = { workspace = true }

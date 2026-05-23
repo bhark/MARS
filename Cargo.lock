@@ -3116,6 +3116,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "mars-ogc-features"
+version = "0.0.0-dev"
+dependencies = [
+ "bytes",
+ "mars-config",
+ "mars-expr",
+ "mars-features",
+ "mars-ogc-common",
+ "mars-ows-common",
+ "mars-proj",
+ "mars-source",
+ "mars-types",
+ "mars-wfs",
+ "serde",
+ "serde_json",
+ "serde_yaml_ng",
+ "thiserror 2.0.18",
+ "utoipa",
+]
+
+[[package]]
 name = "mars-ogc-maps"
 version = "0.0.0-dev"
 dependencies = [
