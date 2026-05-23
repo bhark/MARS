@@ -7,4 +7,7 @@
 
 pub mod dto;
 pub mod media;
+pub mod public_root;
 pub mod rels;
+
+pub use public_root::PublicRoot;
