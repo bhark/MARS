@@ -86,13 +86,57 @@ fn permits_op_ogc_tiles_explicit_deny_wins() {
 }
 
 #[test]
+fn permits_op_ogc_maps_defaults_allow() {
+    let l = bare_layer();
+    assert!(l.permits_op(ServiceOp::OgcMapsGetMap));
+}
+
+#[test]
+fn permits_op_ogc_maps_explicit_deny_wins() {
+    let mut l = bare_layer();
+    l.ows.request_gating.insert(ServiceOp::OgcMapsGetMap, false);
+    assert!(!l.permits_op(ServiceOp::OgcMapsGetMap));
+}
+
+#[test]
+fn permits_op_ogc_styles_defaults_allow() {
+    let l = bare_layer();
+    assert!(l.permits_op(ServiceOp::OgcStylesGetStyles));
+    assert!(l.permits_op(ServiceOp::OgcStylesGetStyle));
+    assert!(l.permits_op(ServiceOp::OgcStylesGetStyleMetadata));
+}
+
+#[test]
+fn permits_op_ogc_styles_explicit_deny_wins() {
+    let mut l = bare_layer();
+    l.ows.request_gating.insert(ServiceOp::OgcStylesGetStyle, false);
+    assert!(!l.permits_op(ServiceOp::OgcStylesGetStyle));
+    assert!(l.permits_op(ServiceOp::OgcStylesGetStyles));
+}
+
+#[test]
 fn ows_request_gating_yaml_round_trip() {
     let yaml = r#"
 request_gating:
   wms_get_map: false
   wmts_get_tile: false
+  ogc_maps_get_map: false
+  ogc_styles_get_style: false
 "#;
     let parsed: LayerOws = serde_yaml_ng::from_str(yaml.trim_start_matches('\n')).unwrap();
     assert_eq!(parsed.request_gating.get(&ServiceOp::WmsGetMap), Some(&false));
     assert_eq!(parsed.request_gating.get(&ServiceOp::WmtsGetTile), Some(&false));
+    assert_eq!(parsed.request_gating.get(&ServiceOp::OgcMapsGetMap), Some(&false));
+    assert_eq!(parsed.request_gating.get(&ServiceOp::OgcStylesGetStyle), Some(&false));
+}
+
+#[test]
+fn service_op_as_str_is_snake_case_wire_form() {
+    assert_eq!(ServiceOp::OgcMapsGetMap.as_str(), "ogc_maps_get_map");
+    assert_eq!(ServiceOp::OgcStylesGetStyles.as_str(), "ogc_styles_get_styles");
+    assert_eq!(ServiceOp::OgcStylesGetStyle.as_str(), "ogc_styles_get_style");
+    assert_eq!(
+        ServiceOp::OgcStylesGetStyleMetadata.as_str(),
+        "ogc_styles_get_style_metadata"
+    );
 }

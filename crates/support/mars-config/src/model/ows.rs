@@ -61,6 +61,10 @@ pub enum ServiceOp {
     WmtsGetFeatureInfo,
     OgcTilesGetTile,
     OgcTilesGetCollection,
+    OgcMapsGetMap,
+    OgcStylesGetStyles,
+    OgcStylesGetStyle,
+    OgcStylesGetStyleMetadata,
 }
 
 impl ServiceOp {
@@ -80,6 +84,10 @@ impl ServiceOp {
             Self::WmtsGetFeatureInfo => "wmts_get_feature_info",
             Self::OgcTilesGetTile => "ogc_tiles_get_tile",
             Self::OgcTilesGetCollection => "ogc_tiles_get_collection",
+            Self::OgcMapsGetMap => "ogc_maps_get_map",
+            Self::OgcStylesGetStyles => "ogc_styles_get_styles",
+            Self::OgcStylesGetStyle => "ogc_styles_get_style",
+            Self::OgcStylesGetStyleMetadata => "ogc_styles_get_style_metadata",
         }
     }
 }
