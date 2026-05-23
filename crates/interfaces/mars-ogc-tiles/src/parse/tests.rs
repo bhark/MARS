@@ -1,4 +1,4 @@
-#![allow(clippy::unwrap_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use mars_ows_common::parse::{Kvp, parse_kvp};
 use mars_types::{DimensionName, DimensionValue, ImageFormat};

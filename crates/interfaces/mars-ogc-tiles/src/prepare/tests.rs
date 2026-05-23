@@ -210,7 +210,7 @@ fn dimensions_flow_into_render_plan() {
     let cfg = OgcTilesConfig::from_config(&cfg_yaml());
     let mut p = parsed("roads", "WebMercatorQuad", 0, 0, 0, Some(ImageFormat::Png));
     p.dimensions
-        .insert(DimensionName::Time, DimensionValue::Instant(1735_689_600_000));
+        .insert(DimensionName::Time, DimensionValue::Instant(1_735_689_600_000));
     p.dimensions
         .insert(DimensionName::Elevation, DimensionValue::number(100.0).unwrap());
     let r = resolve_get_tile(p, &cfg).unwrap();

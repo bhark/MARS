@@ -1,4 +1,4 @@
-#![allow(clippy::unwrap_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use mars_types::Manifest;
 use serde_json::Value;
@@ -554,10 +554,10 @@ layers:
 }
 
 fn manifest_with_time(layer: &str, instants_ms: &[i64]) -> Manifest {
-    use std::collections::{BTreeMap, BTreeSet};
     use mars_types::{
         DimensionDeclaration, DimensionName, DimensionValue, LayerDimensionMetadata, LayerId, ResolveMode,
     };
+    use std::collections::{BTreeMap, BTreeSet};
     let mut m = Manifest::empty(0, "t");
     let mut buckets: BTreeSet<DimensionValue> = BTreeSet::new();
     for ms in instants_ms {
@@ -597,10 +597,10 @@ fn collection_emits_temporal_extent_from_manifest() {
 
 #[test]
 fn collection_emits_no_temporal_extent_when_buckets_empty() {
-    use std::collections::{BTreeMap, BTreeSet};
     use mars_types::{
         DimensionDeclaration, DimensionName, DimensionValue, LayerDimensionMetadata, LayerId, ResolveMode,
     };
+    use std::collections::{BTreeMap, BTreeSet};
     let c = cfg_with_time_layer();
     let mut m = Manifest::empty(0, "t");
     let mut available: BTreeMap<DimensionName, BTreeSet<DimensionValue>> = BTreeMap::new();
@@ -627,10 +627,10 @@ fn collection_emits_no_temporal_extent_when_buckets_empty() {
 
 #[test]
 fn collection_emits_elevation_interval_extent() {
-    use std::collections::{BTreeMap, BTreeSet};
     use mars_types::{
         DimensionDeclaration, DimensionName, DimensionValue, LayerDimensionMetadata, LayerId, ResolveMode,
     };
+    use std::collections::{BTreeMap, BTreeSet};
     let c = cfg_with_time_layer();
     let mut buckets: BTreeSet<DimensionValue> = BTreeSet::new();
     buckets.insert(DimensionValue::number(0.0).unwrap());
@@ -658,10 +658,10 @@ fn collection_emits_elevation_interval_extent() {
 
 #[test]
 fn collection_emits_custom_text_values_extent() {
-    use std::collections::{BTreeMap, BTreeSet};
     use mars_types::{
         DimensionDeclaration, DimensionName, DimensionValue, LayerDimensionMetadata, LayerId, ResolveMode,
     };
+    use std::collections::{BTreeMap, BTreeSet};
     let c = cfg_with_time_layer();
     let mut buckets: BTreeSet<DimensionValue> = BTreeSet::new();
     buckets.insert(DimensionValue::Text("red".into()));
@@ -722,7 +722,14 @@ layers:
 #[test]
 fn tileset_emits_geodata_back_link_to_collection() {
     let c = cfg_tms_with_temporal_layer();
-    let v = build_tileset_json(&c, &empty_manifest(), "https://x/ogc/tiles", "temporal", "WebMercatorQuad").unwrap();
+    let v = build_tileset_json(
+        &c,
+        &empty_manifest(),
+        "https://x/ogc/tiles",
+        "temporal",
+        "WebMercatorQuad",
+    )
+    .unwrap();
     let link = v["links"]
         .as_array()
         .unwrap()
@@ -750,7 +757,14 @@ fn tileset_emits_temporal_dimension_from_manifest() {
 #[test]
 fn tileset_omits_dimensions_when_layer_dimensionless() {
     let c = cfg_tms_with_temporal_layer();
-    let v = build_tileset_json(&c, &empty_manifest(), "https://x/ogc/tiles", "temporal", "WebMercatorQuad").unwrap();
+    let v = build_tileset_json(
+        &c,
+        &empty_manifest(),
+        "https://x/ogc/tiles",
+        "temporal",
+        "WebMercatorQuad",
+    )
+    .unwrap();
     assert!(
         v.get("dimensions").is_none() || v["dimensions"].as_array().unwrap().is_empty(),
         "dimensions field must be absent when layer has no manifest entry"
@@ -875,4 +889,3 @@ fn collections_paged_next_link_carries_query_params() {
     assert!(href.contains("limit=10"), "href: {href}");
     assert!(href.contains("offset=10"), "href: {href}");
 }
-
