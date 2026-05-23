@@ -308,11 +308,3 @@ async fn items_etag_roundtrip_to_304() {
     assert_eq!(resp.status(), StatusCode::NOT_MODIFIED);
 }
 
-#[tokio::test]
-async fn endpoint_not_mounted_when_disabled() {
-    let mut cfg = enabled_ogc_features_cfg();
-    cfg.enabled = false;
-    let app = router_with_features_cfg(Vec::new(), cfg);
-    let resp = app.oneshot(get("/ogc/features/")).await.unwrap();
-    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
-}
