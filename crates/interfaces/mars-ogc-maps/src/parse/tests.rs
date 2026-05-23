@@ -2,7 +2,7 @@
 
 use mars_ows_common::parse_kvp;
 use mars_style::Colour;
-use mars_types::ImageFormat;
+use mars_types::{DimensionName, DimensionValue, ImageFormat};
 
 use super::parse_get_map;
 use crate::OgcMapsError;
@@ -99,4 +99,75 @@ fn transparent_rejects_bogus() {
             ..
         }
     ));
+}
+
+// --- dimensions ------------------------------------------------------
+
+#[test]
+fn datetime_parsed_as_instant_in_dimensions() {
+    let kvp = parse_kvp("datetime=2026-05-23T14:00:00Z");
+    let p = parse_get_map("demo", None, &kvp).unwrap();
+    let v = p.dimensions.get(&DimensionName::Time).unwrap();
+    assert!(matches!(v, DimensionValue::Instant(_)));
+}
+
+#[test]
+fn elevation_parsed_as_number_in_dimensions() {
+    let kvp = parse_kvp("elevation=42.5");
+    let p = parse_get_map("demo", None, &kvp).unwrap();
+    let v = p.dimensions.get(&DimensionName::Elevation).unwrap();
+    assert_eq!(v, &DimensionValue::Number(42.5));
+}
+
+#[test]
+fn custom_dimension_parsed_as_text() {
+    let kvp = parse_kvp("band=ir");
+    let p = parse_get_map("demo", None, &kvp).unwrap();
+    let v = p.dimensions.get(&DimensionName::Custom("band".into())).unwrap();
+    assert_eq!(v, &DimensionValue::Text("ir".into()));
+}
+
+#[test]
+fn reserved_keys_excluded_from_dimensions() {
+    let kvp = parse_kvp("bbox=0,0,1,1&crs=EPSG:25832&width=64&height=64&f=png&transparent=true&bgcolor=0xffffff");
+    let p = parse_get_map("demo", None, &kvp).unwrap();
+    assert!(p.dimensions.is_empty());
+}
+
+#[test]
+fn subset_param_rejected() {
+    let kvp = parse_kvp("subset=time(2026-05-23T00:00:00Z/2026-05-24T00:00:00Z)");
+    let err = parse_get_map("demo", None, &kvp).unwrap_err();
+    assert!(matches!(err, OgcMapsError::InvalidParam { name: "subset", .. }));
+}
+
+#[test]
+fn datetime_interval_rejected() {
+    let kvp = parse_kvp("datetime=2026-05-23T00:00:00Z/2026-05-24T00:00:00Z");
+    let err = parse_get_map("demo", None, &kvp).unwrap_err();
+    assert!(matches!(err, OgcMapsError::InvalidParam { name: "datetime", .. }));
+}
+
+#[test]
+fn malformed_datetime_surfaces_as_invalid_param() {
+    let kvp = parse_kvp("datetime=banana");
+    let err = parse_get_map("demo", None, &kvp).unwrap_err();
+    assert!(matches!(err, OgcMapsError::InvalidParam { name: "datetime", .. }));
+}
+
+#[test]
+fn nan_elevation_rejected() {
+    let kvp = parse_kvp("elevation=NaN");
+    let err = parse_get_map("demo", None, &kvp).unwrap_err();
+    assert!(matches!(err, OgcMapsError::InvalidParam { name: "elevation", .. }));
+}
+
+#[test]
+fn custom_axis_collision_with_static_param_is_filtered() {
+    // every reserved param is excluded - even if it has a value the resolver
+    // would otherwise treat as a custom dimension.
+    let kvp = parse_kvp("bbox-crs=EPSG:25832&width=64&height=64&band=ir");
+    let p = parse_get_map("demo", None, &kvp).unwrap();
+    assert_eq!(p.dimensions.len(), 1);
+    assert!(p.dimensions.contains_key(&DimensionName::Custom("band".into())));
 }

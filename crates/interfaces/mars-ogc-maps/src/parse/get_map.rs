@@ -3,12 +3,30 @@
 //! (allowlists, bounds, axis-aware bbox, defaults) live in
 //! [`crate::prepare::resolve_get_map`].
 
+use std::collections::BTreeMap;
+
 use mars_ows_common::Kvp;
+use mars_ows_common::dimension::{DimensionParseError, parse_ogc_dimensions};
 use mars_ows_common::viewport::{parse_bgcolor_hex, parse_transparent_bool};
 use mars_style::Colour;
-use mars_types::ImageFormat;
+use mars_types::{DimensionName, DimensionValue, ImageFormat};
 
 use crate::OgcMapsError;
+
+/// reserved query keys at the GetMap endpoint - these MUST NOT be collected as
+/// custom dimensions. `subset` is reserved-but-rejected (interval subsetting
+/// is deferred). mirrors the allowlist semantics of `parse_ogc_dimensions`.
+const RESERVED_QUERY_KEYS: &[&str] = &[
+    "bbox",
+    "bbox-crs",
+    "crs",
+    "width",
+    "height",
+    "f",
+    "transparent",
+    "bgcolor",
+    "subset",
+];
 
 /// Option-heavy GetMap shape produced by the parser. The resolver applies
 /// allowlist / gating / CRS lookup / bbox math against an [`crate::OgcMapsConfig`]
@@ -27,6 +45,10 @@ pub struct ParsedGetMap {
     pub format: Option<ImageFormat>,
     pub transparent: bool,
     pub bgcolor: Option<Colour>,
+    /// dimension axes parsed off the query (`datetime`, `elevation`, custom).
+    /// validation against the layer's declared axes happens at the runtime
+    /// layer; this parser only enforces shape.
+    pub dimensions: BTreeMap<DimensionName, DimensionValue>,
 }
 
 /// Parse a GetMap request. `collection` and `style` come from the captured
@@ -34,6 +56,24 @@ pub struct ParsedGetMap {
 pub fn parse_get_map(collection: &str, style: Option<&str>, query: &Kvp) -> Result<ParsedGetMap, OgcMapsError> {
     if collection.is_empty() {
         return Err(OgcMapsError::MissingParam("collectionId"));
+    }
+    // `subset=` is reserved-but-rejected; interval subsetting is deferred.
+    if let Some(raw) = nonempty(query, "subset") {
+        return Err(OgcMapsError::InvalidParam {
+            name: "subset",
+            reason: format!("interval subsetting is deferred (got `{raw}`)"),
+        });
+    }
+    // reject interval / range form `start/end` on datetime up front: ogc api
+    // maps requires a single instant, and the shared scalar parser would
+    // surface this as an opaque ISO 8601 parse failure otherwise.
+    if let Some(raw) = query.get("datetime").map(|s| s.trim())
+        && raw.contains('/')
+    {
+        return Err(OgcMapsError::InvalidParam {
+            name: "datetime",
+            reason: "interval/range form `start/end` is not supported; provide a single ISO 8601 instant".into(),
+        });
     }
     let format = match nonempty(query, "f") {
         None => None,
@@ -47,6 +87,7 @@ pub fn parse_get_map(collection: &str, style: Option<&str>, query: &Kvp) -> Resu
         Some(raw) => parse_transparent_bool::<OgcMapsError>(&raw, "transparent")?,
         None => false,
     };
+    let dimensions = parse_ogc_dimensions::<DimensionParseError>(query, RESERVED_QUERY_KEYS).map_err(map_dim_error)?;
     Ok(ParsedGetMap {
         collection: collection.to_owned(),
         style: style.filter(|s| !s.is_empty()).map(str::to_owned),
@@ -58,7 +99,25 @@ pub fn parse_get_map(collection: &str, style: Option<&str>, query: &Kvp) -> Resu
         format,
         transparent,
         bgcolor,
+        dimensions,
     })
+}
+
+/// Map a shared dimension parse failure into the maps-side `InvalidParam`.
+/// `InvalidParam.name` is `&'static str`; the dynamic axis name + raw value
+/// from `DimensionParseError` flow into `reason` so client diagnostics keep
+/// the original locator + value + cause without losing the static-name
+/// guarantee on the variant.
+fn map_dim_error(e: DimensionParseError) -> OgcMapsError {
+    let name: &'static str = match e.name.as_str() {
+        "datetime" => "datetime",
+        "elevation" => "elevation",
+        _ => "dimension",
+    };
+    OgcMapsError::InvalidParam {
+        name,
+        reason: format!("axis `{}` value '{}': {}", e.name, e.value, e.reason),
+    }
 }
 
 fn nonempty(kvp: &Kvp, name: &str) -> Option<String> {

@@ -127,6 +127,7 @@ fn parsed_min(collection: &str) -> ParsedGetMap {
         format: Some(ImageFormat::Png),
         transparent: false,
         bgcolor: None,
+        dimensions: BTreeMap::new(),
     }
 }
 
