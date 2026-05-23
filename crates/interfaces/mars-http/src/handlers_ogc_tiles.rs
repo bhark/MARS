@@ -132,6 +132,10 @@ pub async fn handle_ogc_tiles_openapi(State(state): State<AppState>, headers: He
     get,
     path = "/ogc/tiles/collections",
     tag = "tiles",
+    params(
+        ("limit" = Option<u32>, Query, description = "Maximum collections per page (default 10, max 1000)"),
+        ("offset" = Option<u32>, Query, description = "Starting offset for pagination"),
+    ),
     responses(
         (status = 200, description = "Collections list", body = mars_ogc_tiles::dto::collections::Collections),
         (status = 503, description = "Service not ready", body = crate::errors_ogc_tiles::ProblemDetails),
@@ -140,6 +144,7 @@ pub async fn handle_ogc_tiles_openapi(State(state): State<AppState>, headers: He
 pub async fn handle_ogc_tiles_collections(
     State(state): State<AppState>,
     Extension(public): Extension<ResolvedPublicUrl>,
+    RawQuery(raw_query): RawQuery,
     headers: HeaderMap,
 ) -> Response {
     let req_id = request_id(&state, &headers);
@@ -153,7 +158,10 @@ pub async fn handle_ogc_tiles_collections(
             Err(e) => return ogc_tiles_runtime_error_response(&e),
         };
         let base = public.url.join("/ogc/tiles");
-        let body = ogc::build_collections_json(cfg, &rs.manifest, &base);
+        let kvp = parse_kvp(raw_query.as_deref().unwrap_or(""));
+        let limit = kvp.get("limit").and_then(|s| s.parse::<u32>().ok());
+        let offset = kvp.get("offset").and_then(|s| s.parse::<u32>().ok());
+        let body = ogc::build_collections_json_paged(cfg, &rs.manifest, &base, limit, offset);
         metadata_json_response(&state, &headers, body)
     }
     .instrument(span)

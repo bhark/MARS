@@ -24,26 +24,85 @@ const WFS_GML32_OUTPUT_FORMAT: &str = "application/gml+xml;version=3.2";
 /// clients can disambiguate from non-default TRSes once they appear.
 const TRS_ISO8601_GREGORIAN_UTC: &str = "http://www.opengis.net/def/uom/ISO-8601/0/Gregorian";
 
+/// pagination defaults for the `/collections` list. these mirror common OGC
+/// API server practice (default 10, cap 1000). kept as local constants until
+/// `OgcTilesConfig` grows knobs - operator yaml stays clean and the listing
+/// behaves predictably without explicit config.
+const DEFAULT_LIMIT: usize = 10;
+const MAX_LIMIT: usize = 1000;
+
 /// Build the `/collections` listing. Filters out layers denied by
-/// `OgcTilesGetCollection` gating.
+/// `OgcTilesGetCollection` gating. Unpaginated convenience wrapper around
+/// [`build_collections_json_paged`] so existing callers keep working.
 #[must_use]
 pub fn build_collections_json(cfg: &Config, manifest: &Manifest, base_url: &str) -> Value {
+    build_collections_json_paged(cfg, manifest, base_url, None, None)
+}
+
+/// Build the `/collections` listing with OGC Common 2.0 pagination. `limit`
+/// caps the per-page count (default 10, clamp at [`MAX_LIMIT`]); `offset`
+/// skips ahead. Emits `rel="next"` / `rel="prev"` when more pages exist.
+#[must_use]
+pub fn build_collections_json_paged(
+    cfg: &Config,
+    manifest: &Manifest,
+    base_url: &str,
+    limit: Option<u32>,
+    offset: Option<u32>,
+) -> Value {
     let bboxes = derive_layer_bboxes(cfg, manifest);
-    let collections: Vec<Collection> = cfg
+    let visible: Vec<&Layer> = cfg
         .layers
         .iter()
         .filter(|l| l.permits_op(ServiceOp::OgcTilesGetCollection))
+        .collect();
+    let total = visible.len();
+    let lim = clamp_limit(limit);
+    let off = offset.unwrap_or(0) as usize;
+    let start = off.min(total);
+    let end = start.saturating_add(lim).min(total);
+    let page = &visible[start..end];
+    let collections: Vec<Collection> = page
+        .iter()
         .map(|l| build_collection_dto(cfg, l, bboxes.get(&l.name).copied(), manifest, base_url))
         .collect();
-    let body = Collections {
-        links: vec![
-            Link::new(format!("{base_url}/collections"), REL_SELF)
+
+    let mut links = vec![
+        Link::new(self_href(base_url, lim, off), REL_SELF)
+            .with_type(MEDIA_JSON)
+            .with_title("Collections"),
+    ];
+    if end < total {
+        links.push(
+            Link::new(self_href(base_url, lim, end), "next")
                 .with_type(MEDIA_JSON)
-                .with_title("Collections"),
-        ],
-        collections,
-    };
+                .with_title("Next page"),
+        );
+    }
+    if start > 0 {
+        let prev_off = start.saturating_sub(lim);
+        links.push(
+            Link::new(self_href(base_url, lim, prev_off), "prev")
+                .with_type(MEDIA_JSON)
+                .with_title("Previous page"),
+        );
+    }
+
+    let body = Collections { links, collections };
     serde_json::to_value(body).unwrap_or(Value::Null)
+}
+
+fn clamp_limit(limit: Option<u32>) -> usize {
+    let raw = limit.map_or(DEFAULT_LIMIT, |n| n as usize);
+    raw.clamp(1, MAX_LIMIT)
+}
+
+fn self_href(base_url: &str, limit: usize, offset: usize) -> String {
+    if offset == 0 && limit == DEFAULT_LIMIT {
+        // canonical bare /collections href when paging is at defaults
+        return format!("{base_url}/collections");
+    }
+    format!("{base_url}/collections?limit={limit}&offset={offset}")
 }
 
 /// Build `/collections/{id}` for a single layer. Returns `None` when the

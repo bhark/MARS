@@ -757,3 +757,122 @@ fn tileset_omits_dimensions_when_layer_dimensionless() {
     );
 }
 
+// --- pagination on /collections ------------------------------------------
+
+fn cfg_many_layers(n: usize) -> mars_config::Config {
+    use std::fmt::Write as _;
+    let mut layers = String::new();
+    for i in 0..n {
+        let _ = write!(
+            layers,
+            "\n  - name: layer{i}\n    title: \"L{i}\"\n    type: polygon\n    sources:\n      - {{ kind: postgis_table, from: t, geometry_column: g }}\n"
+        );
+    }
+    let yaml = format!(
+        r#"
+service: {{ name: t, title: "T", abstract: "", contact_email: ops@x }}
+sources:
+  - {{ id: default, type: postgis, dsn: "postgres://x", native_crs: EPSG:25832 }}
+artifacts:
+  store: {{ type: fs, path: /tmp }}
+  cache: {{ path: /tmp/c, max_size: 1GiB }}
+scales:
+  bands: [{{ name: hi, max_denom_exclusive: 25000 }}]
+interfaces: {{}}
+reprojection:
+  allowlist: [EPSG:25832]
+layers:{layers}
+"#
+    );
+    serde_yaml_ng::from_str(&yaml).unwrap()
+}
+
+#[test]
+fn collections_paged_returns_first_page_by_default() {
+    let c = cfg_many_layers(25);
+    let m = empty_manifest();
+    let v = crate::build::build_collections_json_paged(&c, &m, "https://x/ogc/tiles", None, None);
+    let ids: Vec<&str> = v["collections"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|c| c["id"].as_str())
+        .collect();
+    assert_eq!(ids.len(), 10);
+    let rels: Vec<&str> = v["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|l| l["rel"].as_str())
+        .collect();
+    assert!(rels.contains(&"next"), "expected next link, got rels: {rels:?}");
+    assert!(!rels.contains(&"prev"), "no prev on first page");
+}
+
+#[test]
+fn collections_paged_middle_page_emits_next_and_prev() {
+    let c = cfg_many_layers(25);
+    let m = empty_manifest();
+    let v = crate::build::build_collections_json_paged(&c, &m, "https://x/ogc/tiles", Some(10), Some(10));
+    let rels: Vec<&str> = v["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|l| l["rel"].as_str())
+        .collect();
+    assert!(rels.contains(&"next"));
+    assert!(rels.contains(&"prev"));
+}
+
+#[test]
+fn collections_paged_last_page_has_no_next() {
+    let c = cfg_many_layers(25);
+    let m = empty_manifest();
+    let v = crate::build::build_collections_json_paged(&c, &m, "https://x/ogc/tiles", Some(10), Some(20));
+    let rels: Vec<&str> = v["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|l| l["rel"].as_str())
+        .collect();
+    assert!(!rels.contains(&"next"));
+    assert!(rels.contains(&"prev"));
+    let ids: Vec<&str> = v["collections"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|c| c["id"].as_str())
+        .collect();
+    assert_eq!(ids.len(), 5);
+}
+
+#[test]
+fn collections_paged_caps_limit_at_max() {
+    let c = cfg_many_layers(1500);
+    let m = empty_manifest();
+    let v = crate::build::build_collections_json_paged(&c, &m, "https://x/ogc/tiles", Some(5000), None);
+    let ids: Vec<&str> = v["collections"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|c| c["id"].as_str())
+        .collect();
+    assert_eq!(ids.len(), 1000);
+}
+
+#[test]
+fn collections_paged_next_link_carries_query_params() {
+    let c = cfg_many_layers(25);
+    let m = empty_manifest();
+    let v = crate::build::build_collections_json_paged(&c, &m, "https://x/ogc/tiles", None, None);
+    let next = v["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["rel"] == "next")
+        .unwrap();
+    let href = next["href"].as_str().unwrap();
+    assert!(href.contains("limit=10"), "href: {href}");
+    assert!(href.contains("offset=10"), "href: {href}");
+}
+
