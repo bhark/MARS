@@ -2,6 +2,8 @@
 //! publish manifests. Also wires the all-in-one mode that runs compiler +
 //! runtime in one process.
 
+use std::net::SocketAddr;
+use std::str::FromStr;
 use std::sync::Arc;
 
 use anyhow::{Context, Result, anyhow};
@@ -13,13 +15,28 @@ use tokio_util::sync::CancellationToken;
 use crate::boot::runtime;
 use crate::composition;
 
-pub(crate) async fn run(cfg: Arc<Config>, shutdown: CancellationToken) -> Result<()> {
+/// Default compiler metrics listen address. Decoupled from the runtime's
+/// :8080 so a single all-in-one process can host both without colliding.
+const DEFAULT_METRICS_LISTEN: &str = "0.0.0.0:9090";
+
+pub(crate) async fn run(cfg: Arc<Config>, shutdown: CancellationToken, metrics_http: bool) -> Result<()> {
     composition::validate_change_feed_config(&cfg)?;
     let topology = composition::build_replication_topology(&cfg)?;
     let pg_source = build_pg_source(&cfg, Some(topology)).await?;
     let registry = build_sources(&cfg, Some(pg_source.clone())).await?;
     let metrics = mars_observability::Metrics::new().context("init metrics")?;
     let (store, publisher) = build_store_and_publisher(&cfg, &metrics)?;
+
+    let metrics_task = if metrics_http {
+        let listen = resolve_metrics_listen(&cfg)?;
+        let metrics = metrics.clone();
+        let shutdown = shutdown.clone();
+        Some(tokio::spawn(async move {
+            mars_http::serve_metrics_only(mars_http::ServerConfig { listen }, metrics, shutdown).await
+        }))
+    } else {
+        None
+    };
 
     // Compiler::new takes Config by value; clone out of the Arc once at handoff.
     let compiler = Compiler::new(
@@ -33,14 +50,26 @@ pub(crate) async fn run(cfg: Arc<Config>, shutdown: CancellationToken) -> Result
         },
         (*cfg).clone(),
     );
-    match compiler.run(shutdown).await {
+    let compiler_result = match compiler.run(shutdown.clone()).await {
         Ok(()) => Ok(()),
         Err(mars_compiler::CompilerError::NotLeader) => {
             tracing::info!("compiler: another instance is leader; exiting cleanly");
             Ok(())
         }
         Err(e) => Err(anyhow!(e)),
+    };
+
+    // signal the metrics listener to drain alongside the compiler. cancelling
+    // here is idempotent with whatever caller triggered the original shutdown.
+    shutdown.cancel();
+    if let Some(handle) = metrics_task {
+        match handle.await {
+            Ok(Ok(())) => {}
+            Ok(Err(e)) => tracing::warn!(error = %e, "compiler metrics listener stopped with error"),
+            Err(e) => tracing::warn!(error = %e, "compiler metrics listener panicked"),
+        }
     }
+    compiler_result
 }
 
 pub(crate) async fn run_all_in_one(cfg: Arc<Config>, shutdown: CancellationToken) -> Result<()> {
@@ -49,7 +78,9 @@ pub(crate) async fn run_all_in_one(cfg: Arc<Config>, shutdown: CancellationToken
     // drop the survivor's future mid-await on a sibling failure, so its HTTP
     // graceful drain never runs. we want the survivor to see the cancellation
     // and shut down cleanly.
-    let mut compiler_handle = tokio::spawn(run(cfg.clone(), shutdown.clone()));
+    // all-in-one skips the compiler's own /metrics listener: the runtime's
+    // :8080 already exposes the shared registry.
+    let mut compiler_handle = tokio::spawn(run(cfg.clone(), shutdown.clone(), false));
     let mut runtime_handle = tokio::spawn(runtime::run(cfg, shutdown.clone()));
 
     let first = tokio::select! {
@@ -76,4 +107,13 @@ fn flatten_join(res: Result<Result<()>, tokio::task::JoinError>, what: &str) -> 
         Ok(Err(e)) => Err(e.context(format!("{what} task"))),
         Err(e) => Err(anyhow!(e).context(format!("{what} task panicked"))),
     }
+}
+
+fn resolve_metrics_listen(cfg: &Config) -> Result<SocketAddr> {
+    let raw = cfg
+        .observability
+        .metrics_listen
+        .clone()
+        .unwrap_or_else(|| DEFAULT_METRICS_LISTEN.to_owned());
+    SocketAddr::from_str(&raw).with_context(|| format!("parse observability.metrics_listen {raw:?}"))
 }

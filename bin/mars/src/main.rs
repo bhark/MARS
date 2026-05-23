@@ -88,7 +88,7 @@ async fn async_main(cli: Cli, cfg: Option<Arc<Config>>) -> Result<()> {
         (Some(Mode::Compiler), None) => {
             let cfg = cfg.ok_or_else(|| anyhow!("internal: service mode without loaded config"))?;
             let shutdown = boot::shutdown::install_signal_handler();
-            boot::compiler::run(cfg, shutdown).await
+            boot::compiler::run(cfg, shutdown, true).await
         }
         (Some(Mode::AllInOne), None) => {
             let cfg = cfg.ok_or_else(|| anyhow!("internal: service mode without loaded config"))?;
