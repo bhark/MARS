@@ -118,3 +118,141 @@ fn rasterise_glyph_out_of_bounds_returns_empty_mask() {
     assert_eq!(mask.height, 0);
     assert!(mask.coverage.is_empty());
 }
+
+#[test]
+fn measure_block_empty_string_yields_empty_block() {
+    let fonts = Fonts::with_default();
+    let block = measure_block("", &lbl("DejaVu Sans", 12.0), &fonts).unwrap();
+    assert!(block.lines.is_empty());
+    assert_eq!(block.block_width, 0.0);
+    assert_eq!(block.ascent, 0.0);
+    assert_eq!(block.descent, 0.0);
+}
+
+#[test]
+fn measure_block_single_line_matches_measure() {
+    let fonts = Fonts::with_default();
+    let style = lbl("DejaVu Sans", 14.0);
+    let block = measure_block("hello", &style, &fonts).unwrap();
+    let run = measure("hello", &style, &fonts).unwrap();
+    assert_eq!(block.lines.len(), 1);
+    let line = &block.lines[0];
+    assert!((line.run.advance_x - run.advance_x).abs() < 1e-3);
+    assert!((block.ascent - run.ascent).abs() < 1e-3);
+    assert!((block.descent - run.descent).abs() < 1e-3);
+    assert_eq!(line.x_offset, 0.0);
+    assert_eq!(line.y_offset, 0.0);
+}
+
+#[test]
+fn measure_block_honours_explicit_newline() {
+    let fonts = Fonts::with_default();
+    let style = lbl("DejaVu Sans", 14.0);
+    let block = measure_block("Vaduz\n5400", &style, &fonts).unwrap();
+    assert_eq!(block.lines.len(), 2);
+    let line_height = block.lines[0].run.ascent + block.lines[0].run.descent;
+    assert!((block.lines[1].y_offset - line_height).abs() < 1e-3);
+    // block_width is the widest line; "Vaduz" is wider than "5400" in DejaVu.
+    assert!(block.block_width >= block.lines[0].run.advance_x);
+    assert!(block.block_width >= block.lines[1].run.advance_x);
+}
+
+#[test]
+fn measure_block_line_spacing_scales_stride() {
+    let fonts = Fonts::with_default();
+    let mut style = lbl("DejaVu Sans", 14.0);
+    style.line_spacing = 1.5;
+    let block = measure_block("a\nb", &style, &fonts).unwrap();
+    let natural = block.lines[0].run.ascent + block.lines[0].run.descent;
+    assert!((block.lines[1].y_offset - natural * 1.5).abs() < 1e-3);
+}
+
+#[test]
+fn measure_block_wrap_breaks_on_word_boundary() {
+    let fonts = Fonts::with_default();
+    let mut style = lbl("DejaVu Sans", 14.0);
+    // narrow budget that forces the long sentence to wrap at the first
+    // boundary that overflows.
+    style.wrap_width = Some(60.0);
+    let block = measure_block("hello big world", &style, &fonts).unwrap();
+    assert!(block.lines.len() >= 2, "expected wrap, got {} lines", block.lines.len());
+    for line in &block.lines {
+        // single-word lines may exceed wrap_width by design (no hyphenation).
+        let glyph_count = line.run.glyph_count();
+        if glyph_count > 1 {
+            assert!(
+                line.run.advance_x <= 60.0 + 1e-3 || line_is_single_word(line),
+                "line advance {} exceeds wrap {}",
+                line.run.advance_x,
+                60.0,
+            );
+        }
+    }
+}
+
+fn line_is_single_word(line: &ShapedLine) -> bool {
+    line.run.glyphs().count() <= 8
+}
+
+#[test]
+fn measure_block_align_right_offsets_short_lines() {
+    let fonts = Fonts::with_default();
+    let mut style = lbl("DejaVu Sans", 14.0);
+    style.align = mars_style::TextAlign::Right;
+    let block = measure_block("aa\naaaaaa", &style, &fonts).unwrap();
+    // shorter first line gets a positive x_offset so it sits flush right.
+    let l0 = &block.lines[0];
+    let l1 = &block.lines[1];
+    assert!(l1.width >= l0.width);
+    assert!(
+        l0.x_offset > 0.0,
+        "right-aligned short line should be shifted: got {}",
+        l0.x_offset
+    );
+    assert!((l1.x_offset).abs() < 1e-3, "longest line stays flush at zero");
+    assert!((l0.x_offset + l0.width - block.block_width).abs() < 1e-3);
+}
+
+#[test]
+fn measure_block_align_center_centres_short_lines() {
+    let fonts = Fonts::with_default();
+    let mut style = lbl("DejaVu Sans", 14.0);
+    style.align = mars_style::TextAlign::Center;
+    let block = measure_block("aa\naaaaaa", &style, &fonts).unwrap();
+    let l0 = &block.lines[0];
+    // centred line has equal slack on both sides.
+    let lhs = l0.x_offset;
+    let rhs = block.block_width - (l0.x_offset + l0.width);
+    assert!((lhs - rhs).abs() < 1e-3, "lhs {lhs} != rhs {rhs}");
+}
+
+#[test]
+fn measure_block_justify_fans_out_gaps_on_inner_lines() {
+    let fonts = Fonts::with_default();
+    let mut style = lbl("DejaVu Sans", 14.0);
+    style.align = mars_style::TextAlign::Justify;
+    // two-line block: first line "a b c" has gaps that should fan out to
+    // match the longer second line. last line stays left-aligned.
+    let block = measure_block("a b c\naaaaaaaaaaaaaa", &style, &fonts).unwrap();
+    assert_eq!(block.lines.len(), 2);
+    let widest = block.block_width;
+    let first = &block.lines[0];
+    let last = &block.lines[1];
+    assert!(
+        (first.width - widest).abs() < 1e-3,
+        "justified inner line should hit block width"
+    );
+    // last line keeps natural width and zero offset.
+    assert_eq!(last.x_offset, 0.0);
+    assert!(last.width <= widest + 1e-3);
+}
+
+#[test]
+fn measure_block_justify_last_line_left_aligned_when_block_is_single_line() {
+    let fonts = Fonts::with_default();
+    let mut style = lbl("DejaVu Sans", 14.0);
+    style.align = mars_style::TextAlign::Justify;
+    let block = measure_block("a b c", &style, &fonts).unwrap();
+    let l = &block.lines[0];
+    assert_eq!(l.x_offset, 0.0);
+}

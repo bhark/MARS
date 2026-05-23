@@ -16,10 +16,12 @@
 
 use thiserror::Error;
 
+mod block;
 mod raster;
 mod registry;
 mod shape;
 
+pub use block::{ShapedBlock, ShapedLine, measure_block};
 pub use raster::{GlyphMask, rasterise, rasterise_glyph};
 pub use registry::Fonts;
 pub use shape::{GlyphLayout, ShapedRun, measure};

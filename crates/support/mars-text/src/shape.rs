@@ -29,6 +29,10 @@ pub(crate) struct ShapedGlyph {
     pub(crate) y: f32,
     /// horizontal advance of this glyph, pixels.
     pub(crate) advance_x: f32,
+    /// source-string byte index this glyph belongs to (preserved from
+    /// rustybuzz's harfbuzz-style cluster). lets multi-line justification
+    /// find inter-word gaps in the post-shaping glyph stream.
+    pub(crate) cluster: u32,
 }
 
 /// per-glyph layout exposed to callers walking a [`ShapedRun`] (e.g. a
@@ -97,6 +101,7 @@ pub fn measure(text: &str, style: &ResolvedLabelStyle, fonts: &Fonts) -> Result<
             x: glyph_x,
             y: glyph_y,
             advance_x,
+            cluster: info.cluster,
         });
         cursor_x += advance_x;
         cursor_y += pos.y_advance as f32 * pixels_per_unit;
@@ -129,5 +134,27 @@ impl ShapedRun {
     #[must_use]
     pub fn glyph_count(&self) -> usize {
         self.glyphs.len()
+    }
+
+    /// distribute `extra_per_gap` pixels across each inter-word gap in
+    /// this run. used by [`crate::measure_block`] when laying out a
+    /// justified line. `space_clusters` is the byte indices of ASCII
+    /// space characters in the run's source text; every glyph whose
+    /// cluster lies at or after the i-th space shifts right by
+    /// `extra_per_gap * (i + 1)`. the run's `advance_x` grows by the
+    /// total distributed slack so block-level metrics stay coherent.
+    pub(crate) fn justify(&mut self, space_clusters: &[u32], extra_per_gap: f32) {
+        if extra_per_gap == 0.0 || space_clusters.is_empty() {
+            return;
+        }
+        for g in &mut self.glyphs {
+            let shift = space_clusters
+                .iter()
+                .position(|&c| g.cluster < c)
+                .unwrap_or(space_clusters.len()) as f32
+                * extra_per_gap;
+            g.x += shift;
+        }
+        self.advance_x += extra_per_gap * space_clusters.len() as f32;
     }
 }
