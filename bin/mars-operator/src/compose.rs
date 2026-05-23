@@ -14,8 +14,8 @@
 use std::collections::HashSet;
 
 use mars_config::{
-    Artifacts, Compiler, Config, Deployment, Observability, Render, RenderDefinition, Reprojection, Source, SourceId,
-    compose,
+    Artifacts, Compiler, Config, Deployment, Interfaces, Observability, Render, RenderDefinition, Reprojection, Source,
+    SourceId, compose,
 };
 use serde::de::DeserializeOwned;
 use serde_json::Value as JsonValue;
@@ -90,6 +90,18 @@ pub(crate) fn compose_config(
     // default happens inside mars_config::compose.
     if let Some(spec_repro) = svc.spec.reprojection.as_ref() {
         def.reprojection = from_value_field(spec_repro, "spec.reprojection", "Reprojection")?;
+    }
+
+    // interfaces overlay: per-service overrides cluster default; either
+    // replaces the render-definition's interfaces wholesale. compose() then
+    // forwards def.interfaces verbatim into the runnable Config.
+    if let Some(overlay) = svc
+        .spec
+        .interfaces
+        .as_ref()
+        .or(cluster.spec.defaults.interfaces.as_ref())
+    {
+        def.interfaces = from_value_field::<Interfaces>(overlay, "interfaces", "Interfaces")?;
     }
 
     // service-level compression preset wins over cluster default.
