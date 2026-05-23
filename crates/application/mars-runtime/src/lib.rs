@@ -277,6 +277,13 @@ impl Runtime {
         self.state.load_full()
     }
 
+    /// Manifest version of the active state snapshot, or `None` before the
+    /// first manifest activation. Drives cache-key invalidation at the edge.
+    #[must_use]
+    pub fn current_manifest_version(&self) -> Option<u64> {
+        self.state.load().as_ref().map(|s| s.manifest.version)
+    }
+
     /// Borrow the dep set. Useful for sites that need to refresh
     /// per-manifest registries (e.g. images) before calling
     /// [`Self::swap_state`].
