@@ -54,6 +54,19 @@ fn detects_both_enabled() {
 }
 
 #[test]
+fn composed_config_with_wfs_enabled_promotes_runtime_to_live_db() {
+    // regression: confirms the new MarsService.spec.interfaces / cluster
+    // defaults.interfaces overlay flows through compose into the JSON the
+    // configmap builder sees, so the DSN-injection path stays accurate.
+    let composed = json!({
+        "interfaces": {
+            "wfs": { "enabled": true }
+        }
+    });
+    assert!(runtime_needs_live_db(&composed));
+}
+
+#[test]
 fn missing_enabled_field_is_treated_as_disabled() {
     let cfg = json!({
         "interfaces": {

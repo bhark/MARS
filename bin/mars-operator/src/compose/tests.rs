@@ -289,6 +289,75 @@ fn compose_applies_garage_compatibility_profile() {
 }
 
 #[test]
+fn interfaces_absent_yields_defaults() {
+    let svc = svc_with(vec!["kf_postgis".into()], None);
+    let cluster = minimal_cluster();
+    let cfg = compose_config(&svc, &cluster, minimal_def()).expect("ok");
+    let defaults = mars_config::Interfaces::default();
+    assert_eq!(
+        serde_json::to_value(&cfg.interfaces).expect("ser composed"),
+        serde_json::to_value(&defaults).expect("ser default")
+    );
+}
+
+#[test]
+fn interfaces_from_cluster_only() {
+    let svc = svc_with(vec!["kf_postgis".into()], None);
+    let mut cluster = minimal_cluster();
+    cluster.spec.defaults.interfaces = Some(json!({ "wfs": { "enabled": true } }));
+    let cfg = compose_config(&svc, &cluster, minimal_def()).expect("ok");
+    assert!(cfg.interfaces.wfs.enabled);
+}
+
+#[test]
+fn interfaces_from_service_only() {
+    let mut svc = svc_with(vec!["kf_postgis".into()], None);
+    svc.spec.interfaces = Some(json!({ "wfs": { "enabled": true } }));
+    let cluster = minimal_cluster();
+    let cfg = compose_config(&svc, &cluster, minimal_def()).expect("ok");
+    assert!(cfg.interfaces.wfs.enabled);
+}
+
+#[test]
+fn interfaces_service_overrides_cluster() {
+    // whole-value overwrite: cluster's wms-enabled is replaced by the service
+    // overlay, which only carries wfs-enabled (so wms is absent / default).
+    let mut svc = svc_with(vec!["kf_postgis".into()], None);
+    svc.spec.interfaces = Some(json!({
+        "wms": { "enabled": false },
+        "wfs": { "enabled": true }
+    }));
+    let mut cluster = minimal_cluster();
+    cluster.spec.defaults.interfaces = Some(json!({
+        "wms": { "enabled": true },
+        "wfs": { "enabled": false }
+    }));
+    let cfg = compose_config(&svc, &cluster, minimal_def()).expect("ok");
+    let wms_enabled = cfg.interfaces.wms.as_ref().is_some_and(|w| w.enabled);
+    assert!(!wms_enabled, "wms should be disabled after whole-value overwrite");
+    assert!(cfg.interfaces.wfs.enabled);
+}
+
+#[test]
+fn interfaces_invalid_json_errors_typed() {
+    let svc = svc_with(vec!["kf_postgis".into()], None);
+    let mut cluster = minimal_cluster();
+    cluster.spec.defaults.interfaces = Some(json!({ "wfs": "not-an-object" }));
+    let err = compose_config(&svc, &cluster, minimal_def()).expect_err("bad interfaces");
+    assert!(
+        matches!(
+            err,
+            ComposeError::InvalidClusterField {
+                field: "interfaces",
+                target: "Interfaces",
+                ..
+            }
+        ),
+        "{err:?}"
+    );
+}
+
+#[test]
 fn malformed_source_catalog_entry_surfaces_typed_error() {
     // 'type' on a postgis source is required by SourceBackend's tag.
     let cluster = cluster_with(MarsServiceClusterSpec {
