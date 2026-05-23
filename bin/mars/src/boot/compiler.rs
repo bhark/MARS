@@ -5,11 +5,14 @@
 use std::net::SocketAddr;
 use std::str::FromStr;
 use std::sync::Arc;
+use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow};
 use mars_bin_shared::{build_pg_source, build_sources, build_store_and_publisher};
 use mars_compiler::{Compiler, Deps as CompilerDeps};
 use mars_config::Config;
+use mars_http::ReadyGate;
+use mars_store::ManifestStore;
 use tokio_util::sync::CancellationToken;
 
 use crate::boot::runtime;
@@ -27,16 +30,22 @@ pub(crate) async fn run(cfg: Arc<Config>, shutdown: CancellationToken, metrics_h
     let metrics = mars_observability::Metrics::new().context("init metrics")?;
     let (store, publisher) = build_store_and_publisher(&cfg, &metrics)?;
 
+    let ready_gate = ReadyGate::new();
     let metrics_task = if metrics_http {
         let listen = resolve_metrics_listen(&cfg)?;
         let metrics = metrics.clone();
+        let ready = ready_gate.clone();
         let shutdown = shutdown.clone();
         Some(tokio::spawn(async move {
-            mars_http::serve_metrics_only(mars_http::ServerConfig { listen }, metrics, shutdown).await
+            mars_http::serve_metrics_only(mars_http::ServerConfig { listen }, metrics, ready, shutdown).await
         }))
     } else {
         None
     };
+
+    // flip /readyz to 200 once a manifest exists in the store; the gate is
+    // sticky (compiler is a singleton so it never re-becomes unready).
+    let readiness_task = tokio::spawn(watch_first_publish(publisher.clone(), ready_gate, shutdown.clone()));
 
     // Compiler::new takes Config by value; clone out of the Arc once at handoff.
     let compiler = Compiler::new(
@@ -69,7 +78,32 @@ pub(crate) async fn run(cfg: Arc<Config>, shutdown: CancellationToken, metrics_h
             Err(e) => tracing::warn!(error = %e, "compiler metrics listener panicked"),
         }
     }
+    if let Err(e) = readiness_task.await {
+        tracing::warn!(error = %e, "compiler readiness watcher panicked");
+    }
     compiler_result
+}
+
+/// Poll the manifest store until it reports a published manifest, then flip
+/// the gate to 200 on /readyz. Transient store errors are logged and
+/// retried on the same cadence; readiness simply stays 503 in the meantime.
+/// Exits early on shutdown.
+async fn watch_first_publish(publisher: Arc<dyn ManifestStore>, ready: ReadyGate, shutdown: CancellationToken) {
+    const POLL: Duration = Duration::from_secs(2);
+    loop {
+        match publisher.current().await {
+            Ok(Some(_)) => {
+                ready.set_ready();
+                return;
+            }
+            Ok(None) => {}
+            Err(e) => tracing::debug!(error = %e, "compiler readiness: store poll failed"),
+        }
+        tokio::select! {
+            _ = shutdown.cancelled() => return,
+            _ = tokio::time::sleep(POLL) => {}
+        }
+    }
 }
 
 pub(crate) async fn run_all_in_one(cfg: Arc<Config>, shutdown: CancellationToken) -> Result<()> {

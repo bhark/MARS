@@ -98,7 +98,7 @@ pub use capabilities_cache::{
 pub use config::{InterfacesConfig, ServerConfig};
 pub use errors::*;
 pub use handlers::*;
-pub use metrics_only::serve_metrics_only;
+pub use metrics_only::{ReadyGate, serve_metrics_only};
 pub use middleware::*;
 pub use ogc::features::handlers::*;
 pub use ogc::maps::handlers::*;

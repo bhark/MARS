@@ -1,10 +1,13 @@
-//! Slim HTTP listener exposing only `/metrics` and `/healthz`.
+//! Slim HTTP listener exposing `/metrics`, `/healthz`, and `/readyz`.
 //!
 //! Used by sidecar-style binaries (the compiler) that have no manifest
 //! semantics but still publish a Prometheus registry. The full router lives
-//! in `lib.rs` and stays attached to a `Runtime`; this listener takes only a
-//! `Metrics` handle, so it can run wherever a `mars_observability::Metrics`
-//! is available.
+//! in `lib.rs` and stays attached to a `Runtime`; this listener only needs
+//! a `Metrics` handle and a `ReadyGate`, so it can run wherever those two
+//! values are available.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use axum::Router;
 use axum::extract::State;
@@ -19,24 +22,60 @@ use crate::HttpError;
 use crate::config::ServerConfig;
 use crate::handlers::encode_metrics_response;
 
-pub(crate) fn router(metrics: Metrics) -> Router {
+/// Lock-free flag the embedder flips once the sidecar's "ready" condition
+/// is met (e.g. the compiler has published at least one manifest). The HTTP
+/// `/readyz` handler reads it on every probe.
+#[derive(Clone, Default)]
+pub struct ReadyGate(Arc<AtomicBool>);
+
+impl ReadyGate {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn set_ready(&self) {
+        self.0.store(true, Ordering::Release);
+    }
+
+    pub fn is_ready(&self) -> bool {
+        self.0.load(Ordering::Acquire)
+    }
+}
+
+#[derive(Clone)]
+struct AppState {
+    metrics: Metrics,
+    ready: ReadyGate,
+}
+
+pub(crate) fn router(metrics: Metrics, ready: ReadyGate) -> Router {
     Router::new()
         .route("/metrics", get(handle_metrics))
         .route("/healthz", get(|| async { (StatusCode::OK, "ok") }))
-        .with_state(metrics)
+        .route("/readyz", get(handle_ready))
+        .with_state(AppState { metrics, ready })
 }
 
-async fn handle_metrics(State(metrics): State<Metrics>) -> Response {
-    encode_metrics_response(&metrics)
+async fn handle_metrics(State(state): State<AppState>) -> Response {
+    encode_metrics_response(&state.metrics)
+}
+
+async fn handle_ready(State(state): State<AppState>) -> (StatusCode, &'static str) {
+    if state.ready.is_ready() {
+        (StatusCode::OK, "ok")
+    } else {
+        (StatusCode::SERVICE_UNAVAILABLE, "not ready")
+    }
 }
 
 /// Bind the slim metrics router and serve until `shutdown` fires.
 pub async fn serve_metrics_only(
     cfg: ServerConfig,
     metrics: Metrics,
+    ready: ReadyGate,
     shutdown: CancellationToken,
 ) -> Result<(), HttpError> {
-    let app = router(metrics);
+    let app = router(metrics, ready);
     // see lib.rs::serve for why TCP_NODELAY matters here.
     let listener = tokio::net::TcpListener::bind(cfg.listen)
         .await

@@ -291,6 +291,31 @@ fn build_exposes_metrics_container_port_and_healthz_probe() {
 }
 
 #[test]
+fn build_exposes_readiness_probe_against_metrics_port() {
+    let cr = test_support::cr("demo", "svc-ns");
+    let kids = build(
+        &cr,
+        "deadbeef",
+        false,
+        test_support::TEST_IMAGE,
+        &[],
+        test_support::owner_ref(),
+    )
+    .unwrap();
+    let container = &test_support::pod_spec(&kids.deployment).containers[0];
+    let probe = container.readiness_probe.as_ref().unwrap();
+    let http_get = probe.http_get.as_ref().unwrap();
+    assert_eq!(http_get.path.as_deref(), Some("/readyz"));
+    let port_name = match &http_get.port {
+        k8s_openapi::apimachinery::pkg::util::intstr::IntOrString::String(s) => s.as_str(),
+        _ => panic!("expected named port"),
+    };
+    assert_eq!(port_name, "metrics");
+    assert_eq!(probe.period_seconds, Some(10));
+    assert_eq!(probe.failure_threshold, Some(3));
+}
+
+#[test]
 fn build_respects_user_overridden_metrics_port() {
     let mut cr = test_support::cr("demo", "svc-ns");
     cr.spec.compiler.service.port = 9100;

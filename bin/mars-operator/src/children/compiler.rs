@@ -160,6 +160,18 @@ pub(crate) fn build(
         failure_threshold: Some(6),
         ..Default::default()
     };
+    // readiness flips to 200 once the compiler observes a published manifest
+    // in the store; until then `kubectl rollout status` blocks meaningfully.
+    let probe_readiness = Probe {
+        http_get: Some(HTTPGetAction {
+            path: Some("/readyz".into()),
+            port: IntOrString::String("metrics".into()),
+            ..Default::default()
+        }),
+        period_seconds: Some(10),
+        failure_threshold: Some(3),
+        ..Default::default()
+    };
 
     let container = Container {
         name: "compiler".into(),
@@ -182,6 +194,7 @@ pub(crate) fn build(
             ..Default::default()
         }]),
         liveness_probe: Some(probe_liveness),
+        readiness_probe: Some(probe_readiness),
         resources: cr.spec.compiler.resources.as_ref().map(resource_requirements),
         security_context: Some(container_security_context()),
         volume_mounts: Some(mounts),

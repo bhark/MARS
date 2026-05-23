@@ -5,12 +5,12 @@ use axum::http::{Request, StatusCode, header};
 use mars_observability::Metrics;
 use tower::ServiceExt;
 
-use super::router;
+use super::{ReadyGate, router};
 
 #[tokio::test]
 async fn healthz_ok() {
     let metrics = Metrics::new().unwrap();
-    let app = router(metrics);
+    let app = router(metrics, ReadyGate::new());
     let resp = app
         .oneshot(Request::builder().uri("/healthz").body(Body::empty()).unwrap())
         .await
@@ -27,7 +27,7 @@ async fn metrics_emits_prometheus_text() {
         mars_observability::render_stage::PARSE,
         std::time::Duration::from_millis(1),
     );
-    let app = router(metrics);
+    let app = router(metrics, ReadyGate::new());
     let resp = app
         .oneshot(Request::builder().uri("/metrics").body(Body::empty()).unwrap())
         .await
@@ -41,14 +41,20 @@ async fn metrics_emits_prometheus_text() {
 }
 
 #[tokio::test]
-async fn readyz_not_declared() {
-    // the slim router intentionally omits /readyz - the compiler has no
-    // manifest semantics to gate on.
+async fn readyz_503_until_gate_flipped() {
     let metrics = Metrics::new().unwrap();
-    let app = router(metrics);
+    let ready = ReadyGate::new();
+    let app = router(metrics, ready.clone());
+    let resp = app
+        .clone()
+        .oneshot(Request::builder().uri("/readyz").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::SERVICE_UNAVAILABLE);
+    ready.set_ready();
     let resp = app
         .oneshot(Request::builder().uri("/readyz").body(Body::empty()).unwrap())
         .await
         .unwrap();
-    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+    assert_eq!(resp.status(), StatusCode::OK);
 }
