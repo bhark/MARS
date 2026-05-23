@@ -189,7 +189,7 @@ pub async fn handle_ogc_styles_style_doc(
         }
         let parsed = match ogc::parse_get_style_path(&style_id, q.f.as_deref()) {
             Ok(p) => p,
-            Err(e) => return ogc_styles_error_response(&e),
+            Err(e) => return ogc_styles_error_response(&state.metrics, &e),
         };
         let Some(rs) = state.runtime.current_state() else {
             return ogc_styles_runtime_error_response(&RuntimeError::NotReady);
@@ -203,7 +203,7 @@ pub async fn handle_ogc_styles_style_doc(
             // existence-leak protection: 404 without the underlying reason
             // (denied-by-allowlist and id-absent collapse to the same shape).
             Err(mars_ogc_styles::OgcStylesError::StyleNotFound(id)) => return ogc_styles_style_not_found(&id),
-            Err(e) => return ogc_styles_error_response(&e),
+            Err(e) => return ogc_styles_error_response(&state.metrics, &e),
         };
         let body = match ogc::build_style_doc_json(cfg, &resolved.style_id) {
             Some(b) => b,

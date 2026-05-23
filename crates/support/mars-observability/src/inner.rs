@@ -48,6 +48,13 @@ pub(crate) struct MetricsInner {
     /// `MetricsOptions::per_layer_render_histogram` is `false`; the metric is
     /// not registered at all so it is absent from `/metrics`.
     pub(crate) layer_render_seconds: Option<HistogramVec>,
+    pub(crate) wms_error_total: IntCounterVec,
+    pub(crate) wmts_error_total: IntCounterVec,
+    pub(crate) wfs_error_total: IntCounterVec,
+    pub(crate) ogc_features_error_total: IntCounterVec,
+    pub(crate) ogc_maps_error_total: IntCounterVec,
+    pub(crate) ogc_tiles_error_total: IntCounterVec,
+    pub(crate) ogc_styles_error_total: IntCounterVec,
 }
 
 impl Metrics {
@@ -87,6 +94,15 @@ impl Metrics {
             compiler_binding_rebuild_failures,
             compiler_binding_rebuild_duration,
         } = build_compiler_metrics(&registry)?;
+        let ProtocolErrorMetrics {
+            wms_error_total,
+            wmts_error_total,
+            wfs_error_total,
+            ogc_features_error_total,
+            ogc_maps_error_total,
+            ogc_tiles_error_total,
+            ogc_styles_error_total,
+        } = build_protocol_error_metrics(&registry)?;
         let RenderMetrics {
             render_feature_unstyled,
             adapter_error_total,
@@ -142,9 +158,71 @@ impl Metrics {
                 render_pages_per_request,
                 render_response_bytes,
                 layer_render_seconds,
+                wms_error_total,
+                wmts_error_total,
+                wfs_error_total,
+                ogc_features_error_total,
+                ogc_maps_error_total,
+                ogc_tiles_error_total,
+                ogc_styles_error_total,
             }),
         })
     }
+}
+
+struct ProtocolErrorMetrics {
+    wms_error_total: IntCounterVec,
+    wmts_error_total: IntCounterVec,
+    wfs_error_total: IntCounterVec,
+    ogc_features_error_total: IntCounterVec,
+    ogc_maps_error_total: IntCounterVec,
+    ogc_tiles_error_total: IntCounterVec,
+    ogc_styles_error_total: IntCounterVec,
+}
+
+fn build_protocol_error_metrics(registry: &Registry) -> Result<ProtocolErrorMetrics, ObservabilityError> {
+    fn one(registry: &Registry, name: &str, help: &str) -> Result<IntCounterVec, ObservabilityError> {
+        let c = IntCounterVec::new(Opts::new(name, help), &["code"])?;
+        registry.register(Box::new(c.clone()))?;
+        Ok(c)
+    }
+    Ok(ProtocolErrorMetrics {
+        wms_error_total: one(
+            registry,
+            metrics::WMS_ERROR_TOTAL,
+            "total WMS protocol errors labeled by error-variant code",
+        )?,
+        wmts_error_total: one(
+            registry,
+            metrics::WMTS_ERROR_TOTAL,
+            "total WMTS protocol errors labeled by error-variant code",
+        )?,
+        wfs_error_total: one(
+            registry,
+            metrics::WFS_ERROR_TOTAL,
+            "total WFS protocol errors labeled by error-variant code",
+        )?,
+        ogc_features_error_total: one(
+            registry,
+            metrics::OGC_FEATURES_ERROR_TOTAL,
+            "total OGC API Features protocol errors labeled by error-variant code",
+        )?,
+        ogc_maps_error_total: one(
+            registry,
+            metrics::OGC_MAPS_ERROR_TOTAL,
+            "total OGC API Maps protocol errors labeled by error-variant code",
+        )?,
+        ogc_tiles_error_total: one(
+            registry,
+            metrics::OGC_TILES_ERROR_TOTAL,
+            "total OGC API Tiles protocol errors labeled by error-variant code",
+        )?,
+        ogc_styles_error_total: one(
+            registry,
+            metrics::OGC_STYLES_ERROR_TOTAL,
+            "total OGC API Styles protocol errors labeled by error-variant code",
+        )?,
+    })
 }
 
 // per-domain construction DTOs: scoped to this file, exist only so the

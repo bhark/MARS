@@ -405,6 +405,44 @@ impl Metrics {
             .observe(n as f64);
     }
 
+    /// Increment the per-protocol error counter. `code` MUST be a stable,
+    /// bounded-cardinality short string - the snake_case variant name of the
+    /// protocol's error enum. Free-form strings (raw user input, `to_string`
+    /// output) MUST NOT be passed here.
+    pub fn inc_wms_error(&self, code: &str) {
+        self.inner.wms_error_total.with_label_values(&[code]).inc();
+    }
+
+    /// See [`Self::inc_wms_error`].
+    pub fn inc_wmts_error(&self, code: &str) {
+        self.inner.wmts_error_total.with_label_values(&[code]).inc();
+    }
+
+    /// See [`Self::inc_wms_error`].
+    pub fn inc_wfs_error(&self, code: &str) {
+        self.inner.wfs_error_total.with_label_values(&[code]).inc();
+    }
+
+    /// See [`Self::inc_wms_error`].
+    pub fn inc_ogc_features_error(&self, code: &str) {
+        self.inner.ogc_features_error_total.with_label_values(&[code]).inc();
+    }
+
+    /// See [`Self::inc_wms_error`].
+    pub fn inc_ogc_maps_error(&self, code: &str) {
+        self.inner.ogc_maps_error_total.with_label_values(&[code]).inc();
+    }
+
+    /// See [`Self::inc_wms_error`].
+    pub fn inc_ogc_tiles_error(&self, code: &str) {
+        self.inner.ogc_tiles_error_total.with_label_values(&[code]).inc();
+    }
+
+    /// See [`Self::inc_wms_error`].
+    pub fn inc_ogc_styles_error(&self, code: &str) {
+        self.inner.ogc_styles_error_total.with_label_values(&[code]).inc();
+    }
+
     /// Encode the current registry as Prometheus text exposition format.
     pub fn encode_text(&self) -> Result<String, ObservabilityError> {
         let encoder = TextEncoder::new();

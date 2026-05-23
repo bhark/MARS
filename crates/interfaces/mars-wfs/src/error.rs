@@ -85,3 +85,23 @@ impl mars_ows_common::OwsParseError for WfsError {
         Self::InvalidParam { name, reason }
     }
 }
+
+impl WfsError {
+    /// Bounded-cardinality snake_case variant name suitable as a metric
+    /// label value. Stable wire surface for dashboards.
+    #[must_use]
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::MissingParam(_) => "missing_param",
+            Self::InvalidParam { .. } => "invalid_param",
+            Self::NotImplemented { .. } => "not_implemented",
+            Self::UnsupportedVersion { .. } => "unsupported_version",
+            Self::UnknownTypeName { .. } => "unknown_type_name",
+            Self::RasterOnlyType { .. } => "raster_only_type",
+            Self::OperationNotPermitted { .. } => "operation_not_permitted",
+            Self::UnsupportedFormat { .. } => "unsupported_format",
+            Self::FilterParseError { .. } => "filter_parse_error",
+            Self::Backend { .. } => "backend",
+        }
+    }
+}

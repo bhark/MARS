@@ -9,7 +9,8 @@ use super::{wfs_error_response, wfs_service_unavailable};
 
 #[tokio::test]
 async fn missing_param_is_400_with_exception_report() {
-    let resp = wfs_error_response(WfsVersion::V200, &WfsError::MissingParam("typeNames"));
+    let metrics = mars_observability::Metrics::new().unwrap();
+    let resp = wfs_error_response(WfsVersion::V200, &metrics, &WfsError::MissingParam("typeNames"));
     assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
     let body = String::from_utf8(to_bytes(resp.into_body(), 1 << 16).await.unwrap().to_vec()).unwrap();
     assert!(body.contains("ExceptionReport"));
@@ -20,8 +21,10 @@ async fn missing_param_is_400_with_exception_report() {
 
 #[tokio::test]
 async fn unknown_type_is_404() {
+    let metrics = mars_observability::Metrics::new().unwrap();
     let resp = wfs_error_response(
         WfsVersion::V200,
+        &metrics,
         &WfsError::UnknownTypeName {
             type_name: "ghost".into(),
         },

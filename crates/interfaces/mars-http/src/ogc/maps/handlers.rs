@@ -420,13 +420,13 @@ async fn render_map(
         CollectionsSource::Path(id) => vec![id.to_owned()],
         CollectionsSource::Kvp => match ogc::parse_collections_kvp(&kvp) {
             Ok(v) => v,
-            Err(e) => return ogc_maps_error_response(&e),
+            Err(e) => return ogc_maps_error_response(&state.metrics, &e),
         },
     };
     let collection_refs: Vec<&str> = owned.iter().map(String::as_str).collect();
     let parsed = match ogc::parse_get_map(&collection_refs, style_id, &kvp) {
         Ok(p) => p,
-        Err(e) => return ogc_maps_error_response(&e),
+        Err(e) => return ogc_maps_error_response(&state.metrics, &e),
     };
     let Some(rs) = state.runtime.current_state() else {
         return ogc_maps_runtime_error_response(&RuntimeError::NotReady);
@@ -441,7 +441,7 @@ async fn render_map(
     let bgcolor = parsed.bgcolor;
     let resolved = match ogc::resolve_get_map(parsed, &state.ogc_maps_cfg, cfg) {
         Ok(r) => r,
-        Err(e) => return ogc_maps_error_response(&e),
+        Err(e) => return ogc_maps_error_response(&state.metrics, &e),
     };
     let plan = resolved.plan;
     let fmt = plan.format;

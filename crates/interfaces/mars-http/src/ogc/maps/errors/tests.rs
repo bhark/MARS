@@ -19,7 +19,10 @@ async fn body_bytes(resp: axum::response::Response) -> Vec<u8> {
 
 #[tokio::test]
 async fn missing_param_carries_stable_type_uri() {
-    let resp = ogc_maps_error_response(&OgcMapsError::MissingParam("bbox"));
+    let resp = ogc_maps_error_response(
+        &mars_observability::Metrics::new().unwrap(),
+        &OgcMapsError::MissingParam("bbox"),
+    );
     assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
     assert_eq!(
         resp.headers().get(header::CONTENT_TYPE).unwrap(),
@@ -35,10 +38,13 @@ async fn missing_param_carries_stable_type_uri() {
 
 #[tokio::test]
 async fn invalid_param_carries_stable_type_uri() {
-    let resp = ogc_maps_error_response(&OgcMapsError::InvalidParam {
-        name: "width",
-        reason: "negative".into(),
-    });
+    let resp = ogc_maps_error_response(
+        &mars_observability::Metrics::new().unwrap(),
+        &OgcMapsError::InvalidParam {
+            name: "width",
+            reason: "negative".into(),
+        },
+    );
     let body = body_json(resp).await;
     assert_eq!(
         body.get("type").and_then(Value::as_str),
@@ -48,10 +54,13 @@ async fn invalid_param_carries_stable_type_uri() {
 
 #[tokio::test]
 async fn style_not_found_carries_stable_type_uri() {
-    let resp = ogc_maps_error_response(&OgcMapsError::StyleNotFound {
-        collection: "demo".into(),
-        style: "vintage".into(),
-    });
+    let resp = ogc_maps_error_response(
+        &mars_observability::Metrics::new().unwrap(),
+        &OgcMapsError::StyleNotFound {
+            collection: "demo".into(),
+            style: "vintage".into(),
+        },
+    );
     assert_eq!(resp.status(), StatusCode::NOT_FOUND);
     let body = body_json(resp).await;
     assert_eq!(
@@ -62,7 +71,10 @@ async fn style_not_found_carries_stable_type_uri() {
 
 #[tokio::test]
 async fn unsupported_media_type_carries_stable_type_uri() {
-    let resp = ogc_maps_error_response(&OgcMapsError::UnsupportedMediaType("xyz".into()));
+    let resp = ogc_maps_error_response(
+        &mars_observability::Metrics::new().unwrap(),
+        &OgcMapsError::UnsupportedMediaType("xyz".into()),
+    );
     let body = body_json(resp).await;
     assert_eq!(
         body.get("type").and_then(Value::as_str),
@@ -86,10 +98,13 @@ async fn collection_not_found_helper_uses_stable_type_uri() {
 #[tokio::test]
 async fn denied_operation_indistinguishable_from_absent_collection() {
     let layer_id = "secret";
-    let denied = ogc_maps_error_response(&OgcMapsError::OperationNotPermitted {
-        layer: LayerId::new(layer_id),
-        op: ServiceOp::OgcMapsGetMap,
-    });
+    let denied = ogc_maps_error_response(
+        &mars_observability::Metrics::new().unwrap(),
+        &OgcMapsError::OperationNotPermitted {
+            layer: LayerId::new(layer_id),
+            op: ServiceOp::OgcMapsGetMap,
+        },
+    );
     let absent = ogc_maps_collection_not_found(layer_id);
 
     assert_eq!(denied.status(), absent.status());
@@ -109,7 +124,10 @@ async fn denied_operation_indistinguishable_from_absent_collection() {
 
 #[tokio::test]
 async fn too_many_collections_carries_stable_type_uri() {
-    let resp = ogc_maps_error_response(&OgcMapsError::TooManyCollections { got: 12, max: 8 });
+    let resp = ogc_maps_error_response(
+        &mars_observability::Metrics::new().unwrap(),
+        &OgcMapsError::TooManyCollections { got: 12, max: 8 },
+    );
     assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
     let body = body_json(resp).await;
     assert_eq!(
@@ -124,7 +142,10 @@ async fn too_many_collections_carries_stable_type_uri() {
 #[tokio::test]
 async fn collection_not_found_variant_matches_helper() {
     let id = "demo";
-    let from_variant = ogc_maps_error_response(&OgcMapsError::CollectionNotFound(id.into()));
+    let from_variant = ogc_maps_error_response(
+        &mars_observability::Metrics::new().unwrap(),
+        &OgcMapsError::CollectionNotFound(id.into()),
+    );
     let from_helper = ogc_maps_collection_not_found(id);
     assert_eq!(from_variant.status(), from_helper.status());
     let v = body_bytes(from_variant).await;

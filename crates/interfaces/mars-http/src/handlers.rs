@@ -14,6 +14,13 @@ use crate::{
     wmts_error_response, wmts_runtime_error_response,
 };
 
+// `Accept` participates in WMS/WMTS KVP format negotiation (see
+// `negotiate_default_format`); responses whose content-type depends on it
+// must advertise that to shared caches.
+fn insert_vary_accept(h: &mut HeaderMap) {
+    h.insert(header::VARY, HeaderValue::from_static("accept"));
+}
+
 pub async fn handle_wms(
     State(state): State<AppState>,
     Extension(public): Extension<ResolvedPublicUrl>,
@@ -42,7 +49,7 @@ pub async fn handle_wms(
             Ok(r) => r,
             // recover the version from the raw query so the error response
             // is tagged with the version the client appeared to request.
-            Err(e) => return wms_error_response(mars_wms::version_for_error_response(&raw), e),
+            Err(e) => return wms_error_response(mars_wms::version_for_error_response(&raw), &state.metrics, e),
         };
 
         match parsed {
@@ -55,6 +62,7 @@ pub async fn handle_wms(
                     Ok(bytes) => {
                         let mut h = HeaderMap::new();
                         h.insert(header::CONTENT_TYPE, HeaderValue::from_static(mime));
+                        insert_vary_accept(&mut h);
                         (StatusCode::OK, h, bytes).into_response()
                     }
                     Err(e) => runtime_error_response(version, e, &plan, exceptions, &state.runtime),
@@ -66,6 +74,7 @@ pub async fn handle_wms(
                     Ok(bytes) => {
                         let mut h = HeaderMap::new();
                         h.insert(header::CONTENT_TYPE, HeaderValue::from_static(mime));
+                        insert_vary_accept(&mut h);
                         (StatusCode::OK, h, bytes).into_response()
                     }
                     Err(e) => wms_runtime_xml_response_plain(version, e, "GetLegendGraphic"),
@@ -119,7 +128,7 @@ pub async fn handle_wmts(
 
         let parsed = match mars_wmts::parse_request(&raw, &state.wmts_cfg) {
             Ok(r) => r,
-            Err(e) => return wmts_error_response(e),
+            Err(e) => return wmts_error_response(&state.metrics, e),
         };
 
         match parsed {
@@ -130,6 +139,7 @@ pub async fn handle_wmts(
                     Ok(bytes) => {
                         let mut h = HeaderMap::new();
                         h.insert(header::CONTENT_TYPE, HeaderValue::from_static(mime));
+                        insert_vary_accept(&mut h);
                         (StatusCode::OK, h, bytes).into_response()
                     }
                     Err(e) => wmts_runtime_error_response(e, &plan),
@@ -158,16 +168,19 @@ pub async fn handle_wmts_rest(
         let (x, ext) = match x_ext.rsplit_once('.') {
             Some((x, ext)) if !x.is_empty() && !ext.is_empty() => (x, ext),
             _ => {
-                return wmts_error_response(mars_wmts::WmtsError::InvalidParam {
-                    name: "format",
-                    reason: format!("expected `<TileCol>.<ext>`, got `{x_ext}`"),
-                });
+                return wmts_error_response(
+                    &state.metrics,
+                    mars_wmts::WmtsError::InvalidParam {
+                        name: "format",
+                        reason: format!("expected `<TileCol>.<ext>`, got `{x_ext}`"),
+                    },
+                );
             }
         };
 
         let plan = match mars_wmts::parse_rest_get_tile(&layer, &style, &tms, &z, &y, x, ext, &state.wmts_cfg) {
             Ok(p) => p,
-            Err(e) => return wmts_error_response(e),
+            Err(e) => return wmts_error_response(&state.metrics, e),
         };
         let mime = plan.format.mime();
         match state.runtime.render(&plan).await {

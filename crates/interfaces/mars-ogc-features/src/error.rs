@@ -54,3 +54,22 @@ impl mars_ows_common::OwsParseError for OgcFeaturesError {
         Self::InvalidParam { name, reason }
     }
 }
+
+impl OgcFeaturesError {
+    /// Bounded-cardinality snake_case variant name suitable as a metric
+    /// label value. Stable wire surface for dashboards.
+    #[must_use]
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::MissingParam(_) => "missing_param",
+            Self::InvalidParam { .. } => "invalid_param",
+            Self::CollectionNotFound(_) => "collection_not_found",
+            Self::FeatureNotFound { .. } => "feature_not_found",
+            Self::RasterOnlyCollection { .. } => "raster_only_collection",
+            Self::UnsupportedMediaType(_) => "unsupported_media_type",
+            Self::FilterParseError { .. } => "filter_parse_error",
+            Self::NotImplemented { .. } => "not_implemented",
+            Self::OperationNotPermitted { .. } => "operation_not_permitted",
+        }
+    }
+}

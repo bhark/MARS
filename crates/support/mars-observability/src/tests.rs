@@ -146,6 +146,34 @@ fn layer_render_histogram_present_when_enabled() {
 }
 
 #[test]
+fn per_protocol_error_counters_register_and_increment() {
+    let m = Metrics::new().unwrap();
+    m.inc_wms_error("missing_param");
+    m.inc_wmts_error("invalid_param");
+    m.inc_wfs_error("unsupported_format");
+    m.inc_ogc_features_error("filter_parse_error");
+    m.inc_ogc_maps_error("style_not_found");
+    m.inc_ogc_tiles_error("tile_matrix_set_not_found");
+    m.inc_ogc_styles_error("style_not_found");
+    let text = m.encode_text().unwrap();
+    for needle in [
+        "mars_wms_error_total",
+        "mars_wmts_error_total",
+        "mars_wfs_error_total",
+        "mars_ogc_features_error_total",
+        "mars_ogc_maps_error_total",
+        "mars_ogc_tiles_error_total",
+        "mars_ogc_styles_error_total",
+    ] {
+        assert!(text.contains(needle), "missing {needle}:\n{text}");
+    }
+    // sample label values land in the exposition.
+    assert!(text.contains("code=\"missing_param\""), "{text}");
+    assert!(text.contains("code=\"filter_parse_error\""), "{text}");
+    assert!(text.contains("code=\"tile_matrix_set_not_found\""), "{text}");
+}
+
+#[test]
 fn features_metric_names_are_stable() {
     // dashboards depend on these exact strings; treat them as public api.
     assert_eq!(metrics::FEATURES_REQUESTS_TOTAL, "mars_features_requests_total");

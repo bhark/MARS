@@ -5,6 +5,7 @@
 
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use mars_observability::Metrics;
 use mars_ogc_features::OgcFeaturesError;
 use serde::Serialize;
 use utoipa::ToSchema;
@@ -30,7 +31,8 @@ pub(crate) struct ProblemDetails {
 }
 
 /// Map [`OgcFeaturesError`] to a `problem+json` response.
-pub(crate) fn ogc_features_error_response(err: &OgcFeaturesError) -> Response {
+pub(crate) fn ogc_features_error_response(metrics: &Metrics, err: &OgcFeaturesError) -> Response {
+    metrics.inc_ogc_features_error(err.code());
     // existence-leak protection: denied / raster-only collapse to the same
     // 404 shape a plain absent-collection produces.
     match err {

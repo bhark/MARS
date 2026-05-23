@@ -46,7 +46,7 @@ pub async fn handle_wfs(
 
         let (version, parsed) = match parse_request(&raw, &state.wfs_cfg) {
             Ok(r) => r,
-            Err(e) => return wfs_error_response(version_for_error_response(&raw), &e),
+            Err(e) => return wfs_error_response(version_for_error_response(&raw), &state.metrics, &e),
         };
 
         match parsed {
@@ -58,12 +58,14 @@ pub async fn handle_wfs(
             WfsRequest::GetFeature(params) => get_feature(state.clone(), version, params).await,
             WfsRequest::GetPropertyValue(_) => wfs_error_response(
                 version,
+                &state.metrics,
                 &mars_wfs::WfsError::NotImplemented {
                     what: "GetPropertyValue".to_owned(),
                 },
             ),
             WfsRequest::ListStoredQueries | WfsRequest::DescribeStoredQueries(_) => wfs_error_response(
                 version,
+                &state.metrics,
                 &mars_wfs::WfsError::NotImplemented {
                     what: "stored queries".to_owned(),
                 },
@@ -85,7 +87,7 @@ fn describe_feature_type(state: &AppState, version: WfsVersion, type_names: &[St
     };
     match mars_wfs::describe_feature_type_xsd(cfg, &rs.manifest, type_names) {
         Ok(xsd) => xml_response(StatusCode::OK, xsd),
-        Err(e) => wfs_error_response(version, &e),
+        Err(e) => wfs_error_response(version, &state.metrics, &e),
     }
 }
 
@@ -102,7 +104,7 @@ async fn get_feature(state: AppState, version: WfsVersion, params: mars_wfs::Get
 
     let resolved: ResolvedGetFeature = match resolve_get_feature(params, cfg, &state.wfs_cfg) {
         Ok(r) => r,
-        Err(e) => return wfs_error_response(version, &e),
+        Err(e) => return wfs_error_response(version, &state.metrics, &e),
     };
 
     let Some(feature_source) = state.feature_source.as_ref() else {
@@ -125,13 +127,14 @@ async fn get_feature(state: AppState, version: WfsVersion, params: mars_wfs::Get
     for q in &resolved.queries {
         let (binding, native_crs) = match resolve_port_binding(cfg, &q.layer) {
             Ok(b) => b,
-            Err(e) => return wfs_error_response(version, &e),
+            Err(e) => return wfs_error_response(version, &state.metrics, &e),
         };
         let page = match feature_source.query_items(&binding, &q.query).await {
             Ok(p) => p,
             Err(e) => {
                 return wfs_error_response(
                     version,
+                    &state.metrics,
                     &mars_wfs::WfsError::Backend {
                         what: "query_items",
                         reason: e.to_string(),
@@ -149,6 +152,7 @@ async fn get_feature(state: AppState, version: WfsVersion, params: mars_wfs::Get
             Err(detail) => {
                 return wfs_error_response(
                     version,
+                    &state.metrics,
                     &mars_wfs::WfsError::Backend {
                         what: "reproject",
                         reason: detail,

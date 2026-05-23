@@ -5,6 +5,7 @@
 
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use mars_observability::Metrics;
 use mars_ogc_styles::OgcStylesError;
 use mars_runtime::RuntimeError;
 use serde::Serialize;
@@ -37,7 +38,8 @@ pub(crate) struct ProblemDetails {
 }
 
 /// Map [`OgcStylesError`] to a `problem+json` response.
-pub(crate) fn ogc_styles_error_response(err: &OgcStylesError) -> Response {
+pub(crate) fn ogc_styles_error_response(metrics: &Metrics, err: &OgcStylesError) -> Response {
+    metrics.inc_ogc_styles_error(err.code());
     if let OgcStylesError::StyleNotFound(id) = err {
         return ogc_styles_style_not_found(id);
     }

@@ -39,6 +39,20 @@ impl mars_ows_common::OwsParseError for WmtsError {
     }
 }
 
+impl WmtsError {
+    /// Bounded-cardinality snake_case variant name suitable as a metric
+    /// label value. Stable wire surface for dashboards.
+    #[must_use]
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::MissingParam(_) => "missing_param",
+            Self::InvalidParam { .. } => "invalid_param",
+            Self::NotImplemented { .. } => "not_implemented",
+            Self::OperationNotPermitted { .. } => "operation_not_permitted",
+        }
+    }
+}
+
 /// hard upper bound on absolute bbox coordinates to prevent infinite cell
 /// enumeration from astronomical computed values (mirrors the WMS guard).
 const DEFAULT_MAX_BBOX_COORD: f64 = 1e9;

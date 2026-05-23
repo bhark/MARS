@@ -131,6 +131,20 @@ pub mod metrics {
     /// in any of those axes.
     pub const RENDER_RESPONSE_BYTES: &str = "mars_render_response_bytes";
 
+    /// Per-protocol error counters keyed by `code` (the snake_case variant
+    /// name of the protocol's error enum). Splits today's coarse
+    /// `mars_request_total{status="4xx"}` bucket into actionable categories
+    /// (e.g. `missing_param` vs `unsupported_format` vs `filter_parse_error`)
+    /// so a spike in one bucket does not get lost in the aggregate. Label
+    /// cardinality is bounded by the enum surface.
+    pub const WMS_ERROR_TOTAL: &str = "mars_wms_error_total";
+    pub const WMTS_ERROR_TOTAL: &str = "mars_wmts_error_total";
+    pub const WFS_ERROR_TOTAL: &str = "mars_wfs_error_total";
+    pub const OGC_FEATURES_ERROR_TOTAL: &str = "mars_ogc_features_error_total";
+    pub const OGC_MAPS_ERROR_TOTAL: &str = "mars_ogc_maps_error_total";
+    pub const OGC_TILES_ERROR_TOTAL: &str = "mars_ogc_tiles_error_total";
+    pub const OGC_STYLES_ERROR_TOTAL: &str = "mars_ogc_styles_error_total";
+
     /// Counter labelled by `op` (see [`super::features_op`]), `collection`,
     /// and `status` (see [`super::status_class`]) tracking WFS + OGC API
     /// Features requests. One label vocabulary across both protocols so a

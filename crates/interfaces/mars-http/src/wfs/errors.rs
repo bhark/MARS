@@ -4,13 +4,15 @@
 
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use mars_observability::Metrics;
 use mars_wfs::{WfsError, WfsVersion, exception};
 
 const XML: &str = "application/xml; charset=utf-8";
 
 /// Map a [`WfsError`] to a 4xx/5xx XML response carrying an OWS
 /// ExceptionReport tagged with `version`.
-pub(crate) fn wfs_error_response(version: WfsVersion, err: &WfsError) -> Response {
+pub(crate) fn wfs_error_response(version: WfsVersion, metrics: &Metrics, err: &WfsError) -> Response {
+    metrics.inc_wfs_error(err.code());
     let status = status_for(err);
     let (code, locator) = exception::error_to_code(err);
     let xml = exception::exception_report(version, code, locator, &err.to_string());

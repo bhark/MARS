@@ -228,11 +228,11 @@ pub async fn handle_ogc_features_items(
         let raw = raw_query.unwrap_or_default();
         let path = match ogc::parse_items_path(&collection_id) {
             Ok(p) => p,
-            Err(e) => return ogc_features_error_response(&e),
+            Err(e) => return ogc_features_error_response(&state.metrics, &e),
         };
         let query = match ogc::parse_items_query(&raw) {
             Ok(q) => q,
-            Err(e) => return ogc_features_error_response(&e),
+            Err(e) => return ogc_features_error_response(&state.metrics, &e),
         };
         let Some(rs) = state.runtime.current_state() else {
             return ogc_features_service_unavailable("service not ready");
@@ -244,7 +244,7 @@ pub async fn handle_ogc_features_items(
         let base = public.url.join("/ogc/features");
         let resolved = match ogc::resolve_items(&path, query, cfg, &state.ogc_features_cfg, &base) {
             Ok(r) => r,
-            Err(e) => return ogc_features_error_response(&e),
+            Err(e) => return ogc_features_error_response(&state.metrics, &e),
         };
 
         let Some(feature_source) = state.feature_source.as_ref() else {
@@ -261,9 +261,12 @@ pub async fn handle_ogc_features_items(
             Ok(p) => p,
             Err(e) => {
                 tracing::error!(error = %e, "ogc_features query_items failed");
-                return ogc_features_error_response(&ogc::OgcFeaturesError::NotImplemented {
-                    what: format!("feature backend: {e}"),
-                });
+                return ogc_features_error_response(
+                    &state.metrics,
+                    &ogc::OgcFeaturesError::NotImplemented {
+                        what: format!("feature backend: {e}"),
+                    },
+                );
             }
         };
         let _query_duration = started.elapsed();
@@ -272,9 +275,12 @@ pub async fn handle_ogc_features_items(
             Ok(r) => r,
             Err(detail) => {
                 tracing::error!(detail, "ogc_features reproject failed");
-                return ogc_features_error_response(&ogc::OgcFeaturesError::NotImplemented {
-                    what: format!("reproject: {detail}"),
-                });
+                return ogc_features_error_response(
+                    &state.metrics,
+                    &ogc::OgcFeaturesError::NotImplemented {
+                        what: format!("reproject: {detail}"),
+                    },
+                );
             }
         };
 
@@ -321,11 +327,11 @@ pub async fn handle_ogc_features_item(
         let raw = raw_query.unwrap_or_default();
         let path = match ogc::parse_item_path(&collection_id, &feature_id) {
             Ok(p) => p,
-            Err(e) => return ogc_features_error_response(&e),
+            Err(e) => return ogc_features_error_response(&state.metrics, &e),
         };
         let query = match ogc::parse_items_query(&raw) {
             Ok(q) => q,
-            Err(e) => return ogc_features_error_response(&e),
+            Err(e) => return ogc_features_error_response(&state.metrics, &e),
         };
         let Some(rs) = state.runtime.current_state() else {
             return ogc_features_service_unavailable("service not ready");
@@ -336,7 +342,7 @@ pub async fn handle_ogc_features_item(
         };
         let resolved = match ogc::resolve_item(&path, query.format, cfg, &state.ogc_features_cfg) {
             Ok(r) => r,
-            Err(e) => return ogc_features_error_response(&e),
+            Err(e) => return ogc_features_error_response(&state.metrics, &e),
         };
 
         let Some(feature_source) = state.feature_source.as_ref() else {
@@ -358,9 +364,12 @@ pub async fn handle_ogc_features_item(
             Ok(None) => return ogc_features_feature_not_found(&collection_id, &feature_id),
             Err(e) => {
                 tracing::error!(error = %e, "ogc_features get_item failed");
-                return ogc_features_error_response(&ogc::OgcFeaturesError::NotImplemented {
-                    what: format!("feature backend: {e}"),
-                });
+                return ogc_features_error_response(
+                    &state.metrics,
+                    &ogc::OgcFeaturesError::NotImplemented {
+                        what: format!("feature backend: {e}"),
+                    },
+                );
             }
         };
 
@@ -369,9 +378,12 @@ pub async fn handle_ogc_features_item(
             Ok(r) => r,
             Err(detail) => {
                 tracing::error!(detail, "ogc_features reproject failed");
-                return ogc_features_error_response(&ogc::OgcFeaturesError::NotImplemented {
-                    what: format!("reproject: {detail}"),
-                });
+                return ogc_features_error_response(
+                    &state.metrics,
+                    &ogc::OgcFeaturesError::NotImplemented {
+                        what: format!("reproject: {detail}"),
+                    },
+                );
             }
         };
         let row = match rows.into_iter().next() {

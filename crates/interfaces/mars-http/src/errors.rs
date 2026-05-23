@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use mars_observability::Metrics;
 use mars_runtime::{RenderPlan, Runtime, RuntimeError};
 use mars_wms::{ExceptionsFormat, WmsError, WmsVersion};
 use mars_wmts::WmtsError;
@@ -30,7 +31,8 @@ fn wms_exception_response(version: WmsVersion, exc: EdgeException) -> Response {
     resp
 }
 
-pub fn wms_error_response(version: WmsVersion, e: WmsError) -> Response {
+pub fn wms_error_response(version: WmsVersion, metrics: &Metrics, e: WmsError) -> Response {
+    metrics.inc_wms_error(e.code());
     let exc = match e {
         WmsError::MissingParam(name) => EdgeException {
             status: StatusCode::BAD_REQUEST,
@@ -135,7 +137,8 @@ fn wmts_exception_response(exc: EdgeException) -> Response {
     resp
 }
 
-pub fn wmts_error_response(e: WmtsError) -> Response {
+pub fn wmts_error_response(metrics: &Metrics, e: WmtsError) -> Response {
+    metrics.inc_wmts_error(e.code());
     let exc = match e {
         WmtsError::MissingParam(name) => EdgeException {
             status: StatusCode::BAD_REQUEST,

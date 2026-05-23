@@ -19,7 +19,10 @@ async fn body_bytes(resp: axum::response::Response) -> Vec<u8> {
 
 #[tokio::test]
 async fn missing_param_carries_stable_type_uri() {
-    let resp = ogc_tiles_error_response(&OgcTilesError::MissingParam("f"));
+    let resp = ogc_tiles_error_response(
+        &mars_observability::Metrics::new().unwrap(),
+        &OgcTilesError::MissingParam("f"),
+    );
     assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
     assert_eq!(
         resp.headers().get(header::CONTENT_TYPE).unwrap(),
@@ -35,10 +38,13 @@ async fn missing_param_carries_stable_type_uri() {
 
 #[tokio::test]
 async fn invalid_param_carries_stable_type_uri() {
-    let resp = ogc_tiles_error_response(&OgcTilesError::InvalidParam {
-        name: "bbox",
-        reason: "bad".into(),
-    });
+    let resp = ogc_tiles_error_response(
+        &mars_observability::Metrics::new().unwrap(),
+        &OgcTilesError::InvalidParam {
+            name: "bbox",
+            reason: "bad".into(),
+        },
+    );
     let body = body_json(resp).await;
     assert_eq!(
         body.get("type").and_then(Value::as_str),
@@ -48,7 +54,10 @@ async fn invalid_param_carries_stable_type_uri() {
 
 #[tokio::test]
 async fn unsupported_media_type_carries_stable_type_uri() {
-    let resp = ogc_tiles_error_response(&OgcTilesError::UnsupportedMediaType("xyz".into()));
+    let resp = ogc_tiles_error_response(
+        &mars_observability::Metrics::new().unwrap(),
+        &OgcTilesError::UnsupportedMediaType("xyz".into()),
+    );
     let body = body_json(resp).await;
     assert_eq!(
         body.get("type").and_then(Value::as_str),
@@ -58,7 +67,10 @@ async fn unsupported_media_type_carries_stable_type_uri() {
 
 #[tokio::test]
 async fn not_implemented_carries_stable_type_uri() {
-    let resp = ogc_tiles_error_response(&OgcTilesError::NotImplemented { what: "tbd".into() });
+    let resp = ogc_tiles_error_response(
+        &mars_observability::Metrics::new().unwrap(),
+        &OgcTilesError::NotImplemented { what: "tbd".into() },
+    );
     let body = body_json(resp).await;
     assert_eq!(
         body.get("type").and_then(Value::as_str),
@@ -92,10 +104,13 @@ async fn tms_not_found_helper_uses_stable_type_uri() {
 #[tokio::test]
 async fn denied_operation_indistinguishable_from_absent_collection() {
     let layer_id = "secret";
-    let denied = ogc_tiles_error_response(&OgcTilesError::OperationNotPermitted {
-        layer: LayerId::new(layer_id),
-        op: ServiceOp::OgcTilesGetCollection,
-    });
+    let denied = ogc_tiles_error_response(
+        &mars_observability::Metrics::new().unwrap(),
+        &OgcTilesError::OperationNotPermitted {
+            layer: LayerId::new(layer_id),
+            op: ServiceOp::OgcTilesGetCollection,
+        },
+    );
     let absent = ogc_tiles_collection_not_found(layer_id);
 
     assert_eq!(denied.status(), absent.status());
@@ -118,7 +133,10 @@ async fn denied_operation_indistinguishable_from_absent_collection() {
 #[tokio::test]
 async fn collection_not_found_variant_matches_helper() {
     let id = "demo";
-    let from_variant = ogc_tiles_error_response(&OgcTilesError::CollectionNotFound(id.into()));
+    let from_variant = ogc_tiles_error_response(
+        &mars_observability::Metrics::new().unwrap(),
+        &OgcTilesError::CollectionNotFound(id.into()),
+    );
     let from_helper = ogc_tiles_collection_not_found(id);
     assert_eq!(from_variant.status(), from_helper.status());
     let v = body_bytes(from_variant).await;

@@ -5,6 +5,7 @@
 
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use mars_observability::Metrics;
 use mars_ogc_maps::OgcMapsError;
 use mars_runtime::RuntimeError;
 use serde::Serialize;
@@ -41,7 +42,8 @@ pub(crate) struct ProblemDetails {
 /// Note: `OperationNotPermitted` collapses to a 404 with the same shape as
 /// an absent collection so denied-vs-absent cannot be distinguished on the
 /// wire. The internal variant is retained for logs and metrics.
-pub(crate) fn ogc_maps_error_response(err: &OgcMapsError) -> Response {
+pub(crate) fn ogc_maps_error_response(metrics: &Metrics, err: &OgcMapsError) -> Response {
+    metrics.inc_ogc_maps_error(err.code());
     match err {
         OgcMapsError::OperationNotPermitted { layer, .. } => {
             return ogc_maps_collection_not_found(layer.as_str());

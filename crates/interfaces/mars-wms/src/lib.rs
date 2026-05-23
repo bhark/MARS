@@ -53,6 +53,22 @@ impl mars_ows_common::OwsParseError for WmsError {
     }
 }
 
+impl WmsError {
+    /// Bounded-cardinality snake_case variant name suitable as a metric
+    /// label value. Stable wire surface for dashboards.
+    #[must_use]
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::MissingParam(_) => "missing_param",
+            Self::InvalidParam { .. } => "invalid_param",
+            Self::NotImplemented { .. } => "not_implemented",
+            Self::OperationNotPermitted { .. } => "operation_not_permitted",
+            Self::StyleNotDefined { .. } => "style_not_defined",
+            Self::InvalidDimensionValue { .. } => "invalid_dimension_value",
+        }
+    }
+}
+
 /// hard upper bound on image dimensions to prevent oom from malicious
 /// width / height parameters.
 const DEFAULT_MAX_IMAGE_DIMENSION: u32 = 8192;

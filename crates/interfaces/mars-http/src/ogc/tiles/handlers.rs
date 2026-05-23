@@ -432,13 +432,13 @@ pub async fn handle_ogc_tiles_get_tile(
         let kvp = parse_kvp(raw_query.as_deref().unwrap_or(""));
         let parsed = match ogc::parse_get_tile_path(&collection_id, &tms_id, &z, &row, &col, &kvp) {
             Ok(p) => p,
-            Err(e) => return ogc_tiles_error_response(&e),
+            Err(e) => return ogc_tiles_error_response(&state.metrics, &e),
         };
         let row_u = parsed.tilerow;
         let col_u = parsed.tilecol;
         let resolved = match ogc::resolve_get_tile(parsed, &state.ogc_tiles_cfg) {
             Ok(r) => r,
-            Err(e) => return ogc_tiles_error_response(&e),
+            Err(e) => return ogc_tiles_error_response(&state.metrics, &e),
         };
         let plan = resolved.plan;
         let fmt = plan.format;
