@@ -6,8 +6,13 @@ use super::collections::{Collection, Collections, Extent, SpatialExtent};
 use super::conformance::ConformanceDeclaration;
 use super::landing::LandingPage;
 use super::links::Link;
-use crate::media::{MEDIA_JSON, MEDIA_OPENAPI_JSON, MEDIA_PROBLEM_JSON};
-use crate::rels::{REL_CONFORMANCE, REL_DATA, REL_SELF, REL_SERVICE_DESC};
+use crate::media::{
+    MEDIA_CQL2_JSON, MEDIA_CQL2_TEXT, MEDIA_GEOJSON, MEDIA_GML32, MEDIA_HTML, MEDIA_JSON, MEDIA_OPENAPI_JSON,
+    MEDIA_PROBLEM_JSON,
+};
+use crate::rels::{
+    REL_CONFORMANCE, REL_DATA, REL_FEATURES, REL_ITEMS, REL_QUERYABLES, REL_SCHEMA, REL_SELF, REL_SERVICE_DESC,
+};
 
 fn to_value<T: serde::Serialize>(v: &T) -> Value {
     serde_json::to_value(v).unwrap()
@@ -96,4 +101,17 @@ fn rel_and_media_constants_match_spec_strings() {
     assert_eq!(MEDIA_JSON, "application/json");
     assert_eq!(MEDIA_PROBLEM_JSON, "application/problem+json");
     assert!(MEDIA_OPENAPI_JSON.contains("openapi+json"));
+
+    // features-family rels
+    assert_eq!(REL_ITEMS, "items");
+    assert_eq!(REL_FEATURES, "http://www.opengis.net/def/rel/ogc/1.0/features");
+    assert_eq!(REL_QUERYABLES, "http://www.opengis.net/def/rel/ogc/1.0/queryables");
+    assert_eq!(REL_SCHEMA, "http://www.opengis.net/def/rel/ogc/1.0/schema");
+
+    // features-family media types
+    assert_eq!(MEDIA_GEOJSON, "application/geo+json");
+    assert_eq!(MEDIA_GML32, "application/gml+xml;version=3.2");
+    assert_eq!(MEDIA_HTML, "text/html");
+    assert_eq!(MEDIA_CQL2_TEXT, "application/query-cql-text");
+    assert_eq!(MEDIA_CQL2_JSON, "application/query-cql-json");
 }

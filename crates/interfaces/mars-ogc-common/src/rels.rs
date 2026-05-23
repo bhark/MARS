@@ -9,6 +9,8 @@ pub const REL_SELF: &str = "self";
 pub const REL_ALTERNATE: &str = "alternate";
 /// IANA-registered rel pointing to an item / collection entry.
 pub const REL_ITEM: &str = "item";
+/// IANA-registered rel: link from a collection to its items.
+pub const REL_ITEMS: &str = "items";
 
 /// OGC: link to the API service description (OpenAPI doc).
 pub const REL_SERVICE_DESC: &str = "service-desc";
@@ -25,3 +27,10 @@ pub const REL_STYLESHEET: &str = "stylesheet";
 /// here so non-Maps crates can cross-link to a Maps endpoint without taking
 /// a dep on `mars-ogc-maps`.
 pub const REL_MAP: &str = "http://www.opengis.net/def/rel/ogc/1.0/map";
+
+/// OGC: link from a collection to its OGC API - Features endpoint.
+pub const REL_FEATURES: &str = "http://www.opengis.net/def/rel/ogc/1.0/features";
+/// OGC: link to the queryables descriptor for a feature collection.
+pub const REL_QUERYABLES: &str = "http://www.opengis.net/def/rel/ogc/1.0/queryables";
+/// OGC: link to the schema document for a feature collection.
+pub const REL_SCHEMA: &str = "http://www.opengis.net/def/rel/ogc/1.0/schema";
