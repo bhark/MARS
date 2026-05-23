@@ -16,6 +16,12 @@ pub struct Interfaces {
     /// OGC API - Tiles endpoint config.
     #[serde(default)]
     pub ogc_tiles: Option<OgcTilesConfig>,
+    /// OGC API - Maps endpoint config.
+    #[serde(default)]
+    pub ogc_maps: Option<OgcMapsConfig>,
+    /// OGC API - Styles endpoint config.
+    #[serde(default)]
+    pub ogc_styles: Option<OgcStylesConfig>,
     /// Final tile cache config.
     #[serde(default)]
     pub tile_cache: Option<TileCacheConfig>,
@@ -151,6 +157,59 @@ fn default_tile_max_age() -> u64 {
 
 fn default_metadata_max_age() -> u64 {
     300
+}
+
+/// OGC API - Maps endpoint configuration. Modern dynamic-viewport sibling of
+/// WMS GetMap; shares the `RenderPlan` path but exposes the OGC API request
+/// shape with independent format / dimension / cache toggles.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct OgcMapsConfig {
+    /// Whether the endpoint is mounted.
+    pub enabled: bool,
+    /// Supported MIME formats.
+    #[serde(default)]
+    pub formats: Vec<String>,
+    /// MIME format used when a request omits `f=`. Must also appear in
+    /// `formats` when set.
+    #[serde(default)]
+    pub default_format: Option<String>,
+    /// When true and a request omits `f=`, the edge negotiates `image/webp`
+    /// whenever the `Accept` header advertises it and webp is in `formats`.
+    #[serde(default)]
+    pub prefer_webp_when_accepted: bool,
+    /// Maximum width or height in pixels per request. Adapter default applies
+    /// when unset.
+    #[serde(default)]
+    pub max_image_dimension: Option<u32>,
+    /// Maximum `width * height` per request. Adapter default applies when
+    /// unset.
+    #[serde(default)]
+    pub max_pixels: Option<u64>,
+    /// `Cache-Control: max-age=...` value on map image responses.
+    #[serde(default = "default_tile_max_age")]
+    pub map_cache_max_age_seconds: u64,
+    /// `Cache-Control: max-age=...` value on metadata responses.
+    #[serde(default = "default_metadata_max_age")]
+    pub metadata_cache_max_age_seconds: u64,
+}
+
+/// OGC API - Styles endpoint configuration. Exposes `Config.styles` as
+/// discoverable resources; render paths are unaffected (styles drive layer
+/// classes, not their own endpoints).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct OgcStylesConfig {
+    /// Whether the endpoint is mounted.
+    pub enabled: bool,
+    /// Allowlist of style ids surfaced to clients. Empty = expose every style
+    /// defined in `Config.styles`.
+    #[serde(default)]
+    pub exposed_styles: Vec<String>,
+    /// `Cache-Control: max-age=...` value on metadata responses (the only
+    /// response kind this protocol serves).
+    #[serde(default = "default_metadata_max_age")]
+    pub metadata_cache_max_age_seconds: u64,
 }
 
 /// Final tile cache configuration.
