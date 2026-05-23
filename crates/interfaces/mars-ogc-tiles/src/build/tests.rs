@@ -527,3 +527,163 @@ fn ordered_axes_for_projected_metric_is_x_y() {
     let v = build_tilematrixset_json(&c, "https://x/ogc/tiles", "X").unwrap();
     assert_eq!(v["orderedAxes"], serde_json::json!(["X", "Y"]));
 }
+
+// --- dimension extents on /collections + /collections/{id} ---------------
+
+fn cfg_with_time_layer() -> mars_config::Config {
+    let yaml = r#"
+service: { name: t, title: "T", abstract: "", contact_email: ops@x }
+sources:
+  - { id: default, type: postgis, dsn: "postgres://x", native_crs: EPSG:25832 }
+artifacts:
+  store: { type: fs, path: /tmp }
+  cache: { path: /tmp/c, max_size: 1GiB }
+scales:
+  bands: [{ name: hi, max_denom_exclusive: 25000 }]
+interfaces: {}
+reprojection:
+  allowlist: [EPSG:25832]
+layers:
+  - name: temporal
+    title: "Temporal Layer"
+    type: polygon
+    sources:
+      - { kind: postgis_table, from: t, geometry_column: g }
+"#;
+    serde_yaml_ng::from_str(yaml).unwrap()
+}
+
+fn manifest_with_time(layer: &str, instants_ms: &[i64]) -> Manifest {
+    use std::collections::{BTreeMap, BTreeSet};
+    use mars_types::{
+        DimensionDeclaration, DimensionName, DimensionValue, LayerDimensionMetadata, LayerId, ResolveMode,
+    };
+    let mut m = Manifest::empty(0, "t");
+    let mut buckets: BTreeSet<DimensionValue> = BTreeSet::new();
+    for ms in instants_ms {
+        buckets.insert(DimensionValue::Instant(*ms));
+    }
+    let mut available = BTreeMap::new();
+    available.insert(DimensionName::Time, buckets);
+    let meta = LayerDimensionMetadata {
+        dimensions: vec![DimensionDeclaration {
+            name: DimensionName::Time,
+            unit: "ISO8601".into(),
+            default: DimensionValue::Instant(*instants_ms.first().unwrap_or(&0)),
+            resolve: ResolveMode::Floor,
+        }],
+        available_buckets: available,
+    };
+    m.dimension_metadata.insert(LayerId::new(layer), meta);
+    m
+}
+
+#[test]
+fn collection_emits_temporal_extent_from_manifest() {
+    let c = cfg_with_time_layer();
+    // arbitrary instants: 2025-01-01T00:00:00Z and 2026-06-01T00:00:00Z.
+    let m = manifest_with_time("temporal", &[1735689600000, 1780617600000]);
+    let v = build_collection_json(&c, &m, "https://x/ogc/tiles", "temporal").unwrap();
+    let temporal = v["extent"]["temporal"].as_object().expect("temporal extent");
+    let interval = temporal["interval"].as_array().unwrap();
+    assert_eq!(interval.len(), 1);
+    let pair = interval[0].as_array().unwrap();
+    assert_eq!(pair[0].as_str().unwrap(), "2025-01-01T00:00:00Z");
+    // 1780617600000 ms = 2026-06-05T00:00:00Z; preserved exactly via format_ms_as_iso8601.
+    assert_eq!(pair[1].as_str().unwrap(), "2026-06-05T00:00:00Z");
+    let trs = temporal["trs"].as_str().unwrap();
+    assert!(trs.contains("ISO-8601"), "trs: {trs}");
+}
+
+#[test]
+fn collection_emits_no_temporal_extent_when_buckets_empty() {
+    use std::collections::{BTreeMap, BTreeSet};
+    use mars_types::{
+        DimensionDeclaration, DimensionName, DimensionValue, LayerDimensionMetadata, LayerId, ResolveMode,
+    };
+    let c = cfg_with_time_layer();
+    let mut m = Manifest::empty(0, "t");
+    let mut available: BTreeMap<DimensionName, BTreeSet<DimensionValue>> = BTreeMap::new();
+    available.insert(DimensionName::Time, BTreeSet::new());
+    let meta = LayerDimensionMetadata {
+        dimensions: vec![DimensionDeclaration {
+            name: DimensionName::Time,
+            unit: "ISO8601".into(),
+            default: DimensionValue::Instant(0),
+            resolve: ResolveMode::Floor,
+        }],
+        available_buckets: available,
+    };
+    m.dimension_metadata.insert(LayerId::new("temporal"), meta);
+    let v = build_collection_json(&c, &m, "https://x/ogc/tiles", "temporal").unwrap();
+    let extent = v.get("extent");
+    // extent may exist (because of spatial), or be missing entirely; temporal must be absent.
+    if let Some(e) = extent
+        && e.is_object()
+    {
+        assert!(e.get("temporal").is_none() || e["temporal"].is_null());
+    }
+}
+
+#[test]
+fn collection_emits_elevation_interval_extent() {
+    use std::collections::{BTreeMap, BTreeSet};
+    use mars_types::{
+        DimensionDeclaration, DimensionName, DimensionValue, LayerDimensionMetadata, LayerId, ResolveMode,
+    };
+    let c = cfg_with_time_layer();
+    let mut buckets: BTreeSet<DimensionValue> = BTreeSet::new();
+    buckets.insert(DimensionValue::number(0.0).unwrap());
+    buckets.insert(DimensionValue::number(100.0).unwrap());
+    buckets.insert(DimensionValue::number(500.0).unwrap());
+    let mut available = BTreeMap::new();
+    available.insert(DimensionName::Elevation, buckets);
+    let meta = LayerDimensionMetadata {
+        dimensions: vec![DimensionDeclaration {
+            name: DimensionName::Elevation,
+            unit: "m".into(),
+            default: DimensionValue::number(0.0).unwrap(),
+            resolve: ResolveMode::Nearest,
+        }],
+        available_buckets: available,
+    };
+    let mut m = Manifest::empty(0, "t");
+    m.dimension_metadata.insert(LayerId::new("temporal"), meta);
+    let v = build_collection_json(&c, &m, "https://x/ogc/tiles", "temporal").unwrap();
+    let elev = &v["extent"]["elevation"];
+    let interval = elev["interval"].as_array().unwrap();
+    assert_eq!(interval[0].as_str().unwrap(), "0");
+    assert_eq!(interval[1].as_str().unwrap(), "500");
+}
+
+#[test]
+fn collection_emits_custom_text_values_extent() {
+    use std::collections::{BTreeMap, BTreeSet};
+    use mars_types::{
+        DimensionDeclaration, DimensionName, DimensionValue, LayerDimensionMetadata, LayerId, ResolveMode,
+    };
+    let c = cfg_with_time_layer();
+    let mut buckets: BTreeSet<DimensionValue> = BTreeSet::new();
+    buckets.insert(DimensionValue::Text("red".into()));
+    buckets.insert(DimensionValue::Text("blue".into()));
+    let mut available = BTreeMap::new();
+    available.insert(DimensionName::Custom("band".into()), buckets);
+    let meta = LayerDimensionMetadata {
+        dimensions: vec![DimensionDeclaration {
+            name: DimensionName::Custom("band".into()),
+            unit: String::new(),
+            default: DimensionValue::Text("red".into()),
+            resolve: ResolveMode::Nearest,
+        }],
+        available_buckets: available,
+    };
+    let mut m = Manifest::empty(0, "t");
+    m.dimension_metadata.insert(LayerId::new("temporal"), meta);
+    let v = build_collection_json(&c, &m, "https://x/ogc/tiles", "temporal").unwrap();
+    let band = &v["extent"]["band"];
+    let values = band["values"].as_array().unwrap();
+    let strs: Vec<&str> = values.iter().filter_map(Value::as_str).collect();
+    // sorted BTreeSet iteration ordering
+    assert!(strs.contains(&"blue") && strs.contains(&"red"));
+}
+
