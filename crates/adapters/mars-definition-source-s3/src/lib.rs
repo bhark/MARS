@@ -28,7 +28,7 @@ use bytes::Bytes;
 use flate2::read::GzDecoder;
 use futures_core::stream::BoxStream;
 use futures_util::StreamExt;
-use mars_definition_source::{Change, DefinitionModule, DefinitionSource, DefinitionSourceError};
+use mars_definition_source::{Change, DEFAULT_ENTRY, DefinitionModule, DefinitionSource, DefinitionSourceError};
 use object_store::aws::AmazonS3Builder;
 use object_store::path::Path as OsPath;
 use object_store::{ObjectStore as OsStore, ObjectStoreExt};
@@ -37,7 +37,6 @@ use tokio_stream::wrappers::ReceiverStream;
 use tracing::warn;
 
 const DEFAULT_INTERVAL: Duration = Duration::from_secs(60);
-const DEFAULT_ENTRY: &str = "service.cue";
 
 // gzip magic — RFC 1952 §2.3.1. Drives auto-detect between .tar and .tar.gz.
 const GZIP_MAGIC: [u8; 2] = [0x1f, 0x8b];

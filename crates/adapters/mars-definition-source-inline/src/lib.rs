@@ -15,18 +15,12 @@ use std::collections::BTreeMap;
 use async_trait::async_trait;
 use futures_core::stream::BoxStream;
 use futures_util::{StreamExt, stream};
-use mars_definition_source::{Change, DefinitionModule, DefinitionSource, DefinitionSourceError};
+use mars_definition_source::{Change, DEFAULT_ENTRY, DefinitionModule, DefinitionSource, DefinitionSourceError};
 
 // 16 hex chars = 64 bits of blake3. plenty for an inline payload that doesn't
 // churn; collision risk is irrelevant since revisions are only ever compared
 // for equality with the prior observed value on the same CR.
 const REVISION_HEX_LEN: usize = 16;
-
-// C.1 bridge: the CRD still carries `spec.definition.inline` as a single
-// string (the CRD reshape lands in C.3). We wrap it as a one-file module
-// keyed by `DEFAULT_ENTRY` so downstream consumers see the same shape they
-// will see from the multi-file adapters.
-const DEFAULT_ENTRY: &str = "service.cue";
 
 /// Adapter that wraps a fixed payload and serves it without I/O.
 #[derive(Debug, Clone)]

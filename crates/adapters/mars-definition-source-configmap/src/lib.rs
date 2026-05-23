@@ -27,9 +27,7 @@ use k8s_openapi::api::core::v1::ConfigMap;
 use kube::api::Api;
 use kube::runtime::WatchStreamExt;
 use kube::runtime::watcher::{self as kube_watcher, Config as WatcherConfig};
-use mars_definition_source::{Change, DefinitionModule, DefinitionSource, DefinitionSourceError};
-
-const DEFAULT_ENTRY: &str = "service.cue";
+use mars_definition_source::{Change, DEFAULT_ENTRY, DefinitionModule, DefinitionSource, DefinitionSourceError};
 
 /// Adapter that fetches a `RenderDefinition` from every key of a named ConfigMap.
 #[derive(Clone)]

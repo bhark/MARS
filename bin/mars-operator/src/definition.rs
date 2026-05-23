@@ -15,17 +15,13 @@ use std::time::Duration;
 use k8s_openapi::api::core::v1::Secret;
 use kube::api::Api;
 use mars_config::units;
-use mars_definition_source::DefinitionSource;
+use mars_definition_source::{DEFAULT_ENTRY, DefinitionSource};
 use mars_definition_source_configmap::ConfigMapDefinitionSource;
 use mars_definition_source_git::{GitAuth, GitConfigError, GitDefinitionSource, GitReference, TlsBundle};
 use mars_definition_source_inline::InlineDefinitionSource;
 use mars_definition_source_s3::{S3ConfigError, S3Credentials, S3DefinitionSource};
 
 use crate::crd::definition::{DefinitionSpec, GitRef, GitRevision, S3Ref};
-
-// module entry default; mirrors the configmap adapter's own DEFAULT_ENTRY
-// and the CRD documentation for `configMapRef.entry`.
-const DEFAULT_ENTRY: &str = "service.cue";
 
 /// Errors raised while translating a CRD `DefinitionSpec` into a live adapter.
 #[derive(Debug, thiserror::Error)]

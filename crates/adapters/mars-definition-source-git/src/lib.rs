@@ -43,7 +43,6 @@ mod fetch;
 pub use auth::{GitAuth, GitReference, TlsBundle};
 
 const DEFAULT_INTERVAL: Duration = Duration::from_secs(60);
-pub(crate) const DEFAULT_ENTRY: &str = "service.cue";
 
 // small channel: change events are coalesced by the poller (it only sends on
 // SHA delta), so a backed-up consumer at worst drops a few duplicates.

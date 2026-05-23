@@ -18,6 +18,12 @@ use std::collections::BTreeMap;
 use async_trait::async_trait;
 use futures_core::stream::BoxStream;
 
+/// Canonical name of the CUE evaluation entrypoint inside a
+/// [`DefinitionModule`]. Adapters that don't take an explicit `entry`
+/// hint from their config default to this filename so multi-file modules
+/// laid out by hand have a predictable seed.
+pub const DEFAULT_ENTRY: &str = "service.cue";
+
 /// Multi-file CUE module fetched from a backend, plus a backend-stable
 /// identity for the fetched revision.
 ///

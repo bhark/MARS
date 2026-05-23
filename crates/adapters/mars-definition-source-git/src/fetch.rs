@@ -8,11 +8,11 @@ use git2::cert::Cert;
 use git2::{
     CertificateCheckStatus, Cred, CredentialType, FetchOptions, ProxyOptions, Remote, RemoteCallbacks, Repository,
 };
-use mars_definition_source::{DefinitionModule, DefinitionSourceError};
+use mars_definition_source::{DEFAULT_ENTRY, DefinitionModule, DefinitionSourceError};
 use tempfile::TempDir;
 
 use crate::auth::{GitAuth, GitReference};
-use crate::{DEFAULT_ENTRY, Inner, map_git2_error, map_tls_io, write_secret_file};
+use crate::{Inner, map_git2_error, map_tls_io, write_secret_file};
 
 /// Full fetch + read. Creates a bare repo in a temp dir, fetches just the
 /// required refspec, resolves the target commit, walks the tree at `path`
