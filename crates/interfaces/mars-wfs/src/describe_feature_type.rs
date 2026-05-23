@@ -2,18 +2,17 @@
 //!
 //! Emits one `<xs:complexType name="...Type">` per requested vector layer,
 //! extending `gml:AbstractFeatureType` with one `<xs:element>` per attribute
-//! and a `geometry` element typed `gml:GeometryPropertyType`.
-//!
-//! Phase 1 limitation: `BindingMetadata` does not yet carry per-attribute
-//! SQL type info, so every attribute is emitted as `xs:string`. Lifting
-//! attribute types into the manifest is a follow-up flagged separately; the
-//! emitter is structured so that lift is local.
+//! and a `geometry` element typed `gml:GeometryPropertyType`. Per-attribute
+//! XSD types and nullability are sourced from `BindingMetadata.attribute_schemas`
+//! when the manifest carries hints; otherwise attributes fall back to a
+//! permissive `xs:anyType minOccurs="0" nillable="true"`.
 
+use std::collections::BTreeMap;
 use std::io::Cursor;
 
 use mars_config::{Config, Layer};
 use mars_ows_common::xml_err;
-use mars_types::{LayerId, Manifest};
+use mars_types::{AttrSchema, AttrTypeHint, BindingId, LayerId, Manifest};
 use quick_xml::Writer;
 use quick_xml::events::{BytesDecl, BytesEnd, BytesStart, Event};
 
@@ -26,11 +25,7 @@ const NS_WFS: &str = "http://www.opengis.net/wfs/2.0";
 /// Render the XSD schema for the requested feature types. An empty
 /// `type_names` slice describes every advertised type. Unknown / raster-only
 /// types reject with a typed error so the edge can format a clean exception.
-pub fn describe_feature_type_xsd(
-    cfg: &Config,
-    _manifest: &Manifest,
-    type_names: &[String],
-) -> Result<String, WfsError> {
+pub fn describe_feature_type_xsd(cfg: &Config, manifest: &Manifest, type_names: &[String]) -> Result<String, WfsError> {
     let layers: Vec<&Layer> = if type_names.is_empty() {
         cfg.layers.iter().filter(|l| is_vector_layer(l)).collect()
     } else {
@@ -74,7 +69,7 @@ pub fn describe_feature_type_xsd(
 
     for layer in &layers {
         write_feature_element(&mut w, layer)?;
-        write_feature_type(&mut w, layer)?;
+        write_feature_type(&mut w, layer, manifest)?;
     }
 
     w.write_event(Event::End(BytesEnd::new("xs:schema"))).map_err(xml_err)?;
@@ -95,7 +90,11 @@ fn write_feature_element<W: std::io::Write>(w: &mut Writer<W>, layer: &Layer) ->
     w.write_event(Event::Empty(el)).map_err(xml_err)
 }
 
-fn write_feature_type<W: std::io::Write>(w: &mut Writer<W>, layer: &Layer) -> Result<(), WfsError> {
+fn write_feature_type<W: std::io::Write>(
+    w: &mut Writer<W>,
+    layer: &Layer,
+    manifest: &Manifest,
+) -> Result<(), WfsError> {
     let type_name = format!("{}Type", layer.name.as_str());
     let mut ct = BytesStart::new("xs:complexType");
     ct.push_attribute(("name", type_name.as_str()));
@@ -114,11 +113,15 @@ fn write_feature_type<W: std::io::Write>(w: &mut Writer<W>, layer: &Layer) -> Re
     geom.push_attribute(("minOccurs", "0"));
     geom.push_attribute(("maxOccurs", "1"));
     w.write_event(Event::Empty(geom)).map_err(xml_err)?;
-    for attr in collect_attribute_names(layer) {
+    let schemas = collect_attribute_schemas(layer, manifest);
+    for schema in schemas {
         let mut e = BytesStart::new("xs:element");
-        e.push_attribute(("name", attr.as_str()));
-        e.push_attribute(("type", "xs:string"));
-        e.push_attribute(("minOccurs", "0"));
+        e.push_attribute(("name", schema.name.as_str()));
+        e.push_attribute(("type", xsd_type_for(schema.type_hint)));
+        if schema.nullable {
+            e.push_attribute(("minOccurs", "0"));
+            e.push_attribute(("nillable", "true"));
+        }
         e.push_attribute(("maxOccurs", "1"));
         w.write_event(Event::Empty(e)).map_err(xml_err)?;
     }
@@ -133,17 +136,71 @@ fn write_feature_type<W: std::io::Write>(w: &mut Writer<W>, layer: &Layer) -> Re
     Ok(())
 }
 
-fn collect_attribute_names(layer: &Layer) -> Vec<String> {
-    let mut seen = std::collections::BTreeSet::new();
+/// resolve each layer-declared attribute to its typed schema by joining
+/// against `BindingMetadata.attribute_schemas` for bindings that belong to
+/// this layer. attributes absent from the manifest (empty / stub manifests,
+/// or freshly added columns) fall back to `AttrSchema::unknown` so emitters
+/// always have a row to write.
+fn collect_attribute_schemas(layer: &Layer, manifest: &Manifest) -> Vec<AttrSchema> {
+    let mut by_name: BTreeMap<&str, AttrSchema> = BTreeMap::new();
+    for binding in &manifest.bindings {
+        if !binding_belongs_to_layer(&binding.binding_id, &layer.name) {
+            continue;
+        }
+        for s in &binding.attribute_schemas {
+            // first non-unknown wins; otherwise keep the first entry seen.
+            by_name
+                .entry(s.name.as_str())
+                .and_modify(|existing| {
+                    if existing.type_hint == AttrTypeHint::Unknown && s.type_hint != AttrTypeHint::Unknown {
+                        *existing = s.clone();
+                    }
+                })
+                .or_insert_with(|| s.clone());
+        }
+    }
     let mut out = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
     for binding in &layer.sources {
-        for a in &binding.attributes {
-            if seen.insert(a.clone()) {
-                out.push(a.clone());
+        for name in &binding.attributes {
+            if !seen.insert(name.clone()) {
+                continue;
             }
+            let schema = by_name
+                .get(name.as_str())
+                .cloned()
+                .unwrap_or_else(|| AttrSchema::unknown(name.clone()));
+            out.push(schema);
         }
     }
     out
+}
+
+/// xsd type lookup for each `AttrTypeHint` variant. `Uuid` maps to `xs:string`
+/// (pattern restriction omitted; uuid hex with hyphens is the de-facto wire
+/// form and xs:string is widely interoperable). `Unknown` maps to `xs:anyType`
+/// so consumers don't reject otherwise-valid payloads on hint absence.
+fn xsd_type_for(hint: AttrTypeHint) -> &'static str {
+    match hint {
+        AttrTypeHint::Bool => "xs:boolean",
+        AttrTypeHint::Int => "xs:long",
+        AttrTypeHint::Float => "xs:double",
+        AttrTypeHint::String | AttrTypeHint::Uuid => "xs:string",
+        AttrTypeHint::Bytes => "xs:base64Binary",
+        AttrTypeHint::Timestamp => "xs:dateTime",
+        AttrTypeHint::Date => "xs:date",
+        AttrTypeHint::Unknown => "xs:anyType",
+    }
+}
+
+/// heuristic association of a binding id to its owning layer. mirrors the
+/// loose check in `capabilities/v200.rs`; the compiler currently names
+/// bindings either after the layer or `<layer>.<idx>`, so this stays
+/// forward-compatible if the naming scheme changes.
+fn binding_belongs_to_layer(binding_id: &BindingId, layer: &LayerId) -> bool {
+    let bid = binding_id.as_str();
+    let lid = layer.as_str();
+    bid == lid || bid.starts_with(&format!("{lid}."))
 }
 
 fn is_vector_layer(layer: &Layer) -> bool {
