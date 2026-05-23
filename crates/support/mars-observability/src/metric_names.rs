@@ -174,6 +174,8 @@ pub mod adapter {
     pub const POSTGRES: &str = "postgres";
     pub const STORE_FS: &str = "store_fs";
     pub const STORE_S3: &str = "store_s3";
+    pub const STORE_GCS: &str = "store_gcs";
+    pub const STORE_AZURE: &str = "store_azure";
     pub const RENDER: &str = "render";
 }
 

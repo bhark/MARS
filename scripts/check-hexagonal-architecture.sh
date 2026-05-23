@@ -36,7 +36,7 @@ warn() {
 # workspace crate membership
 is_domain()   { [[ "$1" == "mars-types" || "$1" == "mars-grid" || "$1" == "mars-expr" || "$1" == "mars-style" || "$1" == "mars-artifact" ]]; }
 is_port()     { [[ "$1" == "mars-source" || "$1" == "mars-store" || "$1" == "mars-render-port" || "$1" == "mars-definition-source" || "$1" == "mars-features" ]]; }
-is_adapter()  { [[ "$1" == "mars-source-postgres" || "$1" == "mars-source-vectorfile" || "$1" == "mars-source-xyz" || "$1" == "mars-store-s3" || "$1" == "mars-store-fs" || "$1" == "mars-store-mbtiles" || "$1" == "mars-store-pmtiles" || "$1" == "mars-render" || "$1" == "mars-definition-source-inline" || "$1" == "mars-definition-source-configmap" || "$1" == "mars-definition-source-git" || "$1" == "mars-definition-source-s3" || "$1" == "mars-config-cue" || "$1" == "mars-style-sld" ]]; }
+is_adapter()  { [[ "$1" == "mars-source-postgres" || "$1" == "mars-source-vectorfile" || "$1" == "mars-source-xyz" || "$1" == "mars-store-s3" || "$1" == "mars-store-fs" || "$1" == "mars-store-mbtiles" || "$1" == "mars-store-pmtiles" || "$1" == "mars-store-gcs" || "$1" == "mars-render" || "$1" == "mars-definition-source-inline" || "$1" == "mars-definition-source-configmap" || "$1" == "mars-definition-source-git" || "$1" == "mars-definition-source-s3" || "$1" == "mars-config-cue" || "$1" == "mars-style-sld" ]]; }
 is_app()      { [[ "$1" == "mars-compiler" || "$1" == "mars-runtime" ]]; }
 is_interface(){ [[ "$1" == "mars-ows-common" || "$1" == "mars-wms" || "$1" == "mars-wmts" || "$1" == "mars-ogc-tiles" || "$1" == "mars-ogc-maps" || "$1" == "mars-ogc-styles" || "$1" == "mars-ogc-features" || "$1" == "mars-ogc-common" || "$1" == "mars-wfs" || "$1" == "mars-http" ]]; }
 is_support()  { [[ "$1" == "mars-config" || "$1" == "mars-observability" || "$1" == "mars-proj" || "$1" == "mars-text" ]]; }
@@ -174,7 +174,7 @@ echo "--- 3. adapter-specific methods outside adapter crates ---"
 for method in "read_current(" "manifests_dir(" "new_with_poll_interval("; do
     matches=$(grep -r "$method" crates/ bin/ --include="*.rs" 2>/dev/null) || true
     # keep only matches outside any manifest-store adapter crate
-    filtered=$(echo "$matches" | grep -v "crates/adapters/mars-store-fs/" | grep -v "crates/adapters/mars-store-s3/" || true)
+    filtered=$(echo "$matches" | grep -v "crates/adapters/mars-store-fs/" | grep -v "crates/adapters/mars-store-s3/" | grep -v "crates/adapters/mars-store-gcs/" | grep -v "crates/adapters/mars-store-azure/" || true)
     if [[ -n "$filtered" ]]; then
         warn "adapter-specific method '.$method' called outside a manifest-store adapter:"
         echo "$filtered" | sed 's/^/    /'

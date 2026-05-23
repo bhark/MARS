@@ -3586,6 +3586,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "mars-store-gcs"
+version = "0.0.0-dev"
+dependencies = [
+ "async-trait",
+ "bytes",
+ "futures-core",
+ "futures-util",
+ "mars-artifact",
+ "mars-observability",
+ "mars-store",
+ "mars-types",
+ "object_store",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "mars-store-mbtiles"
 version = "0.0.0-dev"
 dependencies = [
