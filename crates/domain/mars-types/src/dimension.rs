@@ -263,6 +263,15 @@ impl DimensionTuple {
         Some(format!("d{:016x}", self.fnv1a_64()))
     }
 
+    /// stable FNV-1a-64 hash of the canonical entries. the empty tuple maps
+    /// to the FNV offset basis - a stable, well-known value that is the
+    /// identity for dim-free lookups across both serialised and in-memory
+    /// page indices.
+    #[must_use]
+    pub fn hash(&self) -> DimensionTupleHash {
+        DimensionTupleHash(self.fnv1a_64())
+    }
+
     fn fnv1a_64(&self) -> u64 {
         const OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
         const PRIME: u64 = 0x0000_0100_0000_01b3;
@@ -285,6 +294,28 @@ impl DimensionTuple {
             h = h.wrapping_mul(PRIME);
         }
         h
+    }
+}
+
+/// stable hash of a `DimensionTuple` suitable as a HashMap key on the runtime
+/// hot path. derived from the same FNV-1a-64 that drives `dim_segment()` so
+/// the in-memory page index aligns with the on-disk key layout. the empty
+/// tuple maps to the FNV offset basis - the identity used by dim-free
+/// (binding, level) lookups.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct DimensionTupleHash(pub u64);
+
+impl DimensionTupleHash {
+    /// raw 64-bit hash value.
+    #[must_use]
+    pub const fn get(self) -> u64 {
+        self.0
+    }
+}
+
+impl fmt::Display for DimensionTupleHash {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{:016x}", self.0)
     }
 }
 

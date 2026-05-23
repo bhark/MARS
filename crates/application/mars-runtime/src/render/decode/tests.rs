@@ -67,6 +67,7 @@ fn render_plan_for(bbox: Bbox) -> crate::RenderPlan {
         filter: None,
         buffer_px: 0,
         styles: Vec::new(),
+        dimensions: std::collections::BTreeMap::new(),
     }
 }
 

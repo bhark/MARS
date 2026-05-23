@@ -4,7 +4,7 @@
 //! (manifest drift, pixel-budget overruns, unregistered raster
 //! collections, etc.).
 
-use mars_types::SourceCollectionId;
+use mars_types::{DimensionName, DimensionValue, SourceCollectionId};
 
 /// Errors surfaced from the runtime.
 #[derive(Debug, thiserror::Error)]
@@ -82,4 +82,18 @@ pub enum RuntimeError {
     /// Underlying raster source failed.
     #[error(transparent)]
     RasterSource(#[from] mars_source::SourceError),
+    /// The request named a dimension value that resolves to no available
+    /// bucket under the layer's policy (`Exact`, or `Floor`/`Nearest` with no
+    /// candidate). Interfaces should surface this as HTTP 400.
+    #[error("dimension '{name}' value '{value}' is not available for the layer")]
+    DimensionNotAvailable {
+        /// Canonical dimension name the request specified.
+        name: DimensionName,
+        /// Value the request specified.
+        value: DimensionValue,
+        /// Bucket values the layer actually has, in ascending order. Empty
+        /// when the layer declared the axis but observed no rows producing
+        /// it during the snapshot.
+        available: Vec<DimensionValue>,
+    },
 }

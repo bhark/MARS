@@ -343,7 +343,8 @@ async fn render_one_layer(
                     ),
                 })?;
         let native_viewport = planning::reproject_viewport(plan.bbox, &plan.crs, &binding.native_crs)?;
-        let pages = planning::resolve_pages(state, &binding_id, level, native_viewport);
+        let dim_tuple = planning::resolve_dim_tuple_for_layer(state, layer_id, &plan.dimensions)?;
+        let pages = planning::resolve_pages(state, &binding_id, level, dim_tuple.hash(), native_viewport);
         if pages.is_empty() {
             return Ok((idx, None));
         }

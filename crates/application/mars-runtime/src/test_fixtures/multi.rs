@@ -52,6 +52,7 @@ impl MultiLayerFixture {
             filter: None,
             buffer_px: 0,
             styles: Vec::new(),
+            dimensions: std::collections::BTreeMap::new(),
         }
     }
 }
@@ -207,6 +208,7 @@ where
         raster_layers: Vec::new(),
         source_version: None,
         epoch: 0,
+        dimension_metadata: std::collections::BTreeMap::new(),
     };
 
     let config = build_multi_layer_config(&layer_ids, &binding_ids);

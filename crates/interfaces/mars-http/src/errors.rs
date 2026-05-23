@@ -183,6 +183,10 @@ fn map_runtime_error(e: &RuntimeError) -> EdgeException {
             None,
             format!("Request requires {requested} pixels but server budget is {budget}"),
         ),
+        RuntimeError::DimensionNotAvailable { name, value, .. } => (
+            Some(dimension_locator(name)),
+            format!("Dimension '{name}' value '{value}' is not available for the requested layer"),
+        ),
         RuntimeError::Config(_)
         | RuntimeError::Store(_)
         | RuntimeError::Render(_)
@@ -210,6 +214,7 @@ pub(crate) fn classify_runtime_error(e: &RuntimeError) -> (StatusCode, Option<&'
         RuntimeError::NotImplemented { .. } => (StatusCode::NOT_IMPLEMENTED, Some("OperationNotSupported")),
         RuntimeError::LayerNotDefined { .. } => (StatusCode::BAD_REQUEST, Some("LayerNotDefined")),
         RuntimeError::PixelBudgetExceeded { .. } => (StatusCode::BAD_REQUEST, Some("InvalidParameterValue")),
+        RuntimeError::DimensionNotAvailable { .. } => (StatusCode::BAD_REQUEST, Some("InvalidDimensionValue")),
         RuntimeError::Config(_)
         | RuntimeError::Store(_)
         | RuntimeError::Render(_)
@@ -219,6 +224,15 @@ pub(crate) fn classify_runtime_error(e: &RuntimeError) -> (StatusCode, Option<&'
         | RuntimeError::StylesheetDrift { .. }
         | RuntimeError::RasterSourceNotRegistered { .. }
         | RuntimeError::RasterSource(_) => (StatusCode::INTERNAL_SERVER_ERROR, None),
+    }
+}
+
+fn dimension_locator(name: &mars_types::DimensionName) -> &'static str {
+    // wms maps TIME/ELEVATION as their own kvp param; DIM_* shares one bucket.
+    match name {
+        mars_types::DimensionName::Time => "TIME",
+        mars_types::DimensionName::Elevation => "ELEVATION",
+        mars_types::DimensionName::Custom(_) => "DIM",
     }
 }
 

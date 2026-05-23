@@ -118,6 +118,7 @@ fn synth_manifest(base: &Manifest, base_bindings: &[BindingId], pages_per_bindin
         raster_layers: Vec::new(),
         source_version: None,
         epoch: 0,
+        dimension_metadata: std::collections::BTreeMap::new(),
     }
 }
 

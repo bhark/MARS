@@ -87,6 +87,7 @@ pub fn resolve_get_tile(p: ParsedGetTile, cfg: &OgcTilesConfig) -> Result<Resolv
             filter: None,
             buffer_px: 0,
             styles: Vec::new(),
+            dimensions: std::collections::BTreeMap::new(),
         },
     })
 }

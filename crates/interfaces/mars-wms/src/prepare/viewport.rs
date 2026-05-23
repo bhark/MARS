@@ -159,6 +159,9 @@ pub(crate) fn resolve_viewport(
         filter: p.filter.clone(),
         buffer_px: p.buffer_px,
         styles,
+        // A4 will populate this from TIME / ELEVATION / DIM_*; until then
+        // every wms request is dim-free.
+        dimensions: std::collections::BTreeMap::new(),
     })
 }
 

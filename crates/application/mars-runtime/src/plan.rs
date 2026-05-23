@@ -5,8 +5,13 @@
 //! pick `(binding_id, level)` per layer and then enumerate the candidate
 //! page-entry slice that intersects the request viewport.
 
+use std::collections::BTreeMap;
+
 use mars_config::{Layer, ScaleWindow};
-use mars_types::{Bbox, BindingId, DecimationLevel, LevelMetadata, PageEntry};
+use mars_types::{
+    Bbox, BindingId, DecimationLevel, DimensionName, DimensionTuple, DimensionTupleHash, DimensionValue,
+    LayerDimensionMetadata, LayerId, LevelMetadata, PageEntry, ResolveMode,
+};
 
 use crate::RuntimeError;
 use crate::state::RuntimeState;
@@ -65,28 +70,129 @@ pub fn pick_binding_and_level(
     None
 }
 
-/// enumerate the candidate page entries at `(binding_id, level)` whose
-/// `spatial_bbox` intersects `viewport_native_crs`. the viewport is assumed
-/// to already be expressed in the binding's native CRS; reprojection happens
-/// in the caller (see [`reproject_viewport`]).
+/// enumerate the candidate page entries at `(binding_id, level, dim_hash)`
+/// whose `spatial_bbox` intersects `viewport_native_crs`. the viewport is
+/// assumed to already be expressed in the binding's native CRS; reprojection
+/// happens in the caller (see [`reproject_viewport`]). dim-free callers pass
+/// `DimensionTuple::empty().hash()` which selects the identity slice and
+/// reproduces the pre-dimension lookup path byte-for-byte.
 ///
 /// returns borrowed `&PageEntry` references into `state.manifest`. the
-/// underlying slice is the contiguous run for `(binding_id, level)` recorded
-/// in [`crate::PageIndex`]; the linear filter that follows is bounded by
-/// that slice's length, not by the global `manifest.pages` size.
+/// underlying slice is the contiguous run for `(binding_id, level, dim_hash)`
+/// recorded in [`crate::PageIndex`]; the linear filter that follows is
+/// bounded by that slice's length, not by the global `manifest.pages` size.
 #[must_use]
 pub fn resolve_pages<'m>(
     state: &'m RuntimeState,
     binding_id: &BindingId,
     level: DecimationLevel,
+    dim_hash: DimensionTupleHash,
     viewport_native_crs: Bbox,
 ) -> Vec<&'m PageEntry> {
     state
         .index
-        .page_slice(&state.manifest, binding_id, level)
+        .page_slice(&state.manifest, binding_id, level, dim_hash)
         .iter()
         .filter(|p| bbox_intersects(p.spatial_bbox, viewport_native_crs))
         .collect()
+}
+
+/// resolve a request's per-axis dimension picks into the `DimensionTuple`
+/// the page index uses as its bucket key. dim-free layers (no metadata) map
+/// the empty request to `DimensionTuple::empty()`; layered layers walk every
+/// declared axis, fall back to the declaration's `default` when the request
+/// omitted it, and snap the value to an available bucket per the axis's
+/// `ResolveMode`. unknown axes in `requested` are ignored - they belong to a
+/// different layer, not this one.
+pub fn resolve_dim_tuple_for_layer(
+    state: &RuntimeState,
+    layer: &LayerId,
+    requested: &BTreeMap<DimensionName, DimensionValue>,
+) -> Result<DimensionTuple, RuntimeError> {
+    let Some(meta) = state.index.layer_dimensions(layer) else {
+        // dim-free layer: identity tuple, same lookup path as pre-dimensions.
+        return Ok(DimensionTuple::empty());
+    };
+    if meta.dimensions.is_empty() {
+        return Ok(DimensionTuple::empty());
+    }
+    let mut pairs: Vec<(DimensionName, DimensionValue)> = Vec::with_capacity(meta.dimensions.len());
+    for decl in &meta.dimensions {
+        let requested_value = requested
+            .get(&decl.name)
+            .cloned()
+            .unwrap_or_else(|| decl.default.clone());
+        let resolved = resolve_one_axis(meta, &decl.name, &requested_value, decl.resolve)?;
+        pairs.push((decl.name.clone(), resolved));
+    }
+    DimensionTuple::from_pairs(pairs).map_err(|e| RuntimeError::InvalidManifest {
+        reason: format!("dimension tuple build failed: {e}"),
+    })
+}
+
+fn resolve_one_axis(
+    meta: &LayerDimensionMetadata,
+    name: &DimensionName,
+    requested: &DimensionValue,
+    mode: ResolveMode,
+) -> Result<DimensionValue, RuntimeError> {
+    let buckets = meta.available_buckets.get(name);
+    let not_available = || RuntimeError::DimensionNotAvailable {
+        name: name.clone(),
+        value: requested.clone(),
+        available: buckets.map(|b| b.iter().cloned().collect()).unwrap_or_default(),
+    };
+    let buckets = buckets.ok_or_else(not_available)?;
+    if buckets.is_empty() {
+        return Err(not_available());
+    }
+    match mode {
+        ResolveMode::Exact => {
+            if buckets.contains(requested) {
+                Ok(requested.clone())
+            } else {
+                Err(not_available())
+            }
+        }
+        ResolveMode::Floor => buckets
+            .range(..=requested.clone())
+            .next_back()
+            .cloned()
+            .ok_or_else(not_available),
+        ResolveMode::Nearest => {
+            // O(log n): inspect at most the floor and the immediate ceiling
+            // and pick the smaller distance. ties fall to the floor per the
+            // documented contract.
+            let floor = buckets.range(..=requested.clone()).next_back();
+            let ceil = buckets.range(requested.clone()..).next();
+            match (floor, ceil) {
+                (Some(f), Some(c)) => {
+                    let df = distance(requested, f);
+                    let dc = distance(requested, c);
+                    if dc < df { Ok(c.clone()) } else { Ok(f.clone()) }
+                }
+                (Some(f), None) => Ok(f.clone()),
+                (None, Some(c)) => Ok(c.clone()),
+                (None, None) => Err(not_available()),
+            }
+        }
+    }
+}
+
+fn distance(a: &DimensionValue, b: &DimensionValue) -> f64 {
+    match (a, b) {
+        (DimensionValue::Instant(x), DimensionValue::Instant(y)) => ((x - y) as f64).abs(),
+        (DimensionValue::Number(x), DimensionValue::Number(y)) => (x - y).abs(),
+        // text axes have no metric; fall back to "different" = infinite so
+        // exact wins and nearest degrades to floor.
+        _ => {
+            if a == b {
+                0.0
+            } else {
+                f64::INFINITY
+            }
+        }
+    }
 }
 
 /// reproject `viewport` from `from_crs` (the request CRS) into the binding's

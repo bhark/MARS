@@ -10,15 +10,15 @@
 //!). build-time validation re-checks the invariant and rejects
 //! malformed manifests at swap time rather than at first request.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
 
 use mars_config::Config;
 use mars_style::Stylesheet;
 use mars_types::{
-    BindingId, BindingMetadata, DecimationLevel, LayerId, LayerSidecarEntry, LayerSidecarKind, Manifest, PageEntry,
-    PageKey,
+    BindingId, BindingMetadata, DecimationLevel, DimensionName, DimensionTuple, DimensionTupleHash, DimensionValue,
+    LayerDimensionMetadata, LayerId, LayerSidecarEntry, LayerSidecarKind, Manifest, PageEntry, PageKey,
 };
 
 use crate::RuntimeError;
@@ -29,12 +29,16 @@ use crate::RuntimeError;
 /// return borrows, so the manifest itself must outlive the index. this is
 /// enforced by storing the index alongside the manifest inside
 /// [`RuntimeState`].
+/// `(binding, level, dim_tuple_hash)` slice key. type-aliased so the lookup
+/// signature stays readable and clippy stops flagging the tuple.
+type PageSliceKey = (BindingId, DecimationLevel, DimensionTupleHash);
+
 #[derive(Debug, Default)]
 pub struct PageIndex {
-    /// per `(binding_id, level)`: contiguous `Range<usize>` into
-    /// `manifest.pages`. binary-search by `(binding_id, level)` is O(1) here
-    /// because the slice has already been computed at build time.
-    page_slices: HashMap<(BindingId, DecimationLevel), Range<usize>>,
+    /// per `(binding_id, level, dim_tuple_hash)`: contiguous `Range<usize>`
+    /// into `manifest.pages`. dim-free layers all share the empty-tuple hash
+    /// so their lookup path is byte-identical to the pre-dimension layout.
+    page_slices: HashMap<PageSliceKey, Range<usize>>,
     /// per `binding_id`: index into `manifest.bindings` for native-crs / level
     /// rule access during the level-pick step.
     binding_index: HashMap<BindingId, usize>,
@@ -42,6 +46,13 @@ pub struct PageIndex {
     class_sidecar_index: HashMap<(LayerId, PageKey), usize>,
     /// per `(layer_id, page_key)`: index into `manifest.label_sidecars`.
     label_sidecar_index: HashMap<(LayerId, PageKey), usize>,
+    /// per-layer dimension metadata mirrored from `Manifest.dimension_metadata`
+    /// in a shape the resolver consumes. `available_buckets` here is the same
+    /// `BTreeMap` the manifest carries; we hold an owned clone so the resolver
+    /// can do `range(..)` lookups without re-walking the manifest. layers
+    /// without dimensions are absent from the map; the resolver treats absence
+    /// as "no axes declared".
+    dimension_metadata: BTreeMap<LayerId, LayerDimensionMetadata>,
 }
 
 /// build-time errors raised when a manifest violates an invariant the runtime
@@ -104,23 +115,44 @@ impl PageIndex {
             binding_index,
             class_sidecar_index,
             label_sidecar_index,
+            dimension_metadata: manifest.dimension_metadata.clone(),
         })
     }
 
-    /// borrow the contiguous page slice for `(binding_id, level)`. returns an
-    /// empty slice when the binding/level pair is not materialised - callers
-    /// treat that as "no candidate pages."
+    /// borrow the contiguous page slice for `(binding_id, level, dim_tuple)`.
+    /// the dim hash partitions the slice; dim-free callers pass
+    /// `DimensionTuple::empty().hash()` which selects the identity slice (the
+    /// same one the pre-dimensions layout produced). returns an empty slice
+    /// when no run matches - callers treat that as "no candidate pages."
     #[must_use]
     pub fn page_slice<'m>(
         &self,
         manifest: &'m Manifest,
         binding_id: &BindingId,
         level: DecimationLevel,
+        dim_hash: DimensionTupleHash,
     ) -> &'m [PageEntry] {
-        match self.page_slices.get(&(binding_id.clone(), level)) {
+        match self.page_slices.get(&(binding_id.clone(), level, dim_hash)) {
             Some(range) => &manifest.pages[range.clone()],
             None => &[],
         }
+    }
+
+    /// per-layer dimension metadata mirrored from the manifest. `None` when
+    /// the layer was not declared with dimensions (or the manifest predates
+    /// the metadata field). consumed by the request-time bucket resolver.
+    #[must_use]
+    pub fn layer_dimensions(&self, layer: &LayerId) -> Option<&LayerDimensionMetadata> {
+        self.dimension_metadata.get(layer)
+    }
+
+    /// borrow the available bucket set for `(layer, dim)`. `None` when the
+    /// layer declares no dimensions, the named axis is missing, or the
+    /// compiler observed zero rows producing a bucket value for it. the set
+    /// is ordered so the resolver can `range(..)` it in O(log n).
+    #[must_use]
+    pub fn available_buckets(&self, layer: &LayerId, dim: &DimensionName) -> Option<&BTreeSet<DimensionValue>> {
+        self.dimension_metadata.get(layer)?.available_buckets.get(dim)
     }
 
     /// borrow `BindingMetadata` for `binding_id` if present.
@@ -168,13 +200,13 @@ impl PageIndex {
     }
 }
 
-fn build_page_slices(pages: &[PageEntry]) -> Result<HashMap<(BindingId, DecimationLevel), Range<usize>>, IndexError> {
-    let mut out: HashMap<(BindingId, DecimationLevel), Range<usize>> = HashMap::new();
+fn build_page_slices(pages: &[PageEntry]) -> Result<HashMap<PageSliceKey, Range<usize>>, IndexError> {
+    let mut out: HashMap<PageSliceKey, Range<usize>> = HashMap::new();
     if pages.is_empty() {
         return Ok(out);
     }
     // single pass: validate the global ordering invariant and record
-    // contiguous-run ranges per (binding, level).
+    // contiguous-run ranges per (binding, level, dim_tuple).
     let mut run_start = 0usize;
     for i in 1..pages.len() {
         let prev = &pages[i - 1];
@@ -183,20 +215,29 @@ fn build_page_slices(pages: &[PageEntry]) -> Result<HashMap<(BindingId, Decimati
         if order == std::cmp::Ordering::Greater {
             return Err(IndexError::PagesUnsorted { index: i });
         }
-        if (&prev.key.binding_id, prev.key.level) != (&cur.key.binding_id, cur.key.level) {
-            out.insert((prev.key.binding_id.clone(), prev.key.level), run_start..i);
+        if (&prev.key.binding_id, prev.key.level, &prev.key.dim_tuple)
+            != (&cur.key.binding_id, cur.key.level, &cur.key.dim_tuple)
+        {
+            out.insert(
+                (prev.key.binding_id.clone(), prev.key.level, prev.key.dim_tuple.hash()),
+                run_start..i,
+            );
             run_start = i;
         }
     }
     let last = &pages[pages.len() - 1];
-    out.insert((last.key.binding_id.clone(), last.key.level), run_start..pages.len());
+    out.insert(
+        (last.key.binding_id.clone(), last.key.level, last.key.dim_tuple.hash()),
+        run_start..pages.len(),
+    );
     Ok(out)
 }
 
-fn page_sort_key(entry: &PageEntry) -> (&str, u8, u64) {
+fn page_sort_key(entry: &PageEntry) -> (&str, u8, &DimensionTuple, u64) {
     (
         entry.key.binding_id.as_str(),
         entry.key.level.get(),
+        &entry.key.dim_tuple,
         entry.hilbert_range.0.get(),
     )
 }

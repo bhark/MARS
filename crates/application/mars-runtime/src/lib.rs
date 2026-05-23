@@ -17,7 +17,7 @@ use mars_render_port::{Encoder, Renderer};
 use mars_source::RasterSource;
 use mars_store::{LocalCache, ObjectStore};
 pub use mars_text::Fonts;
-use mars_types::{Bbox, CrsCode, ImageFormat, LayerId, SourceCollectionId};
+use mars_types::{Bbox, CrsCode, DimensionName, DimensionValue, ImageFormat, LayerId, SourceCollectionId};
 use tokio::sync::Semaphore;
 
 mod budget;
@@ -55,7 +55,9 @@ pub use fetch::{fetch_page, fetch_sidecar};
 pub use gfi::LayerFeatureInfo;
 pub use legend::{LegendPlan, render_legend};
 pub use mars_artifact::AttrValue;
-pub use plan::{denom_from_plan, pick_binding_and_level, reproject_viewport, resolve_pages};
+pub use plan::{
+    denom_from_plan, pick_binding_and_level, reproject_viewport, resolve_dim_tuple_for_layer, resolve_pages,
+};
 #[doc(hidden)]
 pub use reload::RELOAD_IDLE_HINT;
 pub use reload::run_manifest_reload_loop;
@@ -214,6 +216,12 @@ pub struct RenderPlan {
     /// classes participate per their scale windows). Empty vec defaults to
     /// all-None for callers that don't carry STYLES (e.g. WMTS).
     pub styles: Vec<Option<String>>,
+    /// per-request dimension picks parsed from `TIME=` / `ELEVATION=` /
+    /// `DIM_<name>=`. each entry is matched against the layer's available
+    /// bucket set at request time per the layer's `ResolveMode`. empty map
+    /// means the request omitted every axis (or the layer is dim-free) and
+    /// the runtime falls back to per-axis defaults from the manifest.
+    pub dimensions: BTreeMap<DimensionName, DimensionValue>,
 }
 
 /// OGC reference standardised pixel size: 0.28 mm = 90.7142857 dpi. WMTS

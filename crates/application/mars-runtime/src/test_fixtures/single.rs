@@ -57,6 +57,7 @@ impl Fixture {
             filter: None,
             buffer_px: 0,
             styles: Vec::new(),
+            dimensions: std::collections::BTreeMap::new(),
         }
     }
 }
@@ -274,6 +275,7 @@ pub async fn build_fixture_with(opts: FixtureOptions) -> Fixture {
         raster_layers: Vec::new(),
         source_version: None,
         epoch: 0,
+        dimension_metadata: std::collections::BTreeMap::new(),
     };
 
     let config = build_minimal_config(&layer_id, &binding_id, opts.label_survival);

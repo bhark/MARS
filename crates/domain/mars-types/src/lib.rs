@@ -15,7 +15,7 @@ pub use binding::{BindingMetadata, LevelMetadata};
 pub use content::{ArtifactEntry, ContentHash, ImageFormat};
 pub use dimension::{
     BucketProjection, DimensionDeclaration, DimensionName, DimensionSpec, DimensionTuple, DimensionTupleError,
-    DimensionValue, DimensionValueError, NumericStep, NumericStepError, ResolveMode,
+    DimensionTupleHash, DimensionValue, DimensionValueError, NumericStep, NumericStepError, ResolveMode,
 };
 pub use ids::{
     ArtifactKey, ArtifactKeyError, BindingId, BindingIdError, CrsCode, LayerId, RequestId, SourceCollectionId,

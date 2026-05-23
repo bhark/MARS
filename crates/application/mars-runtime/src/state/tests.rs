@@ -2,9 +2,17 @@
 
 use std::time::SystemTime;
 
-use mars_types::{Bbox, ContentHash, DimensionTuple, HilbertKey, LayerId, MANIFEST_FORMAT_VERSION, PageId};
+use mars_types::{
+    Bbox, ContentHash, DimensionTuple, DimensionTupleHash, HilbertKey, LayerId, MANIFEST_FORMAT_VERSION, PageId,
+};
 
 use super::*;
+
+// dim-free fixtures collapse to the empty-tuple hash, which is the identity
+// every pre-A3 page_slice lookup implicitly used.
+fn empty_hash() -> DimensionTupleHash {
+    DimensionTuple::empty().hash()
+}
 
 fn page(binding: &str, level: u8, hilbert_lo: u64, page_id: u64) -> PageEntry {
     PageEntry {
@@ -47,6 +55,7 @@ fn manifest_with(pages: Vec<PageEntry>, bindings: Vec<BindingMetadata>) -> Manif
         raster_layers: Vec::new(),
         source_version: None,
         epoch: 0,
+        dimension_metadata: std::collections::BTreeMap::new(),
     }
 }
 
@@ -62,18 +71,33 @@ fn slices_are_contiguous_per_binding_level() {
     let idx = PageIndex::build(&m).unwrap();
     assert_eq!(idx.total_pages(), 4);
     assert_eq!(
-        idx.page_slice(&m, &BindingId::try_new("a").unwrap(), DecimationLevel::new(0))
-            .len(),
+        idx.page_slice(
+            &m,
+            &BindingId::try_new("a").unwrap(),
+            DecimationLevel::new(0),
+            empty_hash(),
+        )
+        .len(),
         2
     );
     assert_eq!(
-        idx.page_slice(&m, &BindingId::try_new("a").unwrap(), DecimationLevel::new(1))
-            .len(),
+        idx.page_slice(
+            &m,
+            &BindingId::try_new("a").unwrap(),
+            DecimationLevel::new(1),
+            empty_hash(),
+        )
+        .len(),
         1
     );
     assert_eq!(
-        idx.page_slice(&m, &BindingId::try_new("b").unwrap(), DecimationLevel::new(0))
-            .len(),
+        idx.page_slice(
+            &m,
+            &BindingId::try_new("b").unwrap(),
+            DecimationLevel::new(0),
+            empty_hash(),
+        )
+        .len(),
         1
     );
 }
@@ -107,12 +131,22 @@ fn missing_binding_level_returns_empty_slice() {
     let m = manifest_with(pages, vec![]);
     let idx = PageIndex::build(&m).unwrap();
     assert!(
-        idx.page_slice(&m, &BindingId::try_new("a").unwrap(), DecimationLevel::new(7))
-            .is_empty()
+        idx.page_slice(
+            &m,
+            &BindingId::try_new("a").unwrap(),
+            DecimationLevel::new(7),
+            empty_hash(),
+        )
+        .is_empty()
     );
     assert!(
-        idx.page_slice(&m, &BindingId::try_new("missing").unwrap(), DecimationLevel::new(0))
-            .is_empty()
+        idx.page_slice(
+            &m,
+            &BindingId::try_new("missing").unwrap(),
+            DecimationLevel::new(0),
+            empty_hash(),
+        )
+        .is_empty()
     );
 }
 
@@ -174,4 +208,63 @@ fn empty_manifest_yields_empty_index() {
     let idx = PageIndex::build(&m).unwrap();
     assert_eq!(idx.total_pages(), 0);
     assert_eq!(idx.binding_count(), 0);
+}
+
+#[test]
+fn slices_partition_by_dim_tuple() {
+    use mars_types::{DimensionName, DimensionValue};
+
+    let bid = BindingId::try_new("a").unwrap();
+    let level = DecimationLevel::new(0);
+    let t_a = DimensionTuple::from_pairs([(DimensionName::Time, DimensionValue::Instant(1_000))]).unwrap();
+    let t_b = DimensionTuple::from_pairs([(DimensionName::Time, DimensionValue::Instant(2_000))]).unwrap();
+
+    let pages = vec![
+        // (binding,level,dim) groups must be contiguous in the sort order;
+        // DimensionTuple is sorted by (name, value) → t_a < t_b.
+        PageEntry {
+            key: PageKey {
+                binding_id: bid.clone(),
+                level,
+                dim_tuple: t_a.clone(),
+                page_id: PageId::new(1),
+            },
+            content_hash: ContentHash::zero(),
+            spatial_bbox: Bbox::new(0.0, 0.0, 1.0, 1.0),
+            hilbert_range: (HilbertKey::new(0), HilbertKey::new(1)),
+            feature_count: 0,
+            size_bytes: 0,
+        },
+        PageEntry {
+            key: PageKey {
+                binding_id: bid.clone(),
+                level,
+                dim_tuple: t_a.clone(),
+                page_id: PageId::new(2),
+            },
+            content_hash: ContentHash::zero(),
+            spatial_bbox: Bbox::new(0.0, 0.0, 1.0, 1.0),
+            hilbert_range: (HilbertKey::new(10), HilbertKey::new(11)),
+            feature_count: 0,
+            size_bytes: 0,
+        },
+        PageEntry {
+            key: PageKey {
+                binding_id: bid.clone(),
+                level,
+                dim_tuple: t_b.clone(),
+                page_id: PageId::new(3),
+            },
+            content_hash: ContentHash::zero(),
+            spatial_bbox: Bbox::new(0.0, 0.0, 1.0, 1.0),
+            hilbert_range: (HilbertKey::new(0), HilbertKey::new(1)),
+            feature_count: 0,
+            size_bytes: 0,
+        },
+    ];
+    let m = manifest_with(pages, vec![]);
+    let idx = PageIndex::build(&m).unwrap();
+    assert_eq!(idx.page_slice(&m, &bid, level, t_a.hash()).len(), 2);
+    assert_eq!(idx.page_slice(&m, &bid, level, t_b.hash()).len(), 1);
+    assert!(idx.page_slice(&m, &bid, level, empty_hash()).is_empty());
 }

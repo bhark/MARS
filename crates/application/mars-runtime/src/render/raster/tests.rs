@@ -204,6 +204,7 @@ fn webmercator_plan() -> RenderPlan {
         filter: None,
         buffer_px: 0,
         styles: Vec::new(),
+        dimensions: std::collections::BTreeMap::new(),
     }
 }
 
@@ -348,6 +349,7 @@ fn plan_origin_maps_world_tile_to_full_canvas() {
         filter: None,
         buffer_px: 0,
         styles: Vec::new(),
+        dimensions: std::collections::BTreeMap::new(),
     };
     let origin = MercatorPlanOrigin::for_plan(&plan);
     let dst = origin.tile_dst(tile_bbox_3857(0, 0, 0, 256));

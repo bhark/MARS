@@ -131,6 +131,9 @@ async fn snapshot_compile_then_runtime_renders_decodable_png() -> Result<()> {
         scale_pixel_size_m: cfg.service.scale_pixel_size_m(),
         background: None,
         filter: None,
+        buffer_px: 0,
+        styles: Vec::new(),
+        dimensions: std::collections::BTreeMap::new(),
     };
     let bytes = runtime.render(&plan).await.context("runtime render")?;
     assert!(!bytes.is_empty(), "render returned empty bytes");

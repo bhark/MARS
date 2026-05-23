@@ -149,6 +149,35 @@ fn dimension_spec_eq() {
 }
 
 #[test]
+fn dimension_tuple_hash_stable_across_orderings() {
+    let a = DimensionTuple::from_pairs([
+        (DimensionName::Time, DimensionValue::Instant(10)),
+        (DimensionName::Elevation, DimensionValue::number(5.0).unwrap()),
+    ])
+    .unwrap();
+    let b = DimensionTuple::from_pairs([
+        (DimensionName::Elevation, DimensionValue::number(5.0).unwrap()),
+        (DimensionName::Time, DimensionValue::Instant(10)),
+    ])
+    .unwrap();
+    assert_eq!(a.hash(), b.hash());
+}
+
+#[test]
+fn dimension_tuple_hash_distinguishes_values() {
+    let a = DimensionTuple::from_pairs([(DimensionName::Time, DimensionValue::Instant(0))]).unwrap();
+    let b = DimensionTuple::from_pairs([(DimensionName::Time, DimensionValue::Instant(1))]).unwrap();
+    assert_ne!(a.hash(), b.hash());
+}
+
+#[test]
+fn dimension_tuple_empty_hash_is_fnv_offset() {
+    let empty = DimensionTuple::empty();
+    // FNV-1a-64 offset basis; the identity used by dim-free index lookups.
+    assert_eq!(empty.hash().get(), 0xcbf2_9ce4_8422_2325);
+}
+
+#[test]
 fn dimension_tuple_serde_roundtrip() {
     let t = DimensionTuple::from_pairs([
         (DimensionName::Time, DimensionValue::Instant(1_700_000_000_000)),
