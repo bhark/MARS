@@ -46,6 +46,9 @@ use tempfile::TempDir;
 
 use crate::CompilerError;
 use crate::memory_governor::{MemoryGovernor, MemoryReservation};
+use record::{read_record, write_record};
+
+mod record;
 
 pub(crate) type RouteList = Vec<(usize, PageId)>;
 
@@ -359,32 +362,6 @@ impl RouteIndex {
     }
 }
 
-fn write_record<W: Write>(w: &mut W, key: &[u8; KEY_BYTES], routes: &RouteList) -> Result<u64, CompilerError> {
-    if routes.len() > usize::from(u8::MAX) {
-        return Err(CompilerError::InvariantViolation {
-            what: "route_index: more than 255 routes for a single row_key",
-        });
-    }
-    w.write_all(key).map_err(io_err)?;
-    let n = routes.len() as u8;
-    w.write_all(std::slice::from_ref(&n)).map_err(io_err)?;
-    for (lvl, page) in routes {
-        let lvl32 = u32::try_from(*lvl).map_err(|_| CompilerError::InvariantViolation {
-            what: "route_index: level index exceeds u32",
-        })?;
-        w.write_all(&lvl32.to_le_bytes()).map_err(io_err)?;
-        w.write_all(&page.0.to_le_bytes()).map_err(io_err)?;
-    }
-    Ok(KEY_BYTES as u64 + 1 + routes.len() as u64 * ROUTE_BYTES)
-}
-
-fn io_err(source: std::io::Error) -> CompilerError {
-    CompilerError::Spill {
-        what: "route_index: io",
-        source,
-    }
-}
-
 /// Forward-only cursor over the merged sorted file produced by
 /// [`RouteIndex::freeze`]. Lookups must arrive in monotonic key order.
 pub(crate) struct RouteCursor {
@@ -435,24 +412,8 @@ impl RouteCursor {
         if self.entries_remaining == 0 {
             return Ok(false);
         }
-        let mut key_buf = [0u8; KEY_BYTES];
-        self.reader.read_exact(&mut key_buf).map_err(io_err)?;
-        let mut n_buf = [0u8; 1];
-        self.reader.read_exact(&mut n_buf).map_err(io_err)?;
-        let n = n_buf[0] as usize;
-        let mut routes: RouteList = Vec::with_capacity(n);
-        for _ in 0..n {
-            let mut lvl_buf = [0u8; 4];
-            self.reader.read_exact(&mut lvl_buf).map_err(io_err)?;
-            let mut page_buf = [0u8; 8];
-            self.reader.read_exact(&mut page_buf).map_err(io_err)?;
-            routes.push((
-                u32::from_le_bytes(lvl_buf) as usize,
-                PageId(u64::from_le_bytes(page_buf)),
-            ));
-        }
+        self.peek = Some(read_record(&mut self.reader)?);
         self.entries_remaining -= 1;
-        self.peek = Some((key_buf, routes));
         Ok(true)
     }
 }
@@ -494,24 +455,8 @@ impl RunCursor {
             self.head = None;
             return Ok(());
         }
-        let mut key_buf = [0u8; KEY_BYTES];
-        self.reader.read_exact(&mut key_buf).map_err(io_err)?;
-        let mut n_buf = [0u8; 1];
-        self.reader.read_exact(&mut n_buf).map_err(io_err)?;
-        let n = n_buf[0] as usize;
-        let mut routes: RouteList = Vec::with_capacity(n);
-        for _ in 0..n {
-            let mut lvl_buf = [0u8; 4];
-            self.reader.read_exact(&mut lvl_buf).map_err(io_err)?;
-            let mut page_buf = [0u8; 8];
-            self.reader.read_exact(&mut page_buf).map_err(io_err)?;
-            routes.push((
-                u32::from_le_bytes(lvl_buf) as usize,
-                PageId(u64::from_le_bytes(page_buf)),
-            ));
-        }
+        self.head = Some(read_record(&mut self.reader)?);
         self.remaining -= 1;
-        self.head = Some((key_buf, routes));
         Ok(())
     }
 }
