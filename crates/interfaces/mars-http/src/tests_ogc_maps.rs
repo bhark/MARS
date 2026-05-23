@@ -773,3 +773,201 @@ async fn collections_pagination_honors_limit_and_offset() {
         .collect();
     assert_eq!(ids, vec!["l10", "l11", "l12"]);
 }
+
+// --- dataset-level map endpoint ---------------------------------------
+//
+// `GET /ogc/maps/map?collections=a,b,c` composes a single render across N
+// collections in wire / z-order, mirroring WMS `LAYERS=a,b,c` semantics.
+// `GET /ogc/maps/styles/{styleId}/map?collections=a,b,c` applies one style
+// to every collection. these tests pin order semantics, gating, missing
+// collection handling, and the `max_collections` cap.
+
+fn router_two_layers() -> Router {
+    let mut cfg = enabled_ogc_maps_cfg();
+    cfg.layer_styles
+        .insert(LayerId::new("a"), vec!["shared".into()]);
+    cfg.layer_styles
+        .insert(LayerId::new("b"), vec!["shared".into()]);
+    let layers = vec![
+        vector_layer("a", BTreeMap::new()),
+        vector_layer("b", BTreeMap::new()),
+    ];
+    router_loaded(cfg, test_config(layers))
+}
+
+#[tokio::test]
+async fn dataset_get_map_order_changes_etag() {
+    let app_ab = router_two_layers();
+    let app_ba = router_two_layers();
+    let ab = app_ab
+        .oneshot(get(&format!("/ogc/maps/map?collections=a,b&{MAP_QS}")))
+        .await
+        .unwrap();
+    let ba = app_ba
+        .oneshot(get(&format!("/ogc/maps/map?collections=b,a&{MAP_QS}")))
+        .await
+        .unwrap();
+    assert_eq!(ab.status(), StatusCode::OK);
+    assert_eq!(ba.status(), StatusCode::OK);
+    let etag_ab = ab.headers().get(header::ETAG).cloned().unwrap();
+    let etag_ba = ba.headers().get(header::ETAG).cloned().unwrap();
+    assert_ne!(etag_ab, etag_ba, "z-order must change the ETag");
+}
+
+#[tokio::test]
+async fn dataset_get_map_single_id_matches_per_collection_url() {
+    let app1 = router_default_loaded();
+    let app2 = router_default_loaded();
+    let dataset = app1
+        .oneshot(get(&format!("/ogc/maps/map?collections=demo&{MAP_QS}")))
+        .await
+        .unwrap();
+    let per_collection = app2
+        .oneshot(get(&format!("/ogc/maps/collections/demo/map?{MAP_QS}")))
+        .await
+        .unwrap();
+    assert_eq!(dataset.status(), StatusCode::OK);
+    assert_eq!(per_collection.status(), StatusCode::OK);
+    assert_eq!(
+        dataset.headers().get(header::CONTENT_TYPE),
+        per_collection.headers().get(header::CONTENT_TYPE),
+    );
+    let d_bytes = body_bytes(dataset).await;
+    let p_bytes = body_bytes(per_collection).await;
+    assert_eq!(d_bytes, p_bytes);
+}
+
+#[tokio::test]
+async fn dataset_get_map_missing_collections_returns_400() {
+    let app = router_default_loaded();
+    let resp = app
+        .oneshot(get(&format!("/ogc/maps/map?{MAP_QS}")))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    let body = body_json(resp).await;
+    assert_eq!(body.get("title").and_then(Value::as_str), Some("Missing parameter"));
+}
+
+#[tokio::test]
+async fn dataset_get_map_empty_collections_value_returns_400() {
+    let app = router_default_loaded();
+    let resp = app
+        .oneshot(get(&format!("/ogc/maps/map?collections=&{MAP_QS}")))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn dataset_get_map_unknown_collection_returns_404_naming_it() {
+    let app = router_two_layers();
+    let resp = app
+        .oneshot(get(&format!("/ogc/maps/map?collections=a,ghost,b&{MAP_QS}")))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+    let body = body_json(resp).await;
+    let detail = body.get("detail").and_then(Value::as_str).unwrap_or("");
+    assert!(detail.contains("ghost"), "detail must name the offender: {detail}");
+}
+
+#[tokio::test]
+async fn dataset_get_map_denied_collection_returns_404_not_403() {
+    // gate `secret` off; union with `demo` must be 404 (existence-leak).
+    let mut cfg = enabled_ogc_maps_cfg();
+    cfg.layer_policies
+        .insert(LayerId::new("secret"), OgcMapsLayerPolicy { get_map: false });
+    let layers = vec![
+        vector_layer("demo", BTreeMap::new()),
+        vector_layer(
+            "secret",
+            BTreeMap::from([(ServiceOp::OgcMapsGetMap, false)]),
+        ),
+    ];
+    let app = router_loaded(cfg, test_config(layers));
+    let resp = app
+        .oneshot(get(&format!("/ogc/maps/map?collections=demo,secret&{MAP_QS}")))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn dataset_get_map_too_many_collections_returns_400() {
+    let mut cfg = enabled_ogc_maps_cfg();
+    cfg.max_collections = 2;
+    let layers = vec![
+        vector_layer("a", BTreeMap::new()),
+        vector_layer("b", BTreeMap::new()),
+        vector_layer("c", BTreeMap::new()),
+    ];
+    let app = router_loaded(cfg, test_config(layers));
+    let resp = app
+        .oneshot(get(&format!("/ogc/maps/map?collections=a,b,c&{MAP_QS}")))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    let body = body_json(resp).await;
+    assert_eq!(
+        body.get("title").and_then(Value::as_str),
+        Some("Too many collections"),
+    );
+}
+
+#[tokio::test]
+async fn dataset_get_map_styled_applies_style_to_each_collection() {
+    let app = router_two_layers();
+    let uri = format!("/ogc/maps/styles/shared/map?collections=a,b&{MAP_QS}");
+    let resp = app.oneshot(get(&uri)).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn dataset_get_map_styled_missing_on_one_collection_returns_404() {
+    // only `a` advertises the style; `b` does not.
+    let mut cfg = enabled_ogc_maps_cfg();
+    cfg.layer_styles.insert(LayerId::new("a"), vec!["only_a".into()]);
+    let layers = vec![
+        vector_layer("a", BTreeMap::new()),
+        vector_layer("b", BTreeMap::new()),
+    ];
+    let app = router_loaded(cfg, test_config(layers));
+    let resp = app
+        .oneshot(get(&format!("/ogc/maps/styles/only_a/map?collections=a,b&{MAP_QS}")))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+    let body = body_json(resp).await;
+    assert_eq!(body.get("title").and_then(Value::as_str), Some("Style not found"));
+}
+
+#[tokio::test]
+async fn dataset_get_map_ignores_styles_query_param() {
+    // dataset endpoint applies the URL-segment style uniformly; a `?styles=`
+    // KVP on the wire is silently treated as a non-dimension reserved key
+    // and does not surface in the render plan. spec: dataset path-style is
+    // the only style mechanism.
+    let app = router_default_loaded();
+    let resp = app
+        .oneshot(get(&format!("/ogc/maps/map?collections=demo&styles=ignored&{MAP_QS}")))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn landing_advertises_dataset_map_link() {
+    let app = router_default_loaded();
+    let resp = app.oneshot(get("/ogc/maps/")).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = body_json(resp).await;
+    let link = body["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["rel"] == "http://www.opengis.net/def/rel/ogc/1.0/map")
+        .expect("dataset map link missing from landing");
+    let href = link["href"].as_str().unwrap();
+    assert!(href.ends_with("/ogc/maps/map"), "unexpected href: {href}");
+}
