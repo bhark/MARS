@@ -12,6 +12,7 @@ const TYPE_URI_COLLECTION_NOT_FOUND: &str = "https://mars.example/errors/ogc-map
 const TYPE_URI_STYLE_NOT_FOUND: &str = "https://mars.example/errors/ogc-maps/style-not-found";
 const TYPE_URI_UNSUPPORTED_MEDIA_TYPE: &str = "https://mars.example/errors/ogc-maps/unsupported-media-type";
 const TYPE_URI_OPERATION_NOT_PERMITTED: &str = "https://mars.example/errors/ogc-maps/operation-not-permitted";
+const TYPE_URI_TOO_MANY_COLLECTIONS: &str = "https://mars.example/errors/ogc-maps/too-many-collections";
 
 #[derive(Debug, thiserror::Error)]
 pub enum OgcMapsError {
@@ -27,6 +28,8 @@ pub enum OgcMapsError {
     UnsupportedMediaType(String),
     #[error("layer `{layer}` does not permit operation {op}", op = op.as_str())]
     OperationNotPermitted { layer: LayerId, op: ServiceOp },
+    #[error("too many collections: got {got}, max {max}")]
+    TooManyCollections { got: usize, max: usize },
 }
 
 impl OgcMapsError {
@@ -40,6 +43,7 @@ impl OgcMapsError {
             Self::StyleNotFound { .. } => TYPE_URI_STYLE_NOT_FOUND,
             Self::UnsupportedMediaType(_) => TYPE_URI_UNSUPPORTED_MEDIA_TYPE,
             Self::OperationNotPermitted { .. } => TYPE_URI_OPERATION_NOT_PERMITTED,
+            Self::TooManyCollections { .. } => TYPE_URI_TOO_MANY_COLLECTIONS,
         }
     }
 }

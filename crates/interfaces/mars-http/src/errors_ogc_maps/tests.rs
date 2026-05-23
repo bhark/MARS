@@ -107,6 +107,18 @@ async fn denied_operation_indistinguishable_from_absent_collection() {
     );
 }
 
+#[tokio::test]
+async fn too_many_collections_carries_stable_type_uri() {
+    let resp = ogc_maps_error_response(&OgcMapsError::TooManyCollections { got: 12, max: 8 });
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    let body = body_json(resp).await;
+    assert_eq!(
+        body.get("type").and_then(Value::as_str),
+        Some("https://mars.example/errors/ogc-maps/too-many-collections"),
+    );
+    assert_eq!(body.get("title").and_then(Value::as_str), Some("Too many collections"));
+}
+
 // the CollectionNotFound variant must also route through the helper so its
 // body matches the denied path exactly.
 #[tokio::test]

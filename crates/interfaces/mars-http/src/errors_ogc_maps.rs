@@ -54,6 +54,7 @@ pub(crate) fn ogc_maps_error_response(err: &OgcMapsError) -> Response {
         OgcMapsError::InvalidParam { .. } => (StatusCode::BAD_REQUEST, "Invalid parameter"),
         OgcMapsError::StyleNotFound { .. } => (StatusCode::NOT_FOUND, "Style not found"),
         OgcMapsError::UnsupportedMediaType(_) => (StatusCode::NOT_ACCEPTABLE, "Not acceptable"),
+        OgcMapsError::TooManyCollections { .. } => (StatusCode::BAD_REQUEST, "Too many collections"),
         // handled above via the early returns.
         OgcMapsError::CollectionNotFound(_) | OgcMapsError::OperationNotPermitted { .. } => {
             (StatusCode::NOT_FOUND, "Not found")
