@@ -1,0 +1,281 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+use crate::cql2::parse_cql2_text;
+use crate::{
+    CmpOp, Expr, ExprError, GeometryLit, GeometryRef, Literal, LogicOp, SpatialOp, TemporalLit, TemporalOp,
+    TemporalRef,
+};
+
+fn parse(input: &str) -> Expr {
+    parse_cql2_text(input).unwrap_or_else(|e| panic!("parse_cql2_text failed on `{input}`: {e}"))
+}
+
+#[test]
+fn spatial_intersects_with_bbox() {
+    let e = parse("S_INTERSECTS(geom, BBOX(1,2,3,4))");
+    match e {
+        Expr::SpatialPred {
+            op: SpatialOp::Intersects,
+            lhs: GeometryRef::AttrGeom,
+            rhs: GeometryLit::Bbox { coords, crs },
+        } => {
+            assert_eq!(coords, [1.0, 2.0, 3.0, 4.0]);
+            assert!(crs.is_empty());
+        }
+        other => panic!("unexpected ast: {other:?}"),
+    }
+}
+
+#[test]
+fn each_spatial_op_parses() {
+    let cases = [
+        ("S_INTERSECTS", SpatialOp::Intersects),
+        ("S_WITHIN", SpatialOp::Within),
+        ("S_CONTAINS", SpatialOp::Contains),
+        ("S_DISJOINT", SpatialOp::Disjoint),
+        ("S_TOUCHES", SpatialOp::Touches),
+        ("S_CROSSES", SpatialOp::Crosses),
+        ("S_OVERLAPS", SpatialOp::Overlaps),
+        ("S_EQUALS", SpatialOp::Equals),
+    ];
+    for (kw, op) in cases {
+        let e = parse(&format!("{kw}(geom, BBOX(0,0,1,1))"));
+        match e {
+            Expr::SpatialPred { op: parsed, .. } => assert_eq!(parsed, op, "{kw}"),
+            other => panic!("expected SpatialPred for {kw}, got {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn bbox_with_crs_suffix() {
+    let e = parse("S_INTERSECTS(geom, BBOX(10, 55, 11, 56, 'EPSG:4326'))");
+    match e {
+        Expr::SpatialPred {
+            rhs: GeometryLit::Bbox { coords, crs },
+            ..
+        } => {
+            assert_eq!(coords, [10.0, 55.0, 11.0, 56.0]);
+            assert_eq!(crs, "EPSG:4326");
+        }
+        other => panic!("unexpected ast: {other:?}"),
+    }
+}
+
+#[test]
+fn wkt_point_literal() {
+    let e = parse("S_INTERSECTS(geom, POINT(10.5 55.2))");
+    match e {
+        Expr::SpatialPred {
+            rhs: GeometryLit::Wkt(s),
+            ..
+        } => {
+            // accept either spaced/unspaced as long as numbers and parens survive.
+            assert!(s.starts_with("POINT"), "missing POINT prefix: {s}");
+            assert!(s.contains("10.5") && s.contains("55.2"), "missing coords: {s}");
+        }
+        other => panic!("unexpected ast: {other:?}"),
+    }
+}
+
+#[test]
+fn wkt_polygon_literal_nested_parens() {
+    let e = parse("S_INTERSECTS(geom, POLYGON((0 0, 1 0, 1 1, 0 1, 0 0)))");
+    match e {
+        Expr::SpatialPred {
+            rhs: GeometryLit::Wkt(s),
+            ..
+        } => {
+            assert!(s.starts_with("POLYGON"), "wkt: {s}");
+            assert!(s.contains("((") && s.contains("))"));
+        }
+        other => panic!("unexpected ast: {other:?}"),
+    }
+}
+
+#[test]
+fn temporal_each_op_parses() {
+    let cases = [
+        ("T_EQUALS", TemporalOp::TEquals),
+        ("T_BEFORE", TemporalOp::TBefore),
+        ("T_AFTER", TemporalOp::TAfter),
+        ("T_DURING", TemporalOp::TDuring),
+        ("T_OVERLAPS", TemporalOp::TOverlaps),
+    ];
+    for (kw, op) in cases {
+        let e = parse(&format!("{kw}(observed, TIMESTAMP('2025-01-02T03:04:05Z'))"));
+        match e {
+            Expr::TemporalPred {
+                op: parsed,
+                lhs: TemporalRef::AttrTime(name),
+                rhs: TemporalLit::Instant(ts),
+            } => {
+                assert_eq!(parsed, op, "{kw}");
+                assert_eq!(name, "observed");
+                assert_eq!(ts, "2025-01-02T03:04:05Z");
+            }
+            other => panic!("expected TemporalPred for {kw}, got {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn temporal_date_literal() {
+    let e = parse("T_DURING(observed, DATE('2025-06-01'))");
+    match e {
+        Expr::TemporalPred {
+            rhs: TemporalLit::Instant(s),
+            ..
+        } => assert_eq!(s, "2025-06-01"),
+        other => panic!("unexpected ast: {other:?}"),
+    }
+}
+
+#[test]
+fn temporal_interval_closed() {
+    let e = parse("T_DURING(observed, INTERVAL('2025-01-01','2025-12-31'))");
+    match e {
+        Expr::TemporalPred {
+            rhs: TemporalLit::Interval { start, end },
+            ..
+        } => {
+            assert_eq!(start.as_deref(), Some("2025-01-01"));
+            assert_eq!(end.as_deref(), Some("2025-12-31"));
+        }
+        other => panic!("unexpected ast: {other:?}"),
+    }
+}
+
+#[test]
+fn temporal_interval_open_start() {
+    let e = parse("T_DURING(observed, INTERVAL('..','2025-12-31'))");
+    match e {
+        Expr::TemporalPred {
+            rhs: TemporalLit::Interval { start, end },
+            ..
+        } => {
+            assert!(start.is_none());
+            assert_eq!(end.as_deref(), Some("2025-12-31"));
+        }
+        other => panic!("unexpected ast: {other:?}"),
+    }
+}
+
+#[test]
+fn temporal_interval_open_end() {
+    let e = parse("T_DURING(observed, INTERVAL('2025-01-01','..'))");
+    match e {
+        Expr::TemporalPred {
+            rhs: TemporalLit::Interval { start, end },
+            ..
+        } => {
+            assert_eq!(start.as_deref(), Some("2025-01-01"));
+            assert!(end.is_none());
+        }
+        other => panic!("unexpected ast: {other:?}"),
+    }
+}
+
+#[test]
+fn combined_and_with_property_eq() {
+    let e = parse("S_INTERSECTS(geom, BBOX(1,2,3,4)) AND class = 'motorway'");
+    match e {
+        Expr::Logic { op: LogicOp::And, args } => {
+            assert_eq!(args.len(), 2);
+            assert!(matches!(args[0], Expr::SpatialPred { .. }));
+            match &args[1] {
+                Expr::Cmp {
+                    op: CmpOp::Eq, lhs, rhs, ..
+                } => {
+                    assert!(matches!(lhs.as_ref(), Expr::Ident(n) if n == "class"));
+                    assert!(matches!(rhs.as_ref(), Expr::Literal(Literal::String(s)) if s == "motorway"));
+                }
+                other => panic!("rhs of AND not an Eq cmp: {other:?}"),
+            }
+        }
+        other => panic!("expected AND, got {other:?}"),
+    }
+}
+
+#[test]
+fn property_eq_string() {
+    let e = parse("class = 'motorway'");
+    assert!(matches!(e, Expr::Cmp { op: CmpOp::Eq, .. }));
+}
+
+#[test]
+fn in_list() {
+    let e = parse("class IN ('motorway','primary')");
+    match e {
+        Expr::In { list, .. } => assert_eq!(list.len(), 2),
+        other => panic!("expected In, got {other:?}"),
+    }
+}
+
+#[test]
+fn is_null_and_not_null() {
+    let n = parse("name IS NULL");
+    assert!(matches!(n, Expr::IsNull(_)));
+    let nn = parse("name IS NOT NULL");
+    assert!(matches!(nn, Expr::IsNotNull(_)));
+}
+
+#[test]
+fn negation_with_and() {
+    let e = parse("NOT (a = 1 AND b = 2)");
+    assert!(matches!(e, Expr::Not(_)));
+}
+
+#[test]
+fn bbox_with_negatives() {
+    let e = parse("S_INTERSECTS(geom, BBOX(-180, -90, 180, 90))");
+    match e {
+        Expr::SpatialPred {
+            rhs: GeometryLit::Bbox { coords, .. },
+            ..
+        } => assert_eq!(coords, [-180.0, -90.0, 180.0, 90.0]),
+        other => panic!("unexpected ast: {other:?}"),
+    }
+}
+
+#[test]
+fn malformed_empty_input() {
+    assert!(matches!(parse_cql2_text(""), Err(ExprError::Parse(_))));
+    assert!(matches!(parse_cql2_text("   "), Err(ExprError::Parse(_))));
+}
+
+#[test]
+fn malformed_spatial_missing_geom() {
+    let r = parse_cql2_text("S_INTERSECTS(BBOX(0,0,1,1))");
+    assert!(matches!(r, Err(ExprError::Parse(_))));
+}
+
+#[test]
+fn malformed_spatial_wrong_lhs() {
+    let r = parse_cql2_text("S_INTERSECTS(other_attr, BBOX(0,0,1,1))");
+    assert!(matches!(r, Err(ExprError::Parse(_))));
+}
+
+#[test]
+fn malformed_bbox_too_few_coords() {
+    let r = parse_cql2_text("S_INTERSECTS(geom, BBOX(1,2,3))");
+    assert!(matches!(r, Err(ExprError::Parse(_))));
+}
+
+#[test]
+fn malformed_unterminated_string() {
+    let r = parse_cql2_text("name = 'oops");
+    assert!(matches!(r, Err(ExprError::Parse(_))));
+}
+
+#[test]
+fn malformed_trailing_tokens() {
+    let r = parse_cql2_text("a = 1 garbage");
+    assert!(matches!(r, Err(ExprError::Parse(_))));
+}
+
+#[test]
+fn malformed_temporal_bad_literal() {
+    let r = parse_cql2_text("T_DURING(observed, 42)");
+    assert!(matches!(r, Err(ExprError::Parse(_))));
+}

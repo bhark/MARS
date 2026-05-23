@@ -839,3 +839,38 @@ fn value_eval_missing_ident_is_null_propagating() {
     let e = parse_value("categorize(missing, 1, 'a', 'b')").unwrap();
     assert_eq!(eval_value(&e, &attrs(&[])).unwrap(), Literal::String("b".into()));
 }
+
+#[test]
+fn eval_spatial_predicate_is_not_implemented() {
+    let e = Expr::SpatialPred {
+        op: crate::SpatialOp::Intersects,
+        lhs: crate::GeometryRef::AttrGeom,
+        rhs: crate::GeometryLit::Bbox {
+            coords: [0.0, 0.0, 1.0, 1.0],
+            crs: String::new(),
+        },
+    };
+    let r = eval(&e, &attrs(&[]));
+    assert!(matches!(
+        r,
+        Err(ExprError::NotImplemented {
+            what: "spatial predicate"
+        })
+    ));
+}
+
+#[test]
+fn eval_temporal_predicate_is_not_implemented() {
+    let e = Expr::TemporalPred {
+        op: crate::TemporalOp::TDuring,
+        lhs: crate::TemporalRef::AttrTime("observed".into()),
+        rhs: crate::TemporalLit::Instant("2025-01-01".into()),
+    };
+    let r = eval(&e, &attrs(&[]));
+    assert!(matches!(
+        r,
+        Err(ExprError::NotImplemented {
+            what: "temporal predicate"
+        })
+    ));
+}

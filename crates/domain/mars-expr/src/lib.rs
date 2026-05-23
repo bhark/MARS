@@ -13,6 +13,7 @@
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
+pub mod cql2;
 mod eval;
 pub mod functions;
 pub mod interpolate;
@@ -134,6 +135,86 @@ pub enum Expr {
     },
     IsNull(Box<Expr>),
     IsNotNull(Box<Expr>),
+    // spatial predicates over the canonical "geometry attribute" of a feature
+    // row. evaluation lives only in sql lowering; the in-memory evaluator
+    // returns NotImplemented because rendering never carries geometry through
+    // the row-attribute path.
+    SpatialPred {
+        op: SpatialOp,
+        lhs: GeometryRef,
+        rhs: GeometryLit,
+    },
+    // temporal predicates over a named temporal dimension column. same
+    // sql-only semantic as spatial predicates.
+    TemporalPred {
+        op: TemporalOp,
+        lhs: TemporalRef,
+        rhs: TemporalLit,
+    },
+}
+
+/// CQL2 spatial predicate operator. Names map 1:1 to PostGIS `ST_*`
+/// functions; `BBoxOverlaps` is the cheap envelope-overlap operator (`&&`
+/// in PostGIS) and is kept distinct from `Intersects` so the adapter can
+/// pick the cheaper plan when callers explicitly want bbox-only matching.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SpatialOp {
+    Intersects,
+    Within,
+    Contains,
+    Disjoint,
+    Touches,
+    Crosses,
+    Overlaps,
+    Equals,
+    BBoxOverlaps,
+}
+
+/// CQL2 temporal predicate operator (subset). Phase-1 covers the predicates
+/// callers actually need for OGC Features `datetime` and CQL2 filters.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TemporalOp {
+    TEquals,
+    TBefore,
+    TAfter,
+    TDuring,
+    TOverlaps,
+}
+
+/// Reference to a feature's geometry. OGC API Features assumes a single
+/// geometry per feature, so there is no attribute name to disambiguate; the
+/// adapter resolves this to the binding's geometry column.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum GeometryRef {
+    AttrGeom,
+}
+
+/// Geometry literal in a spatial predicate. `Wkt` carries the source WKT
+/// verbatim; SRID/CRS interpretation is the adapter's responsibility.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum GeometryLit {
+    Wkt(String),
+    Bbox {
+        coords: [f64; 4],
+        // crs as authority code (e.g. "EPSG:4326"). empty means "binding's
+        // native crs" - the adapter resolves at lowering time.
+        crs: String,
+    },
+}
+
+/// Reference to a temporal attribute by name. Validators check the name
+/// against the binding's declared temporal dimensions.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TemporalRef {
+    AttrTime(String),
+}
+
+/// Temporal literal. Strings are RFC 3339 timestamps or `..` for open
+/// interval ends (matches OGC API Features `datetime` parameter).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TemporalLit {
+    Instant(String),
+    Interval { start: Option<String>, end: Option<String> },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -247,6 +328,13 @@ pub fn collect_idents(expr: &Expr, out: &mut std::collections::BTreeSet<String>)
             for a in args {
                 collect_idents(a, out);
             }
+        }
+        // spatial lhs is the canonical geometry attribute; it carries no
+        // attribute name to whitelist. literals never reference idents.
+        Expr::SpatialPred { .. } => {}
+        Expr::TemporalPred { lhs, .. } => {
+            let TemporalRef::AttrTime(name) = lhs;
+            out.insert(name.clone());
         }
     }
 }
@@ -387,6 +475,74 @@ impl fmt::Display for Expr {
             }
             Expr::IsNull(inner) => write!(f, "{inner} IS NULL"),
             Expr::IsNotNull(inner) => write!(f, "{inner} IS NOT NULL"),
+            Expr::SpatialPred { op, lhs, rhs } => {
+                let GeometryRef::AttrGeom = lhs;
+                write!(f, "{}(geom, ", spatial_fn(*op))?;
+                write_geom_lit(f, rhs)?;
+                f.write_str(")")
+            }
+            Expr::TemporalPred { op, lhs, rhs } => {
+                let TemporalRef::AttrTime(name) = lhs;
+                write!(f, "{}({name}, ", temporal_fn(*op))?;
+                write_temporal_lit(f, rhs)?;
+                f.write_str(")")
+            }
+        }
+    }
+}
+
+fn spatial_fn(op: SpatialOp) -> &'static str {
+    match op {
+        SpatialOp::Intersects => "S_INTERSECTS",
+        SpatialOp::Within => "S_WITHIN",
+        SpatialOp::Contains => "S_CONTAINS",
+        SpatialOp::Disjoint => "S_DISJOINT",
+        SpatialOp::Touches => "S_TOUCHES",
+        SpatialOp::Crosses => "S_CROSSES",
+        SpatialOp::Overlaps => "S_OVERLAPS",
+        SpatialOp::Equals => "S_EQUALS",
+        SpatialOp::BBoxOverlaps => "S_BBOX_OVERLAPS",
+    }
+}
+
+fn temporal_fn(op: TemporalOp) -> &'static str {
+    match op {
+        TemporalOp::TEquals => "T_EQUALS",
+        TemporalOp::TBefore => "T_BEFORE",
+        TemporalOp::TAfter => "T_AFTER",
+        TemporalOp::TDuring => "T_DURING",
+        TemporalOp::TOverlaps => "T_OVERLAPS",
+    }
+}
+
+fn write_geom_lit(f: &mut fmt::Formatter<'_>, lit: &GeometryLit) -> fmt::Result {
+    match lit {
+        GeometryLit::Wkt(s) => f.write_str(s),
+        GeometryLit::Bbox { coords, crs } => {
+            write!(f, "BBOX({},{},{},{}", coords[0], coords[1], coords[2], coords[3])?;
+            if !crs.is_empty() {
+                write!(f, ",'{crs}'")?;
+            }
+            f.write_str(")")
+        }
+    }
+}
+
+fn write_temporal_lit(f: &mut fmt::Formatter<'_>, lit: &TemporalLit) -> fmt::Result {
+    match lit {
+        TemporalLit::Instant(s) => {
+            // emit TIMESTAMP() when the string carries a time component, DATE() otherwise.
+            // this keeps the round-trip lossless against the cql2 parser.
+            if s.contains('T') {
+                write!(f, "TIMESTAMP('{s}')")
+            } else {
+                write!(f, "DATE('{s}')")
+            }
+        }
+        TemporalLit::Interval { start, end } => {
+            let s = start.as_deref().unwrap_or("..");
+            let e = end.as_deref().unwrap_or("..");
+            write!(f, "INTERVAL('{s}','{e}')")
         }
     }
 }

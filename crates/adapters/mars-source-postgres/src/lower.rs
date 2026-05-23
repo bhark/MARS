@@ -152,6 +152,14 @@ fn lower(e: &Expr, ctx: &mut LowerCtx<'_>) -> Result<String, SourceError> {
             let s = lower(inner, ctx)?;
             Ok(format!("{s} IS NOT NULL"))
         }
+        // spatial/temporal sql lowering lands with the FeatureSource adapter
+        // (plan §4). compile-time filters never carry these.
+        Expr::SpatialPred { .. } => Err(SourceError::NotImplemented {
+            what: "spatial predicate sql lowering",
+        }),
+        Expr::TemporalPred { .. } => Err(SourceError::NotImplemented {
+            what: "temporal predicate sql lowering",
+        }),
     }
 }
 

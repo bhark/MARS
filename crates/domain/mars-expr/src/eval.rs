@@ -100,6 +100,14 @@ pub(crate) fn eval(expr: &Expr, attrs: &dyn AttributeAccess) -> Result<Literal, 
         Expr::Call { name, args } => eval_call(name, args, attrs),
         Expr::IsNull(inner) => Ok(Literal::Bool(matches!(eval(inner, attrs)?, Literal::Null))),
         Expr::IsNotNull(inner) => Ok(Literal::Bool(!matches!(eval(inner, attrs)?, Literal::Null))),
+        // spatial/temporal predicates are sql-only by design; the in-memory
+        // evaluator never sees geometry/time data on the row attribute path.
+        Expr::SpatialPred { .. } => Err(ExprError::NotImplemented {
+            what: "spatial predicate",
+        }),
+        Expr::TemporalPred { .. } => Err(ExprError::NotImplemented {
+            what: "temporal predicate",
+        }),
     }
 }
 
