@@ -5,197 +5,22 @@
 #![cfg(test)]
 #![allow(clippy::unwrap_used)]
 
-use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use axum::Router;
-use axum::body::Body;
-use axum::http::{Request, StatusCode, header};
-use axum::response::Response;
+use axum::http::{StatusCode, header};
 use mars_config::Config;
 use mars_observability::Metrics;
-use mars_ogc_maps::OgcMapsConfig;
 use mars_ogc_styles::OgcStylesConfig;
-use mars_ogc_tiles::OgcTilesConfig;
-use mars_render_port::{Canvas, EncodeError, Encoder, ImageFormat as RenderImageFormat, Pixmap, RenderError, Renderer};
-use mars_runtime::{Deps, Runtime, RuntimeState};
-use mars_style::Stylesheet;
-use mars_test_support::port_fakes::{NotImplementedCache, NotImplementedStore};
-use mars_types::{CrsCode, ImageFormat, Manifest};
-use mars_wms::{GfiTemplates, WmsConfig};
-use mars_wmts::WmtsConfig;
 use serde_json::Value;
 use tower::ServiceExt;
 
-use crate::{
-    CapabilitiesBundle, CapabilitiesCache, InterfacesConfig, ResolverState, TrustPolicy, WmsCapabilitiesCache, router,
-};
-
-// --- shared scaffolding -------------------------------------------------
-
-#[derive(Debug)]
-struct NoopRenderer;
-
-impl Renderer for NoopRenderer {
-    fn render(&self, canvas: Canvas, _ops: &[mars_render_port::DrawOp]) -> Result<Pixmap, RenderError> {
-        Ok(Pixmap {
-            width: canvas.width,
-            height: canvas.height,
-            premultiplied_rgba: Vec::new(),
-        })
-    }
-
-    fn measure_text(
-        &self,
-        text: &str,
-        style: &mars_style::ResolvedLabelStyle,
-    ) -> Result<mars_render_port::TextMetrics, RenderError> {
-        let chars = text.chars().count().max(1) as f32;
-        let fs = style.font_size.max(1.0);
-        Ok(mars_render_port::TextMetrics {
-            advance_x: chars * 0.55 * fs,
-            ascent: fs * 0.8,
-            descent: fs * 0.2,
-        })
-    }
-}
-
-#[derive(Debug)]
-struct NoopEncoder;
-
-impl Encoder for NoopEncoder {
-    fn encode(&self, _pixmap: &Pixmap, _format: RenderImageFormat) -> Result<Vec<u8>, EncodeError> {
-        Ok(b"BLANK".to_vec())
-    }
-}
-
-fn test_resolver() -> ResolverState {
-    ResolverState {
-        trust: Arc::new(TrustPolicy::default()),
-        override_url: None,
-    }
-}
-
-fn fixed_cache(body: &str) -> Arc<CapabilitiesCache> {
-    let body = body.to_owned();
-    Arc::new(CapabilitiesCache::new(
-        Arc::new(Manifest::empty(1, "test")),
-        move |_m, _p| Ok(body.clone()),
-    ))
-}
-
-fn empty_runtime(metrics: &Metrics) -> Arc<Runtime> {
-    Arc::new(Runtime::empty(Deps {
-        store: Arc::new(NotImplementedStore),
-        cache: Arc::new(NotImplementedCache),
-        renderer: Arc::new(NoopRenderer),
-        encoder: Arc::new(NoopEncoder),
-        metrics: metrics.clone(),
-        fonts: Arc::new(mars_runtime::Fonts::with_default()),
-        images: Arc::new(mars_runtime::images::MutableImageRegistry::new()),
-        raster_sources: mars_runtime::RasterSourceRegistry::new(),
-        render_pool: mars_runtime::new_render_pool(1).unwrap(),
-    }))
-}
-
-fn test_ogc_features_cfg() -> mars_ogc_features::OgcFeaturesConfig {
-    mars_ogc_features::OgcFeaturesConfig {
-        enabled: false,
-        formats: Vec::new(),
-        default_format: None,
-        max_features: 10_000,
-        count_default: 1_000,
-        declared_crs: Vec::new(),
-        metadata_cache_max_age_seconds: 300,
-        items_cache_max_age_seconds: 60,
-        html: true,
-    }
-}
-
-fn test_wfs_cfg() -> mars_wfs::WfsConfig {
-    mars_wfs::WfsConfig {
-        enabled: false,
-        versions: vec!["2.0.0".to_owned()],
-        formats: vec!["application/geo+json".to_owned()],
-        default_format: None,
-        max_features: 10_000,
-        count_default: 1_000,
-        declared_crs: Vec::new(),
-    }
-}
-
-fn test_wms_cfg() -> WmsConfig {
-    WmsConfig {
-        allowlist_crs: vec![CrsCode::new("EPSG:25832")],
-        formats: vec![ImageFormat::Png],
-        max_image_dimension: 8192,
-        max_pixels: 16_000_000,
-        max_layers: 100,
-        max_bbox_coord: 1e9,
-        scale_pixel_size_m: 0.0254 / 96.0,
-        layer_policies: BTreeMap::new(),
-        layer_styles: BTreeMap::new(),
-        default_format: None,
-        prefer_webp_when_accepted: false,
-    }
-}
-
-fn test_wmts_cfg() -> WmtsConfig {
-    WmtsConfig {
-        tile_matrix_sets: BTreeMap::new(),
-        formats: vec![ImageFormat::Png],
-        max_bbox_coord: 1e9,
-        layer_policies: BTreeMap::new(),
-        default_format: None,
-        prefer_webp_when_accepted: false,
-    }
-}
-
-fn test_ogc_tiles_cfg() -> OgcTilesConfig {
-    OgcTilesConfig {
-        enabled: false,
-        tile_matrix_sets: BTreeMap::new(),
-        formats: vec![ImageFormat::Png],
-        max_bbox_coord: 1e9,
-        layer_policies: BTreeMap::new(),
-        default_format: None,
-        prefer_webp_when_accepted: false,
-        tile_cache_max_age_seconds: 3600,
-        metadata_cache_max_age_seconds: 300,
-    }
-}
-
-fn test_ogc_maps_cfg() -> OgcMapsConfig {
-    OgcMapsConfig {
-        enabled: false,
-        formats: vec![ImageFormat::Png],
-        default_format: None,
-        prefer_webp_when_accepted: false,
-        max_image_dimension: 8192,
-        max_pixels: 16_000_000,
-        max_collections: 100,
-        max_bbox_coord: 1e9,
-        layer_policies: BTreeMap::new(),
-        layer_styles: BTreeMap::new(),
-        map_cache_max_age_seconds: 3600,
-        metadata_cache_max_age_seconds: 300,
-    }
-}
+use crate::test_support::*;
 
 fn enabled_ogc_styles_cfg() -> OgcStylesConfig {
-    OgcStylesConfig {
-        enabled: true,
-        exposed_styles: BTreeSet::new(),
-        metadata_cache_max_age_seconds: 300,
-    }
-}
-
-fn disabled_ogc_styles_cfg() -> OgcStylesConfig {
-    OgcStylesConfig {
-        enabled: false,
-        exposed_styles: BTreeSet::new(),
-        metadata_cache_max_age_seconds: 300,
-    }
+    let mut cfg = test_ogc_styles_cfg_disabled();
+    cfg.enabled = true;
+    cfg
 }
 
 /// shared minimal `Config` carrying two polygon/line styles. Exact contents
@@ -227,68 +52,17 @@ layers: []
     serde_yaml_ng::from_str(yaml).unwrap()
 }
 
-fn loaded_state(cfg: Config) -> RuntimeState {
-    RuntimeState {
-        manifest: Manifest::empty(1, "test"),
-        stylesheet: Stylesheet::default(),
-        config: Some(Arc::new(cfg)),
-        index: mars_runtime::PageIndex::default(),
-    }
-}
-
 fn router_loaded(ogc_styles_cfg: OgcStylesConfig, cfg: Config) -> Router {
     let metrics = Metrics::new().unwrap();
     let runtime = empty_runtime(&metrics);
     runtime.swap_state(Arc::new(loaded_state(cfg)));
-    router(
-        runtime,
-        CapabilitiesBundle {
-            wms: WmsCapabilitiesCache {
-                v111: fixed_cache("<wmscaps111/>"),
-                v130: fixed_cache("<wmscaps/>"),
-            },
-            wmts: fixed_cache("<wmtscaps/>"),
-            wfs: None,
-        },
-        InterfacesConfig {
-            wms: test_wms_cfg(),
-            wmts: test_wmts_cfg(),
-            ogc_tiles: test_ogc_tiles_cfg(),
-            ogc_maps: test_ogc_maps_cfg(),
-            ogc_styles: ogc_styles_cfg,
-            ogc_features: test_ogc_features_cfg(),
-            wfs: test_wfs_cfg(),
-            feature_source: None,
-            cors: None,
-            gfi_templates: GfiTemplates::default(),
-            resolver: test_resolver(),
-        },
-        metrics,
-    )
+    let mut cfgs = InterfaceCfgs::all_disabled();
+    cfgs.ogc_styles = ogc_styles_cfg;
+    router_from(runtime, cfgs)
 }
 
 fn router_default_loaded() -> Router {
     router_loaded(enabled_ogc_styles_cfg(), cfg_two_styles())
-}
-
-async fn body_bytes(resp: Response) -> Vec<u8> {
-    axum::body::to_bytes(resp.into_body(), 1 << 20).await.unwrap().to_vec()
-}
-
-async fn body_json(resp: Response) -> Value {
-    serde_json::from_slice(&body_bytes(resp).await).unwrap()
-}
-
-fn get(uri: &str) -> Request<Body> {
-    Request::builder().uri(uri).body(Body::empty()).unwrap()
-}
-
-fn get_with_inm(uri: &str, etag: &str) -> Request<Body> {
-    Request::builder()
-        .uri(uri)
-        .header(header::IF_NONE_MATCH, etag)
-        .body(Body::empty())
-        .unwrap()
 }
 
 // --- 1. landing page ----------------------------------------------------
@@ -442,7 +216,7 @@ async fn style_metadata_etag_round_trip_returns_304() {
 
 #[tokio::test]
 async fn disabled_endpoint_returns_503_on_every_route() {
-    let app = router_loaded(disabled_ogc_styles_cfg(), cfg_two_styles());
+    let app = router_loaded(test_ogc_styles_cfg_disabled(), cfg_two_styles());
     for path in [
         "/ogc/styles/",
         "/ogc/styles/conformance",

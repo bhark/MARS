@@ -88,6 +88,8 @@ mod status;
 mod trust;
 
 #[cfg(test)]
+mod test_support;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests_ogc_features;

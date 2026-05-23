@@ -1,6 +1,5 @@
 //! integration tests for the /ogc/maps surface. mirrors the WMS / WMTS /
-//! ogc-tiles oneshot pattern. fixtures here are deliberately separate from
-//! tests_ogc_tiles so the two suites can evolve independently.
+//! ogc-tiles oneshot pattern. shared fixtures live in `test_support`.
 
 #![cfg(test)]
 #![allow(clippy::unwrap_used)]
@@ -9,187 +8,32 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use axum::Router;
-use axum::body::Body;
-use axum::http::{Request, StatusCode, header};
-use axum::response::Response;
-use mars_config::{
-    ArtifactCache, ArtifactStore, Artifacts, Band, BindingKind, Compiler, Config, Interfaces, Layer, LayerOws,
-    LayerWms, Observability, PostgisBackend, Render, Scales, ServiceMeta, ServiceOp, Source, SourceBackend,
-    SourceBinding, SourceId, TileMatrixLevel, TileMatrixSet,
-};
+use axum::http::{StatusCode, header};
+use mars_config::{Config, Layer, ServiceOp};
 use mars_observability::Metrics;
 use mars_ogc_maps::{OgcMapsConfig, OgcMapsLayerPolicy};
-use mars_render_port::{Canvas, EncodeError, Encoder, ImageFormat as RenderImageFormat, Pixmap, RenderError, Renderer};
-use mars_runtime::{Deps, Runtime, RuntimeState};
-use mars_style::Stylesheet;
-use mars_test_support::port_fakes::{NotImplementedCache, NotImplementedStore};
-use mars_types::{CrsCode, ImageFormat, LayerId, Manifest};
-use mars_wms::{GfiTemplates, WmsConfig};
-use mars_wmts::WmtsConfig;
+use mars_types::{ImageFormat, LayerId};
 use serde_json::Value;
 use tower::ServiceExt;
 
-use crate::{
-    CapabilitiesBundle, CapabilitiesCache, InterfacesConfig, ResolverState, TrustPolicy, WmsCapabilitiesCache, router,
-};
+use crate::test_support::*;
 
-#[derive(Debug)]
-struct NoopRenderer;
+const TMS_ID: &str = "dk_25832";
 
-impl Renderer for NoopRenderer {
-    fn render(&self, canvas: Canvas, _ops: &[mars_render_port::DrawOp]) -> Result<Pixmap, RenderError> {
-        Ok(Pixmap {
-            width: canvas.width,
-            height: canvas.height,
-            premultiplied_rgba: Vec::new(),
-        })
-    }
-
-    fn measure_text(
-        &self,
-        text: &str,
-        style: &mars_style::ResolvedLabelStyle,
-    ) -> Result<mars_render_port::TextMetrics, RenderError> {
-        let chars = text.chars().count().max(1) as f32;
-        let fs = style.font_size.max(1.0);
-        Ok(mars_render_port::TextMetrics {
-            advance_x: chars * 0.55 * fs,
-            ascent: fs * 0.8,
-            descent: fs * 0.2,
-        })
-    }
-}
-
-#[derive(Debug)]
-struct NoopEncoder;
-
-impl Encoder for NoopEncoder {
-    fn encode(&self, pixmap: &Pixmap, _format: RenderImageFormat) -> Result<Vec<u8>, EncodeError> {
-        let mut out = b"BLANK".to_vec();
-        out.extend_from_slice(&pixmap.width.to_le_bytes());
-        out.extend_from_slice(&pixmap.height.to_le_bytes());
-        Ok(out)
-    }
-}
-
-fn test_resolver() -> ResolverState {
-    ResolverState {
-        trust: Arc::new(TrustPolicy::default()),
-        override_url: None,
-    }
-}
-
-fn fixed_cache(body: &str) -> Arc<CapabilitiesCache> {
-    let body = body.to_owned();
-    Arc::new(CapabilitiesCache::new(
-        Arc::new(Manifest::empty(1, "test")),
-        move |_m, _p| Ok(body.clone()),
-    ))
-}
-
-fn empty_runtime(metrics: &Metrics) -> Arc<Runtime> {
-    Arc::new(Runtime::empty(Deps {
-        store: Arc::new(NotImplementedStore),
-        cache: Arc::new(NotImplementedCache),
-        renderer: Arc::new(NoopRenderer),
-        encoder: Arc::new(NoopEncoder),
-        metrics: metrics.clone(),
-        fonts: Arc::new(mars_runtime::Fonts::with_default()),
-        images: Arc::new(mars_runtime::images::MutableImageRegistry::new()),
-        raster_sources: mars_runtime::RasterSourceRegistry::new(),
-        render_pool: mars_runtime::new_render_pool(1).unwrap(),
-    }))
-}
-
-fn parity_tms() -> TileMatrixSet {
-    TileMatrixSet {
-        crs: CrsCode::new("EPSG:25832"),
-        top_left: [0.0, 1024.0],
-        tile_size: [16, 16],
-        levels: vec![TileMatrixLevel {
-            id: 0,
-            scale_denominator: 1.0 / 0.000_28,
-            matrix_width: 1,
-            matrix_height: 1,
-        }],
-    }
-}
-
-fn test_ogc_features_cfg() -> mars_ogc_features::OgcFeaturesConfig {
-    mars_ogc_features::OgcFeaturesConfig {
-        enabled: false,
-        formats: Vec::new(),
-        default_format: None,
-        max_features: 10_000,
-        count_default: 1_000,
-        declared_crs: Vec::new(),
-        metadata_cache_max_age_seconds: 300,
-        items_cache_max_age_seconds: 60,
-        html: true,
-    }
-}
-
-fn test_wfs_cfg() -> mars_wfs::WfsConfig {
-    mars_wfs::WfsConfig {
-        enabled: false,
-        versions: vec!["2.0.0".to_owned()],
-        formats: vec!["application/geo+json".to_owned()],
-        default_format: None,
-        max_features: 10_000,
-        count_default: 1_000,
-        declared_crs: Vec::new(),
-    }
-}
-
-fn test_wms_cfg() -> WmsConfig {
-    WmsConfig {
-        allowlist_crs: vec![CrsCode::new("EPSG:25832")],
-        formats: vec![ImageFormat::Png],
-        max_image_dimension: 8192,
-        max_pixels: 16_000_000,
-        max_layers: 100,
-        max_bbox_coord: 1e9,
-        scale_pixel_size_m: 0.0254 / 96.0,
-        layer_policies: BTreeMap::new(),
-        layer_styles: BTreeMap::new(),
-        default_format: None,
-        prefer_webp_when_accepted: false,
-    }
-}
-
-fn test_wmts_cfg() -> WmtsConfig {
-    let mut sets = BTreeMap::new();
-    sets.insert("dk_25832".to_owned(), parity_tms());
-    WmtsConfig {
-        tile_matrix_sets: sets,
-        formats: vec![ImageFormat::Png],
-        max_bbox_coord: 1e9,
-        layer_policies: BTreeMap::new(),
-        default_format: None,
-        prefer_webp_when_accepted: false,
-    }
+fn test_config(layers: Vec<Layer>) -> Config {
+    test_config_with(layers, TMS_ID)
 }
 
 /// permissive enabled OGC API - Maps config: PNG+JPEG formats, no layer
 /// denials. layer_styles seeded with `road_blue` against `demo` so the
 /// styled-URL handler test has a valid style.
 fn enabled_ogc_maps_cfg() -> OgcMapsConfig {
-    let mut layer_styles = BTreeMap::new();
-    layer_styles.insert(LayerId::new("demo"), vec!["road_blue".into()]);
-    OgcMapsConfig {
-        enabled: true,
-        formats: vec![ImageFormat::Png, ImageFormat::Jpeg],
-        default_format: Some(ImageFormat::Png),
-        prefer_webp_when_accepted: false,
-        max_image_dimension: 8192,
-        max_pixels: 16_000_000,
-        max_collections: 100,
-        max_bbox_coord: 1e9,
-        layer_policies: BTreeMap::new(),
-        layer_styles,
-        map_cache_max_age_seconds: 3600,
-        metadata_cache_max_age_seconds: 300,
-    }
+    let mut cfg = test_ogc_maps_cfg_disabled();
+    cfg.enabled = true;
+    cfg.formats = vec![ImageFormat::Png, ImageFormat::Jpeg];
+    cfg.default_format = Some(ImageFormat::Png);
+    cfg.layer_styles.insert(LayerId::new("demo"), vec!["road_blue".into()]);
+    cfg
 }
 
 fn disabled_ogc_maps_cfg() -> OgcMapsConfig {
@@ -198,155 +42,14 @@ fn disabled_ogc_maps_cfg() -> OgcMapsConfig {
     c
 }
 
-fn test_config(layers: Vec<Layer>) -> Config {
-    Config {
-        service: ServiceMeta {
-            name: "test-service".into(),
-            title: "MARS Test".into(),
-            ..Default::default()
-        },
-        sources: vec![Source {
-            id: SourceId::new("default"),
-            native_crs: CrsCode::new("EPSG:25832"),
-            backend: SourceBackend::Postgis(PostgisBackend {
-                dsn: "memory://".into(),
-                change_feed: None,
-                pool: Default::default(),
-                bootstrap: None,
-            }),
-        }],
-        artifacts: Artifacts {
-            store: ArtifactStore {
-                kind: "fs".into(),
-                endpoint: None,
-                bucket: None,
-                prefix: None,
-                path: Some("/tmp".into()),
-                allow_http: false,
-                ..Default::default()
-            },
-            cache: ArtifactCache {
-                path: "/tmp".into(),
-                max_size: "1GiB".into(),
-                trust_path_hash: false,
-            },
-        },
-        scales: Scales {
-            bands: vec![Band {
-                name: "hi".into(),
-                max_denom: 25_000,
-            }],
-        },
-        interfaces: Interfaces::default(),
-        tile_matrix_sets: {
-            let mut m = BTreeMap::new();
-            m.insert("dk_25832".to_owned(), parity_tms());
-            m
-        },
-        reprojection: Default::default(),
-        styles: Default::default(),
-        layers,
-        observability: Observability::default(),
-        render: Render::default(),
-        compiler: Compiler::default(),
-    }
-}
-
-fn vector_layer(name: &str, gating: BTreeMap<ServiceOp, bool>) -> Layer {
-    Layer {
-        name: LayerId::new(name),
-        title: format!("Layer {name}"),
-        abstract_: String::new(),
-        kind: "polygon".into(),
-        scale: None,
-        group: None,
-        bbox: None,
-        sources: vec![SourceBinding {
-            source: SourceId::new("default"),
-            kind: BindingKind::PostgisTable {
-                from: format!("public.{name}"),
-                geometry_column: "geom".into(),
-                dsn: None,
-            },
-            scale: None,
-            band: None,
-            max_denom: None,
-            filter: None,
-            id_column: None,
-            attributes: vec![],
-            levels: None,
-            page_size_target_bytes: None,
-            reconcile_every_cycles: None,
-            sidecar_size_warn_bytes: None,
-            simplifier: None,
-            on_missing_page: None,
-        }],
-        classes: vec![],
-        label: None,
-        label_survival: mars_style::LabelSurvival::default(),
-        raster: None,
-        wms: LayerWms::default(),
-        ows: LayerOws {
-            request_gating: gating,
-            ..Default::default()
-        },
-        template: None,
-        dimensions: Vec::new(),
-    }
-}
-
-fn loaded_state(cfg: Config) -> RuntimeState {
-    RuntimeState {
-        manifest: Manifest::empty(1, "test"),
-        stylesheet: Stylesheet::default(),
-        config: Some(Arc::new(cfg)),
-        index: mars_runtime::PageIndex::default(),
-    }
-}
-
 fn router_loaded(maps_cfg: OgcMapsConfig, cfg: Config) -> Router {
     let metrics = Metrics::new().unwrap();
     let runtime = empty_runtime(&metrics);
     runtime.swap_state(Arc::new(loaded_state(cfg)));
-    router(
-        runtime,
-        CapabilitiesBundle {
-            wms: WmsCapabilitiesCache {
-                v111: fixed_cache("<wmscaps111/>"),
-                v130: fixed_cache("<wmscaps/>"),
-            },
-            wmts: fixed_cache("<wmtscaps/>"),
-            wfs: None,
-        },
-        InterfacesConfig {
-            wms: test_wms_cfg(),
-            wmts: test_wmts_cfg(),
-            ogc_tiles: mars_ogc_tiles::OgcTilesConfig {
-                enabled: false,
-                tile_matrix_sets: BTreeMap::new(),
-                formats: vec![ImageFormat::Png],
-                max_bbox_coord: 1e9,
-                layer_policies: BTreeMap::new(),
-                default_format: None,
-                prefer_webp_when_accepted: false,
-                tile_cache_max_age_seconds: 3600,
-                metadata_cache_max_age_seconds: 300,
-            },
-            ogc_maps: maps_cfg,
-            ogc_styles: mars_ogc_styles::OgcStylesConfig {
-                enabled: false,
-                exposed_styles: std::collections::BTreeSet::new(),
-                metadata_cache_max_age_seconds: 300,
-            },
-            ogc_features: test_ogc_features_cfg(),
-            wfs: test_wfs_cfg(),
-            feature_source: None,
-            cors: None,
-            gfi_templates: GfiTemplates::default(),
-            resolver: test_resolver(),
-        },
-        metrics,
-    )
+    let mut cfgs = InterfaceCfgs::all_disabled();
+    cfgs.wmts = test_wmts_cfg_with(TMS_ID);
+    cfgs.ogc_maps = maps_cfg;
+    router_from(runtime, cfgs)
 }
 
 fn router_default_loaded() -> Router {
@@ -355,26 +58,6 @@ fn router_default_loaded() -> Router {
         vector_layer("secret", BTreeMap::from([(ServiceOp::OgcMapsGetMap, false)])),
     ]);
     router_loaded(enabled_ogc_maps_cfg(), cfg)
-}
-
-async fn body_bytes(resp: Response) -> Vec<u8> {
-    axum::body::to_bytes(resp.into_body(), 1 << 20).await.unwrap().to_vec()
-}
-
-async fn body_json(resp: Response) -> Value {
-    serde_json::from_slice(&body_bytes(resp).await).unwrap()
-}
-
-fn get(uri: &str) -> Request<Body> {
-    Request::builder().uri(uri).body(Body::empty()).unwrap()
-}
-
-fn get_with_inm(uri: &str, etag: &str) -> Request<Body> {
-    Request::builder()
-        .uri(uri)
-        .header(header::IF_NONE_MATCH, etag)
-        .body(Body::empty())
-        .unwrap()
 }
 
 const MAP_QS: &str = "bbox=0,0,1000,1000&crs=EPSG:25832&width=64&height=64";
@@ -625,13 +308,6 @@ async fn landing_redirects_without_trailing_slash() {
 // the `scaling` class advertises that `width=` and `height=` parameters
 // dictate the rendered image size. the deterministic `NoopEncoder` writes
 // `BLANK || LE(width) || LE(height)` so the assertion is exact.
-
-fn decode_blank_dims(bytes: &[u8]) -> (u32, u32) {
-    assert_eq!(&bytes[..5], b"BLANK");
-    let w = u32::from_le_bytes([bytes[5], bytes[6], bytes[7], bytes[8]]);
-    let h = u32::from_le_bytes([bytes[9], bytes[10], bytes[11], bytes[12]]);
-    (w, h)
-}
 
 #[tokio::test]
 async fn scaling_width_height_drive_rendered_dimensions() {

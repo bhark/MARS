@@ -1,7 +1,5 @@
 //! integration tests for the /ogc/tiles surface. mirrors the WMTS oneshot
-//! pattern in `tests.rs`; helpers here are deliberately separate so the
-//! WMS / WMTS suite stays unchanged while this module owns its own router
-//! fixtures.
+//! pattern in `tests.rs`; shared fixtures live in `test_support`.
 
 #![cfg(test)]
 #![allow(clippy::unwrap_used)]
@@ -10,404 +8,56 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use axum::Router;
-use axum::body::Body;
-use axum::http::{Request, StatusCode, header};
-use axum::response::Response;
-use mars_config::{
-    ArtifactCache, ArtifactStore, Artifacts, Band, BindingKind, Compiler, Config, Interfaces, Layer, LayerOws,
-    LayerWms, Observability, PostgisBackend, Render, Scales, ServiceMeta, ServiceOp, Source, SourceBackend,
-    SourceBinding, SourceId, TileMatrixLevel, TileMatrixSet,
-};
+use axum::http::{StatusCode, header};
+use mars_config::{Config, Layer, ServiceOp};
 use mars_observability::Metrics;
 use mars_ogc_tiles::{OgcTilesConfig, OgcTilesLayerPolicy};
-use mars_render_port::{Canvas, EncodeError, Encoder, ImageFormat as RenderImageFormat, Pixmap, RenderError, Renderer};
-use mars_runtime::{Deps, Runtime, RuntimeState};
-use mars_style::Stylesheet;
-use mars_test_support::port_fakes::{NotImplementedCache, NotImplementedStore};
-use mars_types::{CrsCode, ImageFormat, LayerId, Manifest};
-use mars_wms::{GfiTemplates, WmsConfig};
-use mars_wmts::WmtsConfig;
+use mars_types::{ImageFormat, LayerId};
 use serde_json::Value;
 use tower::ServiceExt;
 
-use crate::{
-    CapabilitiesBundle, CapabilitiesCache, InterfacesConfig, ResolverState, TrustPolicy, WmsCapabilitiesCache, router,
-};
+use crate::test_support::*;
 
-// --- shared scaffolding -------------------------------------------------
+const TMS_ID: &str = "dk_25832";
 
-#[derive(Debug)]
-struct NoopRenderer;
-
-impl Renderer for NoopRenderer {
-    fn render(&self, canvas: Canvas, _ops: &[mars_render_port::DrawOp]) -> Result<Pixmap, RenderError> {
-        Ok(Pixmap {
-            width: canvas.width,
-            height: canvas.height,
-            premultiplied_rgba: Vec::new(),
-        })
-    }
-
-    fn measure_text(
-        &self,
-        text: &str,
-        style: &mars_style::ResolvedLabelStyle,
-    ) -> Result<mars_render_port::TextMetrics, RenderError> {
-        let chars = text.chars().count().max(1) as f32;
-        let fs = style.font_size.max(1.0);
-        Ok(mars_render_port::TextMetrics {
-            advance_x: chars * 0.55 * fs,
-            ascent: fs * 0.8,
-            descent: fs * 0.2,
-        })
-    }
-}
-
-#[derive(Debug)]
-struct NoopEncoder;
-
-impl Encoder for NoopEncoder {
-    fn encode(&self, pixmap: &Pixmap, _format: RenderImageFormat) -> Result<Vec<u8>, EncodeError> {
-        // deterministic marker shared with the WMS / WMTS suite: callers can
-        // recover the canvas dimensions and the parity test asserts byte
-        // equality across the two protocols.
-        let mut out = b"BLANK".to_vec();
-        out.extend_from_slice(&pixmap.width.to_le_bytes());
-        out.extend_from_slice(&pixmap.height.to_le_bytes());
-        Ok(out)
-    }
-}
-
-fn test_resolver() -> ResolverState {
-    ResolverState {
-        trust: Arc::new(TrustPolicy::default()),
-        override_url: None,
-    }
-}
-
-fn fixed_cache(body: &str) -> Arc<CapabilitiesCache> {
-    let body = body.to_owned();
-    Arc::new(CapabilitiesCache::new(
-        Arc::new(Manifest::empty(1, "test")),
-        move |_m, _p| Ok(body.clone()),
-    ))
-}
-
-fn empty_runtime(metrics: &Metrics) -> Arc<Runtime> {
-    Arc::new(Runtime::empty(Deps {
-        store: Arc::new(NotImplementedStore),
-        cache: Arc::new(NotImplementedCache),
-        renderer: Arc::new(NoopRenderer),
-        encoder: Arc::new(NoopEncoder),
-        metrics: metrics.clone(),
-        fonts: Arc::new(mars_runtime::Fonts::with_default()),
-        images: Arc::new(mars_runtime::images::MutableImageRegistry::new()),
-        raster_sources: mars_runtime::RasterSourceRegistry::new(),
-        render_pool: mars_runtime::new_render_pool(1).unwrap(),
-    }))
-}
-
-// --- tile-matrix-set + config helpers -----------------------------------
-
-/// single-level TMS scaled so the level-0 tile spans 16 native units. shared
-/// with the WMTS helper so the parity test reuses the same routing.
-fn dk_25832_tms() -> TileMatrixSet {
-    TileMatrixSet {
-        crs: CrsCode::new("EPSG:25832"),
-        top_left: [0.0, 1024.0],
-        tile_size: [16, 16],
-        // sd chosen so pixel_size_units = 1.0; level-0 tile spans 16 units.
-        levels: vec![TileMatrixLevel {
-            id: 0,
-            scale_denominator: 1.0 / 0.000_28,
-            matrix_width: 1,
-            matrix_height: 1,
-        }],
-    }
-}
-
-fn test_ogc_features_cfg() -> mars_ogc_features::OgcFeaturesConfig {
-    mars_ogc_features::OgcFeaturesConfig {
-        enabled: false,
-        formats: Vec::new(),
-        default_format: None,
-        max_features: 10_000,
-        count_default: 1_000,
-        declared_crs: Vec::new(),
-        metadata_cache_max_age_seconds: 300,
-        items_cache_max_age_seconds: 60,
-        html: true,
-    }
-}
-
-fn test_wfs_cfg() -> mars_wfs::WfsConfig {
-    mars_wfs::WfsConfig {
-        enabled: false,
-        versions: vec!["2.0.0".to_owned()],
-        formats: vec!["application/geo+json".to_owned()],
-        default_format: None,
-        max_features: 10_000,
-        count_default: 1_000,
-        declared_crs: Vec::new(),
-    }
-}
-
-fn test_wms_cfg() -> WmsConfig {
-    WmsConfig {
-        allowlist_crs: vec![CrsCode::new("EPSG:25832")],
-        formats: vec![ImageFormat::Png],
-        max_image_dimension: 8192,
-        max_pixels: 16_000_000,
-        max_layers: 100,
-        max_bbox_coord: 1e9,
-        scale_pixel_size_m: 0.0254 / 96.0,
-        layer_policies: std::collections::BTreeMap::new(),
-        layer_styles: std::collections::BTreeMap::new(),
-        default_format: None,
-        prefer_webp_when_accepted: false,
-    }
-}
-
-fn test_wmts_cfg() -> WmtsConfig {
-    let mut sets = BTreeMap::new();
-    sets.insert("dk_25832".to_owned(), dk_25832_tms());
-    WmtsConfig {
-        tile_matrix_sets: sets,
-        formats: vec![ImageFormat::Png],
-        max_bbox_coord: 1e9,
-        layer_policies: std::collections::BTreeMap::new(),
-        default_format: None,
-        prefer_webp_when_accepted: false,
-    }
+fn test_config(layers: Vec<Layer>) -> Config {
+    test_config_with(layers, TMS_ID)
 }
 
 /// permissive OGC API - Tiles config: endpoint enabled, one TMS, PNG+JPEG
-/// formats, no layer denials. callers add denials via [`with_denied_layer`].
+/// formats, no layer denials. callers add denials via [`with_layer_policy`].
 fn test_ogc_tiles_cfg_enabled() -> OgcTilesConfig {
-    let mut sets = BTreeMap::new();
-    sets.insert("dk_25832".to_owned(), dk_25832_tms());
-    OgcTilesConfig {
-        enabled: true,
-        tile_matrix_sets: sets,
-        formats: vec![ImageFormat::Png, ImageFormat::Jpeg],
-        max_bbox_coord: 1e9,
-        layer_policies: BTreeMap::new(),
-        default_format: Some(ImageFormat::Png),
-        prefer_webp_when_accepted: false,
-        tile_cache_max_age_seconds: 3600,
-        metadata_cache_max_age_seconds: 300,
-    }
-}
-
-/// extend an OGC config with a layer-policy denial. mirrors how the
-/// per-layer `request_gating` map lowers into `layer_policies` at startup.
-fn with_layer_policy(mut cfg: OgcTilesConfig, layer: &str, policy: OgcTilesLayerPolicy) -> OgcTilesConfig {
-    cfg.layer_policies.insert(LayerId::new(layer), policy);
+    let mut cfg = test_ogc_tiles_cfg_disabled();
+    cfg.enabled = true;
+    cfg.tile_matrix_sets.insert(TMS_ID.to_owned(), parity_tms());
+    cfg.formats = vec![ImageFormat::Png, ImageFormat::Jpeg];
+    cfg.default_format = Some(ImageFormat::Png);
     cfg
 }
 
-/// shared minimal `Config` used by every loaded-runtime test. carries one
-/// "default" postgis source plus the layers the caller supplies. `bbox=None`
-/// on each layer so collections extents stay unset; tests focus on the wire
-/// surface rather than extent bookkeeping.
-fn test_config(layers: Vec<Layer>) -> Config {
-    Config {
-        service: ServiceMeta {
-            name: "test-service".into(),
-            title: "MARS Test".into(),
-            ..Default::default()
-        },
-        sources: vec![Source {
-            id: SourceId::new("default"),
-            native_crs: CrsCode::new("EPSG:25832"),
-            backend: SourceBackend::Postgis(PostgisBackend {
-                dsn: "memory://".into(),
-                change_feed: None,
-                pool: Default::default(),
-                bootstrap: None,
-            }),
-        }],
-        artifacts: Artifacts {
-            store: ArtifactStore {
-                kind: "fs".into(),
-                endpoint: None,
-                bucket: None,
-                prefix: None,
-                path: Some("/tmp".into()),
-                allow_http: false,
-                ..Default::default()
-            },
-            cache: ArtifactCache {
-                path: "/tmp".into(),
-                max_size: "1GiB".into(),
-                trust_path_hash: false,
-            },
-        },
-        scales: Scales {
-            bands: vec![Band {
-                name: "hi".into(),
-                max_denom: 25_000,
-            }],
-        },
-        interfaces: Interfaces::default(),
-        tile_matrix_sets: {
-            let mut m = BTreeMap::new();
-            m.insert("dk_25832".to_owned(), dk_25832_tms());
-            m
-        },
-        reprojection: Default::default(),
-        styles: Default::default(),
-        layers,
-        observability: Observability::default(),
-        render: Render::default(),
-        compiler: Compiler::default(),
-    }
-}
-
-/// vector layer with a single PostgisTable binding pointing at a binding id
-/// that the manifest will not carry; the renderer's level picker returns
-/// None for it so the layer contributes no draw ops and the encoder emits
-/// the deterministic BLANK marker. perfectly fine for wire-shape assertions.
-fn vector_layer(name: &str, gating: BTreeMap<ServiceOp, bool>) -> Layer {
-    Layer {
-        name: LayerId::new(name),
-        title: format!("Layer {name}"),
-        abstract_: String::new(),
-        kind: "polygon".into(),
-        scale: None,
-        group: None,
-        bbox: None,
-        sources: vec![SourceBinding {
-            source: SourceId::new("default"),
-            kind: BindingKind::PostgisTable {
-                from: format!("public.{name}"),
-                geometry_column: "geom".into(),
-                dsn: None,
-            },
-            scale: None,
-            band: None,
-            max_denom: None,
-            filter: None,
-            id_column: None,
-            attributes: vec![],
-            levels: None,
-            page_size_target_bytes: None,
-            reconcile_every_cycles: None,
-            sidecar_size_warn_bytes: None,
-            simplifier: None,
-            on_missing_page: None,
-        }],
-        classes: vec![],
-        label: None,
-        label_survival: mars_style::LabelSurvival::default(),
-        raster: None,
-        wms: LayerWms::default(),
-        ows: LayerOws {
-            request_gating: gating,
-            ..Default::default()
-        },
-        template: None,
-        dimensions: Vec::new(),
-    }
-}
-
-/// `RuntimeState` carrying a config but an empty manifest. bypasses the
-/// `from_config_and_manifest` validator (which insists every layer's
-/// binding is present in the manifest) so we can exercise the http edge
-/// without standing up the full compile pipeline. renders short-circuit on
-/// "no binding in manifest" and return an encoded blank tile -- exactly
-/// what the wire-level tests need.
-fn loaded_state(cfg: Config) -> RuntimeState {
-    RuntimeState {
-        manifest: Manifest::empty(1, "test"),
-        stylesheet: Stylesheet::default(),
-        config: Some(Arc::new(cfg)),
-        index: mars_runtime::PageIndex::default(),
-    }
+fn with_layer_policy(mut cfg: OgcTilesConfig, layer: &str, policy: OgcTilesLayerPolicy) -> OgcTilesConfig {
+    cfg.layer_policies.insert(LayerId::new(layer), policy);
+    cfg
 }
 
 fn router_loaded(ogc_cfg: OgcTilesConfig, cfg: Config) -> Router {
     let metrics = Metrics::new().unwrap();
     let runtime = empty_runtime(&metrics);
     runtime.swap_state(Arc::new(loaded_state(cfg)));
-    router(
-        runtime,
-        CapabilitiesBundle {
-            wms: WmsCapabilitiesCache {
-                v111: fixed_cache("<wmscaps111/>"),
-                v130: fixed_cache("<wmscaps/>"),
-            },
-            wmts: fixed_cache("<wmtscaps/>"),
-            wfs: None,
-        },
-        InterfacesConfig {
-            wms: test_wms_cfg(),
-            wmts: test_wmts_cfg(),
-            ogc_tiles: ogc_cfg,
-            ogc_maps: mars_ogc_maps::OgcMapsConfig {
-                enabled: false,
-                formats: vec![ImageFormat::Png],
-                default_format: None,
-                prefer_webp_when_accepted: false,
-                max_image_dimension: 8192,
-                max_pixels: 16_000_000,
-                max_collections: 100,
-                max_bbox_coord: 1e9,
-                layer_policies: BTreeMap::new(),
-                layer_styles: BTreeMap::new(),
-                map_cache_max_age_seconds: 3600,
-                metadata_cache_max_age_seconds: 300,
-            },
-            ogc_styles: mars_ogc_styles::OgcStylesConfig {
-                enabled: false,
-                exposed_styles: std::collections::BTreeSet::new(),
-                metadata_cache_max_age_seconds: 300,
-            },
-            ogc_features: test_ogc_features_cfg(),
-            wfs: test_wfs_cfg(),
-            feature_source: None,
-            cors: None,
-            gfi_templates: GfiTemplates::default(),
-            resolver: test_resolver(),
-        },
-        metrics,
-    )
+    let mut cfgs = InterfaceCfgs::all_disabled();
+    cfgs.wmts = test_wmts_cfg_with(TMS_ID);
+    cfgs.ogc_tiles = ogc_cfg;
+    router_from(runtime, cfgs)
 }
 
 /// default-loaded router: one permitted "demo" layer + one denied "secret"
-/// layer (denied at OgcTilesGetCollection). the parity / 304 / gating
-/// suites all pivot off this fixture; specific tests rebuild it when they
-/// need a different config / gating.
+/// layer (denied at OgcTilesGetCollection).
 fn router_default_loaded() -> Router {
     let cfg = test_config(vec![
         vector_layer("demo", BTreeMap::new()),
         vector_layer("secret", BTreeMap::from([(ServiceOp::OgcTilesGetCollection, false)])),
     ]);
     router_loaded(test_ogc_tiles_cfg_enabled(), cfg)
-}
-
-async fn body_bytes(resp: Response) -> Vec<u8> {
-    axum::body::to_bytes(resp.into_body(), 1 << 20).await.unwrap().to_vec()
-}
-
-async fn body_str(resp: Response) -> String {
-    String::from_utf8_lossy(&body_bytes(resp).await).into_owned()
-}
-
-async fn body_json(resp: Response) -> Value {
-    serde_json::from_slice(&body_bytes(resp).await).unwrap()
-}
-
-fn get(uri: &str) -> Request<Body> {
-    Request::builder().uri(uri).body(Body::empty()).unwrap()
-}
-
-fn get_with_inm(uri: &str, etag: &str) -> Request<Body> {
-    Request::builder()
-        .uri(uri)
-        .header(header::IF_NONE_MATCH, etag)
-        .body(Body::empty())
-        .unwrap()
 }
 
 // --- 1. landing page ----------------------------------------------------

@@ -8,64 +8,17 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use axum::Router;
-use axum::body::{Body, to_bytes};
-use axum::http::{Request, StatusCode, header};
-use axum::response::Response;
+use axum::http::{StatusCode, header};
 use mars_config::Config;
 use mars_features::{
     AttrValue, FeatureError, FeatureFilter, FeaturePage, FeatureQuery, FeatureSource, RowBytes, SourceBinding,
 };
 use mars_observability::Metrics;
 use mars_ogc_features::OgcFeaturesConfig;
-use mars_ogc_maps::OgcMapsConfig;
-use mars_ogc_styles::OgcStylesConfig;
-use mars_ogc_tiles::OgcTilesConfig;
-use mars_render_port::{Canvas, EncodeError, Encoder, ImageFormat as RenderImageFormat, Pixmap, RenderError, Renderer};
-use mars_runtime::{Deps, Runtime, RuntimeState};
-use mars_style::Stylesheet;
-use mars_test_support::port_fakes::{NotImplementedCache, NotImplementedStore};
-use mars_types::{CrsCode, ImageFormat, Manifest};
-use mars_wms::{GfiTemplates, WmsConfig};
-use mars_wmts::WmtsConfig;
 use serde_json::Value;
 use tower::ServiceExt;
 
-use crate::{
-    CapabilitiesBundle, CapabilitiesCache, InterfacesConfig, ResolverState, TrustPolicy, WmsCapabilitiesCache, router,
-};
-
-#[derive(Debug)]
-struct NoopRenderer;
-impl Renderer for NoopRenderer {
-    fn render(&self, canvas: Canvas, _ops: &[mars_render_port::DrawOp]) -> Result<Pixmap, RenderError> {
-        Ok(Pixmap {
-            width: canvas.width,
-            height: canvas.height,
-            premultiplied_rgba: Vec::new(),
-        })
-    }
-    fn measure_text(
-        &self,
-        text: &str,
-        style: &mars_style::ResolvedLabelStyle,
-    ) -> Result<mars_render_port::TextMetrics, RenderError> {
-        let chars = text.chars().count().max(1) as f32;
-        let fs = style.font_size.max(1.0);
-        Ok(mars_render_port::TextMetrics {
-            advance_x: chars * 0.55 * fs,
-            ascent: fs * 0.8,
-            descent: fs * 0.2,
-        })
-    }
-}
-
-#[derive(Debug)]
-struct NoopEncoder;
-impl Encoder for NoopEncoder {
-    fn encode(&self, _pixmap: &Pixmap, _format: RenderImageFormat) -> Result<Vec<u8>, EncodeError> {
-        Ok(b"BLANK".to_vec())
-    }
-}
+use crate::test_support::*;
 
 #[derive(Debug, Default)]
 pub(crate) struct FakeFeatureSource {
@@ -103,35 +56,6 @@ impl FeatureSource for FakeFeatureSource {
     }
 }
 
-fn test_resolver() -> ResolverState {
-    ResolverState {
-        trust: Arc::new(TrustPolicy::default()),
-        override_url: None,
-    }
-}
-
-fn fixed_cache(body: &str) -> Arc<CapabilitiesCache> {
-    let body = body.to_owned();
-    Arc::new(CapabilitiesCache::new(
-        Arc::new(Manifest::empty(1, "test")),
-        move |_m, _p| Ok(body.clone()),
-    ))
-}
-
-fn empty_runtime(metrics: &Metrics) -> Arc<Runtime> {
-    Arc::new(Runtime::empty(Deps {
-        store: Arc::new(NotImplementedStore),
-        cache: Arc::new(NotImplementedCache),
-        renderer: Arc::new(NoopRenderer),
-        encoder: Arc::new(NoopEncoder),
-        metrics: metrics.clone(),
-        fonts: Arc::new(mars_runtime::Fonts::with_default()),
-        images: Arc::new(mars_runtime::images::MutableImageRegistry::new()),
-        raster_sources: mars_runtime::RasterSourceRegistry::new(),
-        render_pool: mars_runtime::new_render_pool(1).unwrap(),
-    }))
-}
-
 pub(crate) fn cfg_one_vector_layer() -> Config {
     let yaml = r##"
 service: { name: t, title: "OGC Features Test", abstract: "test", contact_email: ops@x }
@@ -158,81 +82,6 @@ layers:
         attributes: [name, kind]
 "##;
     serde_yaml_ng::from_str(yaml).unwrap()
-}
-
-fn loaded_state(cfg: Config) -> RuntimeState {
-    RuntimeState {
-        manifest: Manifest::empty(1, "test"),
-        stylesheet: Stylesheet::default(),
-        config: Some(Arc::new(cfg)),
-        index: mars_runtime::PageIndex::default(),
-    }
-}
-
-fn test_wms_cfg() -> WmsConfig {
-    WmsConfig {
-        allowlist_crs: vec![CrsCode::new("EPSG:25832")],
-        formats: vec![ImageFormat::Png],
-        max_image_dimension: 8192,
-        max_pixels: 16_000_000,
-        max_layers: 100,
-        max_bbox_coord: 1e9,
-        scale_pixel_size_m: 0.0254 / 96.0,
-        layer_policies: std::collections::BTreeMap::new(),
-        layer_styles: std::collections::BTreeMap::new(),
-        default_format: None,
-        prefer_webp_when_accepted: false,
-    }
-}
-
-fn test_wmts_cfg() -> WmtsConfig {
-    WmtsConfig {
-        tile_matrix_sets: std::collections::BTreeMap::new(),
-        formats: vec![ImageFormat::Png],
-        max_bbox_coord: 1e9,
-        layer_policies: std::collections::BTreeMap::new(),
-        default_format: None,
-        prefer_webp_when_accepted: false,
-    }
-}
-
-fn test_ogc_tiles_cfg() -> OgcTilesConfig {
-    OgcTilesConfig {
-        enabled: false,
-        tile_matrix_sets: std::collections::BTreeMap::new(),
-        formats: vec![ImageFormat::Png],
-        max_bbox_coord: 1e9,
-        layer_policies: std::collections::BTreeMap::new(),
-        default_format: None,
-        prefer_webp_when_accepted: false,
-        tile_cache_max_age_seconds: 3600,
-        metadata_cache_max_age_seconds: 300,
-    }
-}
-
-fn test_ogc_maps_cfg() -> OgcMapsConfig {
-    OgcMapsConfig {
-        enabled: false,
-        formats: vec![ImageFormat::Png],
-        default_format: None,
-        prefer_webp_when_accepted: false,
-        max_image_dimension: 8192,
-        max_pixels: 16_000_000,
-        max_collections: 100,
-        max_bbox_coord: 1e9,
-        layer_policies: std::collections::BTreeMap::new(),
-        layer_styles: std::collections::BTreeMap::new(),
-        map_cache_max_age_seconds: 3600,
-        metadata_cache_max_age_seconds: 300,
-    }
-}
-
-fn test_ogc_styles_cfg() -> OgcStylesConfig {
-    OgcStylesConfig {
-        enabled: false,
-        exposed_styles: std::collections::BTreeSet::new(),
-        metadata_cache_max_age_seconds: 300,
-    }
 }
 
 pub(crate) fn enabled_ogc_features_cfg() -> OgcFeaturesConfig {
@@ -262,31 +111,10 @@ pub(crate) fn router_with_features_cfg(rows: Vec<RowBytes>, cfg: OgcFeaturesConf
     let runtime = empty_runtime(&metrics);
     runtime.swap_state(Arc::new(loaded_state(cfg_one_vector_layer())));
     let feature_source: Arc<dyn FeatureSource> = Arc::new(FakeFeatureSource { rows });
-    router(
-        runtime,
-        CapabilitiesBundle {
-            wms: WmsCapabilitiesCache {
-                v111: fixed_cache("<wmscaps111/>"),
-                v130: fixed_cache("<wmscaps/>"),
-            },
-            wmts: fixed_cache("<wmtscaps/>"),
-            wfs: None,
-        },
-        InterfacesConfig {
-            wms: test_wms_cfg(),
-            wmts: test_wmts_cfg(),
-            ogc_tiles: test_ogc_tiles_cfg(),
-            ogc_maps: test_ogc_maps_cfg(),
-            ogc_styles: test_ogc_styles_cfg(),
-            ogc_features: cfg,
-            wfs: super::tests::test_wfs_cfg(),
-            cors: None,
-            gfi_templates: GfiTemplates::default(),
-            feature_source: Some(feature_source),
-            resolver: test_resolver(),
-        },
-        metrics,
-    )
+    let mut cfgs = InterfaceCfgs::all_disabled();
+    cfgs.ogc_features = cfg;
+    cfgs.feature_source = Some(feature_source);
+    router_from(runtime, cfgs)
 }
 
 pub(crate) fn make_rows() -> Vec<RowBytes> {
@@ -305,20 +133,6 @@ pub(crate) fn make_rows() -> Vec<RowBytes> {
         row_key: mars_source::SourceRowKey::ZERO,
         dim_tuple: mars_types::DimensionTuple::empty(),
     }]
-}
-
-async fn body_str(resp: Response) -> String {
-    let bytes = to_bytes(resp.into_body(), 1 << 20).await.unwrap();
-    String::from_utf8_lossy(&bytes).into_owned()
-}
-
-async fn body_json(resp: Response) -> Value {
-    let bytes = to_bytes(resp.into_body(), 1 << 20).await.unwrap();
-    serde_json::from_slice(&bytes).unwrap()
-}
-
-fn get(uri: &str) -> Request<Body> {
-    Request::builder().uri(uri).body(Body::empty()).unwrap()
 }
 
 // --- tests ----------------------------------------------------------
@@ -485,13 +299,10 @@ async fn items_etag_roundtrip_to_304() {
         .unwrap();
     let etag = first.headers().get(header::ETAG).cloned().unwrap();
     let resp = app
-        .oneshot(
-            Request::builder()
-                .uri("/ogc/features/collections/poi/items?limit=1&offset=0")
-                .header(header::IF_NONE_MATCH, etag.clone())
-                .body(Body::empty())
-                .unwrap(),
-        )
+        .oneshot(get_with_inm(
+            "/ogc/features/collections/poi/items?limit=1&offset=0",
+            etag.to_str().unwrap(),
+        ))
         .await
         .unwrap();
     assert_eq!(resp.status(), StatusCode::NOT_MODIFIED);
