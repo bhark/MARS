@@ -3144,9 +3144,11 @@ dependencies = [
 name = "mars-ows-common"
 version = "0.0.0-dev"
 dependencies = [
+ "mars-config",
  "mars-types",
  "percent-encoding",
  "quick-xml 0.40.1",
+ "thiserror 2.0.18",
 ]
 
 [[package]]

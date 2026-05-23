@@ -10,6 +10,7 @@
 pub mod formats;
 pub mod parse;
 pub mod public_url;
+pub mod tile_math;
 pub mod xml;
 
 pub use formats::{configured_formats, inject_default_format, negotiate_default_format};
