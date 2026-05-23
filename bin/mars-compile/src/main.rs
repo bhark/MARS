@@ -37,12 +37,16 @@ fn main() -> Result<()> {
     runtime.block_on(async move {
         let mut cfg = load_config_from_disk(&cli.config).with_context(|| format!("load {}", cli.config.display()))?;
         let log_level = cfg.observability.log_level.clone();
-        let otlp = cfg.observability.tracing.as_ref().map(|t| mars_observability::OtlpSettings {
-            endpoint: t.endpoint.clone(),
-            sample_ratio: t.sample_rate,
-            service_name: cfg.service.name.clone(),
-            service_version: None,
-        });
+        let otlp = cfg
+            .observability
+            .tracing
+            .as_ref()
+            .map(|t| mars_observability::OtlpSettings {
+                endpoint: t.endpoint.clone(),
+                sample_ratio: t.sample_rate,
+                service_name: cfg.service.name.clone(),
+                service_version: None,
+            });
         if let Err(e) = mars_observability::init_tracing(false, log_level.as_deref(), otlp.as_ref()) {
             eprintln!("warning: tracing init failed: {e}");
         }
