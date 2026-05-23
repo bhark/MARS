@@ -21,6 +21,7 @@ integration = ["dep:testcontainers"]
 
 [dependencies]
 mars-source   = { workspace = true }
+mars-features = { workspace = true }
 mars-types    = { workspace = true }
 mars-expr     = { workspace = true }
 mars-grid     = { workspace = true }

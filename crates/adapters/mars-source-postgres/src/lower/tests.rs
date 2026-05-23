@@ -211,3 +211,272 @@ fn lowers_categorize_param_index_starts_at_offset() {
     assert!(sql.contains("$4"));
     assert!(sql.contains("$5"));
 }
+
+// --- spatial predicates --------------------------------------------------
+
+use mars_expr::{GeometryLit, GeometryRef, SpatialOp, TemporalLit, TemporalOp, TemporalRef};
+
+#[test]
+fn lowers_spatial_intersects_wkt_uses_native_srid() {
+    let e = Expr::SpatialPred {
+        op: SpatialOp::Intersects,
+        lhs: GeometryRef::AttrGeom,
+        rhs: GeometryLit::Wkt("POINT(1 2)".into()),
+    };
+    let b = binding(&[], "gid");
+    let (sql, params) = lower_to_sql(&e, &b, 1).unwrap();
+    assert_eq!(sql, "ST_Intersects(\"geom\", ST_GeomFromText($1, 25832))");
+    assert_eq!(params.len(), 1);
+    assert!(matches!(&params[0], SqlParam::Text(s) if s == "POINT(1 2)"));
+}
+
+#[test]
+fn lowers_spatial_wkt_ewkt_prefix_uses_ewkt_decoder() {
+    let e = Expr::SpatialPred {
+        op: SpatialOp::Within,
+        lhs: GeometryRef::AttrGeom,
+        rhs: GeometryLit::Wkt("SRID=4326;POINT(1 2)".into()),
+    };
+    let b = binding(&[], "gid");
+    let (sql, params) = lower_to_sql(&e, &b, 1).unwrap();
+    assert_eq!(sql, "ST_Within(\"geom\", ST_GeomFromEWKT($1))");
+    assert_eq!(params.len(), 1);
+}
+
+#[test]
+fn lowers_spatial_bbox_same_srid_no_transform() {
+    let e = Expr::SpatialPred {
+        op: SpatialOp::Intersects,
+        lhs: GeometryRef::AttrGeom,
+        rhs: GeometryLit::Bbox {
+            coords: [0.0, 0.0, 10.0, 10.0],
+            crs: "EPSG:25832".into(),
+        },
+    };
+    let b = binding(&[], "gid");
+    let (sql, params) = lower_to_sql(&e, &b, 1).unwrap();
+    assert_eq!(sql, "ST_Intersects(\"geom\", ST_MakeEnvelope($1, $2, $3, $4, 25832))");
+    assert_eq!(params.len(), 4);
+}
+
+#[test]
+fn lowers_spatial_bbox_empty_crs_falls_back_to_native() {
+    let e = Expr::SpatialPred {
+        op: SpatialOp::Intersects,
+        lhs: GeometryRef::AttrGeom,
+        rhs: GeometryLit::Bbox {
+            coords: [0.0, 0.0, 1.0, 1.0],
+            crs: String::new(),
+        },
+    };
+    let b = binding(&[], "gid");
+    let (sql, _params) = lower_to_sql(&e, &b, 1).unwrap();
+    assert!(sql.contains("ST_MakeEnvelope($1, $2, $3, $4, 25832)"));
+    // no ST_Transform when bbox CRS matches native.
+    assert!(!sql.contains("ST_Transform"));
+}
+
+#[test]
+fn lowers_spatial_bbox_differing_srid_wraps_transform() {
+    let e = Expr::SpatialPred {
+        op: SpatialOp::Intersects,
+        lhs: GeometryRef::AttrGeom,
+        rhs: GeometryLit::Bbox {
+            coords: [10.0, 55.0, 12.0, 57.0],
+            crs: "EPSG:4326".into(),
+        },
+    };
+    let b = binding(&[], "gid");
+    let (sql, _params) = lower_to_sql(&e, &b, 1).unwrap();
+    assert_eq!(
+        sql,
+        "ST_Intersects(ST_Transform(\"geom\", 4326), ST_MakeEnvelope($1, $2, $3, $4, 4326))"
+    );
+}
+
+#[test]
+fn lowers_spatial_bbox_overlaps_uses_envelope_operator() {
+    let e = Expr::SpatialPred {
+        op: SpatialOp::BBoxOverlaps,
+        lhs: GeometryRef::AttrGeom,
+        rhs: GeometryLit::Bbox {
+            coords: [0.0, 0.0, 1.0, 1.0],
+            crs: "EPSG:25832".into(),
+        },
+    };
+    let b = binding(&[], "gid");
+    let (sql, _) = lower_to_sql(&e, &b, 1).unwrap();
+    assert_eq!(sql, "\"geom\" && ST_MakeEnvelope($1, $2, $3, $4, 25832)");
+}
+
+#[test]
+fn lowers_each_spatial_op_to_postgis_fn() {
+    let b = binding(&[], "gid");
+    for (op, expected) in [
+        (SpatialOp::Intersects, "ST_Intersects"),
+        (SpatialOp::Within, "ST_Within"),
+        (SpatialOp::Contains, "ST_Contains"),
+        (SpatialOp::Disjoint, "ST_Disjoint"),
+        (SpatialOp::Touches, "ST_Touches"),
+        (SpatialOp::Crosses, "ST_Crosses"),
+        (SpatialOp::Overlaps, "ST_Overlaps"),
+        (SpatialOp::Equals, "ST_Equals"),
+    ] {
+        let e = Expr::SpatialPred {
+            op,
+            lhs: GeometryRef::AttrGeom,
+            rhs: GeometryLit::Wkt("POINT(0 0)".into()),
+        };
+        let (sql, _) = lower_to_sql(&e, &b, 1).unwrap();
+        assert!(sql.starts_with(expected), "expected `{expected}` got `{sql}`");
+    }
+}
+
+#[test]
+fn lowers_spatial_rejects_unparseable_crs() {
+    let e = Expr::SpatialPred {
+        op: SpatialOp::Intersects,
+        lhs: GeometryRef::AttrGeom,
+        rhs: GeometryLit::Bbox {
+            coords: [0.0, 0.0, 1.0, 1.0],
+            crs: "urn:ogc:def:crs:OGC::CRS84".into(),
+        },
+    };
+    let b = binding(&[], "gid");
+    assert!(lower_to_sql(&e, &b, 1).is_err());
+}
+
+// --- temporal predicates -------------------------------------------------
+
+#[test]
+fn lowers_temporal_instant_equals() {
+    let e = Expr::TemporalPred {
+        op: TemporalOp::TEquals,
+        lhs: TemporalRef::AttrTime("observed_at".into()),
+        rhs: TemporalLit::Instant("2026-05-01T00:00:00Z".into()),
+    };
+    let b = binding(&["observed_at"], "gid");
+    let (sql, params) = lower_to_sql(&e, &b, 1).unwrap();
+    assert_eq!(sql, "\"observed_at\" = $1::timestamptz");
+    assert!(matches!(&params[0], SqlParam::Text(s) if s == "2026-05-01T00:00:00Z"));
+}
+
+#[test]
+fn lowers_temporal_instant_each_comparator() {
+    let b = binding(&["t"], "gid");
+    for (op, cmp) in [
+        (TemporalOp::TBefore, "<"),
+        (TemporalOp::TAfter, ">"),
+        (TemporalOp::TDuring, "="),
+        (TemporalOp::TOverlaps, "="),
+    ] {
+        let e = Expr::TemporalPred {
+            op,
+            lhs: TemporalRef::AttrTime("t".into()),
+            rhs: TemporalLit::Instant("2026-05-01T00:00:00Z".into()),
+        };
+        let (sql, _) = lower_to_sql(&e, &b, 1).unwrap();
+        assert_eq!(sql, format!("\"t\" {cmp} $1::timestamptz"));
+    }
+}
+
+#[test]
+fn lowers_temporal_interval_during_closed() {
+    let e = Expr::TemporalPred {
+        op: TemporalOp::TDuring,
+        lhs: TemporalRef::AttrTime("t".into()),
+        rhs: TemporalLit::Interval {
+            start: Some("2026-01-01T00:00:00Z".into()),
+            end: Some("2026-02-01T00:00:00Z".into()),
+        },
+    };
+    let b = binding(&["t"], "gid");
+    let (sql, params) = lower_to_sql(&e, &b, 1).unwrap();
+    assert_eq!(sql, "(\"t\" >= $1::timestamptz AND \"t\" < $2::timestamptz)");
+    assert_eq!(params.len(), 2);
+}
+
+#[test]
+fn lowers_temporal_interval_during_open_lower() {
+    let e = Expr::TemporalPred {
+        op: TemporalOp::TDuring,
+        lhs: TemporalRef::AttrTime("t".into()),
+        rhs: TemporalLit::Interval {
+            start: None,
+            end: Some("2026-02-01T00:00:00Z".into()),
+        },
+    };
+    let b = binding(&["t"], "gid");
+    let (sql, params) = lower_to_sql(&e, &b, 1).unwrap();
+    assert_eq!(sql, "\"t\" < $1::timestamptz");
+    assert_eq!(params.len(), 1);
+}
+
+#[test]
+fn lowers_temporal_interval_fully_open_collapses_true() {
+    let e = Expr::TemporalPred {
+        op: TemporalOp::TDuring,
+        lhs: TemporalRef::AttrTime("t".into()),
+        rhs: TemporalLit::Interval { start: None, end: None },
+    };
+    let b = binding(&["t"], "gid");
+    let (sql, params) = lower_to_sql(&e, &b, 1).unwrap();
+    assert_eq!(sql, "TRUE");
+    assert!(params.is_empty());
+}
+
+#[test]
+fn lowers_temporal_interval_before_uses_start() {
+    let e = Expr::TemporalPred {
+        op: TemporalOp::TBefore,
+        lhs: TemporalRef::AttrTime("t".into()),
+        rhs: TemporalLit::Interval {
+            start: Some("2026-01-01T00:00:00Z".into()),
+            end: Some("2026-02-01T00:00:00Z".into()),
+        },
+    };
+    let b = binding(&["t"], "gid");
+    let (sql, _) = lower_to_sql(&e, &b, 1).unwrap();
+    assert_eq!(sql, "\"t\" < $1::timestamptz");
+}
+
+#[test]
+fn lowers_temporal_interval_after_uses_end() {
+    let e = Expr::TemporalPred {
+        op: TemporalOp::TAfter,
+        lhs: TemporalRef::AttrTime("t".into()),
+        rhs: TemporalLit::Interval {
+            start: Some("2026-01-01T00:00:00Z".into()),
+            end: Some("2026-02-01T00:00:00Z".into()),
+        },
+    };
+    let b = binding(&["t"], "gid");
+    let (sql, _) = lower_to_sql(&e, &b, 1).unwrap();
+    assert_eq!(sql, "\"t\" > $1::timestamptz");
+}
+
+#[test]
+fn lowers_temporal_interval_equals_rejected() {
+    let e = Expr::TemporalPred {
+        op: TemporalOp::TEquals,
+        lhs: TemporalRef::AttrTime("t".into()),
+        rhs: TemporalLit::Interval {
+            start: Some("2026-01-01T00:00:00Z".into()),
+            end: Some("2026-02-01T00:00:00Z".into()),
+        },
+    };
+    let b = binding(&["t"], "gid");
+    assert!(lower_to_sql(&e, &b, 1).is_err());
+}
+
+#[test]
+fn lowers_temporal_rejects_unknown_ident() {
+    let e = Expr::TemporalPred {
+        op: TemporalOp::TBefore,
+        lhs: TemporalRef::AttrTime("nope".into()),
+        rhs: TemporalLit::Instant("2026-01-01T00:00:00Z".into()),
+    };
+    let b = binding(&["t"], "gid");
+    let r = lower_to_sql(&e, &b, 1);
+    assert!(matches!(r, Err(SourceError::UnknownIdent { name }) if name == "nope"));
+}

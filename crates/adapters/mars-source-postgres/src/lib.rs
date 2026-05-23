@@ -24,6 +24,7 @@ use tokio_postgres::NoTls;
 
 pub mod bootstrap;
 mod compile_session;
+mod features;
 mod fetch;
 mod leader;
 mod lower;
@@ -392,6 +393,24 @@ pub(crate) enum SqlParam {
     Float(f64),
     /// UTF-8 text.
     Text(String),
+}
+
+/// Translate a `SourceError` into a `FeatureError` while preserving the
+/// classification. Lets the FeatureSource impl reuse the same lowering and
+/// row decoding the compile path uses without paying the port-level
+/// conversion cost at every call site.
+pub(crate) fn source_to_feature_err(e: SourceError) -> mars_features::FeatureError {
+    use mars_features::FeatureError as F;
+    match e {
+        SourceError::NotImplemented { what } => F::NotImplemented { what },
+        SourceError::Backend { what, source } => F::Backend { what, source },
+        SourceError::InvalidBinding(msg) => F::InvalidBinding(msg),
+        SourceError::UnknownIdent { name } => F::UnknownIdent { name },
+        // remaining variants fall back to InvalidBinding because the
+        // FeatureError surface does not carry an exact match for them; the
+        // protocol layer maps that to a 400-class response.
+        other => F::InvalidBinding(other.to_string()),
+    }
 }
 
 // page-keyed e2e coverage lives in `crates/bin/mars` under the `e2e` feature.

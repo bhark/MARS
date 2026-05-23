@@ -6,7 +6,10 @@
 //! params.
 
 use mars_expr::functions;
-use mars_expr::{ArithOp, CmpOp, Expr, InterpolateMode, Literal, LogicOp, ValueExpr};
+use mars_expr::{
+    ArithOp, CmpOp, Expr, GeometryLit, GeometryRef, InterpolateMode, Literal, LogicOp, SpatialOp, TemporalLit,
+    TemporalOp, TemporalRef, ValueExpr,
+};
 use mars_source::{SourceBinding, SourceError};
 
 use crate::SqlParam;
@@ -152,14 +155,173 @@ fn lower(e: &Expr, ctx: &mut LowerCtx<'_>) -> Result<String, SourceError> {
             let s = lower(inner, ctx)?;
             Ok(format!("{s} IS NOT NULL"))
         }
-        // spatial/temporal sql lowering lands with the FeatureSource adapter
-        // (plan §4). compile-time filters never carry these.
-        Expr::SpatialPred { .. } => Err(SourceError::NotImplemented {
-            what: "spatial predicate sql lowering",
-        }),
-        Expr::TemporalPred { .. } => Err(SourceError::NotImplemented {
-            what: "temporal predicate sql lowering",
-        }),
+        Expr::SpatialPred { op, lhs, rhs } => lower_spatial(*op, lhs, rhs, ctx),
+        Expr::TemporalPred { op, lhs, rhs } => lower_temporal(*op, lhs, rhs, ctx),
+    }
+}
+
+/// PostGIS function name for a spatial op. `BBoxOverlaps` is handled by the
+/// caller because it lowers to the `&&` operator, not a function call.
+fn spatial_pg_fn(op: SpatialOp) -> &'static str {
+    match op {
+        SpatialOp::Intersects | SpatialOp::BBoxOverlaps => "ST_Intersects",
+        SpatialOp::Within => "ST_Within",
+        SpatialOp::Contains => "ST_Contains",
+        SpatialOp::Disjoint => "ST_Disjoint",
+        SpatialOp::Touches => "ST_Touches",
+        SpatialOp::Crosses => "ST_Crosses",
+        SpatialOp::Overlaps => "ST_Overlaps",
+        SpatialOp::Equals => "ST_Equals",
+    }
+}
+
+fn lower_spatial(
+    op: SpatialOp,
+    lhs: &GeometryRef,
+    rhs: &GeometryLit,
+    ctx: &mut LowerCtx<'_>,
+) -> Result<String, SourceError> {
+    let GeometryRef::AttrGeom = lhs;
+    let geom_q = quote_ident(&ctx.binding.geometry_field)?;
+    let native_srid = parse_epsg_srid(ctx.binding.crs.as_str())?;
+
+    match rhs {
+        GeometryLit::Wkt(wkt) => {
+            // phase 1: WKT is treated as already in the binding's native CRS
+            // unless the source carries an EWKT `SRID=...;` prefix, in which
+            // case ST_GeomFromEWKT picks up the explicit SRID.
+            let p = ctx.push_param(SqlParam::Text(wkt.clone()));
+            let geom_arg = if wkt.trim_start().to_ascii_uppercase().starts_with("SRID=") {
+                format!("ST_GeomFromEWKT({p})")
+            } else {
+                format!("ST_GeomFromText({p}, {native_srid})")
+            };
+            Ok(emit_spatial_call(op, &geom_q, &geom_arg))
+        }
+        GeometryLit::Bbox { coords, crs } => {
+            let bbox_srid = if crs.is_empty() {
+                native_srid
+            } else {
+                parse_epsg_srid(crs)?
+            };
+            let x1 = ctx.push_param(SqlParam::Float(coords[0]));
+            let y1 = ctx.push_param(SqlParam::Float(coords[1]));
+            let x2 = ctx.push_param(SqlParam::Float(coords[2]));
+            let y2 = ctx.push_param(SqlParam::Float(coords[3]));
+            let env = format!("ST_MakeEnvelope({x1}, {y1}, {x2}, {y2}, {bbox_srid})");
+            let lhs_sql = if bbox_srid == native_srid {
+                geom_q
+            } else {
+                // reproject the column to the bbox CRS so the envelope and
+                // geometry share an SRS at predicate time.
+                format!("ST_Transform({geom_q}, {bbox_srid})")
+            };
+            Ok(emit_spatial_call(op, &lhs_sql, &env))
+        }
+    }
+}
+
+fn emit_spatial_call(op: SpatialOp, lhs_sql: &str, rhs_sql: &str) -> String {
+    if matches!(op, SpatialOp::BBoxOverlaps) {
+        return format!("{lhs_sql} && {rhs_sql}");
+    }
+    format!("{}({lhs_sql}, {rhs_sql})", spatial_pg_fn(op))
+}
+
+/// parse an `EPSG:NNNN` (or bare numeric) authority code to an SRID. anything
+/// else is rejected so the lowering never silently swallows an unsupported
+/// CRS.
+fn parse_epsg_srid(code: &str) -> Result<i32, SourceError> {
+    let trimmed = code.trim();
+    let digits = trimmed
+        .strip_prefix("EPSG:")
+        .or_else(|| trimmed.strip_prefix("epsg:"))
+        .unwrap_or(trimmed);
+    digits.parse::<i32>().map_err(|_| {
+        SourceError::backend_msg(
+            "parse_epsg_srid",
+            format!("unsupported CRS authority code (expected EPSG:N): {code}"),
+        )
+    })
+}
+
+fn lower_temporal(
+    op: TemporalOp,
+    lhs: &TemporalRef,
+    rhs: &TemporalLit,
+    ctx: &mut LowerCtx<'_>,
+) -> Result<String, SourceError> {
+    let TemporalRef::AttrTime(col) = lhs;
+    let col_q = ctx.check_ident(col)?;
+
+    match rhs {
+        TemporalLit::Instant(s) => {
+            // for a point-typed column we treat T_DURING/T_OVERLAPS at an
+            // instant as equality - the only matching row is one that occurs
+            // exactly at that timestamp.
+            let cmp = match op {
+                TemporalOp::TEquals | TemporalOp::TDuring | TemporalOp::TOverlaps => "=",
+                TemporalOp::TBefore => "<",
+                TemporalOp::TAfter => ">",
+            };
+            let p = ctx.push_param(SqlParam::Text(s.clone()));
+            Ok(format!("{col_q} {cmp} {p}::timestamptz"))
+        }
+        TemporalLit::Interval { start, end } => {
+            lower_temporal_interval(op, &col_q, start.as_deref(), end.as_deref(), ctx)
+        }
+    }
+}
+
+fn lower_temporal_interval(
+    op: TemporalOp,
+    col_q: &str,
+    start: Option<&str>,
+    end: Option<&str>,
+    ctx: &mut LowerCtx<'_>,
+) -> Result<String, SourceError> {
+    match op {
+        // [start, end) per OGC datetime semantics. open-ended bounds drop the
+        // corresponding side; both-open evaluates to a constant true.
+        TemporalOp::TDuring | TemporalOp::TOverlaps => {
+            let lo = start.map(|s| {
+                let p = ctx.push_param(SqlParam::Text(s.to_string()));
+                format!("{col_q} >= {p}::timestamptz")
+            });
+            let hi = end.map(|s| {
+                let p = ctx.push_param(SqlParam::Text(s.to_string()));
+                format!("{col_q} < {p}::timestamptz")
+            });
+            match (lo, hi) {
+                (Some(l), Some(h)) => Ok(format!("({l} AND {h})")),
+                (Some(l), None) => Ok(l),
+                (None, Some(h)) => Ok(h),
+                (None, None) => Ok("TRUE".to_string()),
+            }
+        }
+        // OGC TBefore-against-interval anchors on the lower bound: row instant
+        // is strictly before the interval starts. open lower bound makes the
+        // predicate vacuously false.
+        TemporalOp::TBefore => match start {
+            Some(s) => {
+                let p = ctx.push_param(SqlParam::Text(s.to_string()));
+                Ok(format!("{col_q} < {p}::timestamptz"))
+            }
+            None => Ok("FALSE".to_string()),
+        },
+        // TAfter anchors on the upper bound: row instant strictly after the
+        // interval ends. open upper bound = vacuously false.
+        TemporalOp::TAfter => match end {
+            Some(e) => {
+                let p = ctx.push_param(SqlParam::Text(e.to_string()));
+                Ok(format!("{col_q} > {p}::timestamptz"))
+            }
+            None => Ok("FALSE".to_string()),
+        },
+        TemporalOp::TEquals => Err(SourceError::backend_msg(
+            "lower_temporal",
+            "T_EQUALS against an interval is invalid for a point-typed temporal column",
+        )),
     }
 }
 

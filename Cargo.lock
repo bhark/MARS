@@ -3317,6 +3317,7 @@ dependencies = [
  "futures-util",
  "mars-artifact",
  "mars-expr",
+ "mars-features",
  "mars-grid",
  "mars-source",
  "mars-test-support",
