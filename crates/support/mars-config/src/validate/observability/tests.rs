@@ -37,7 +37,10 @@ fn non_loopback_rejected_by_default() {
     match err {
         ConfigError::Invalid(msg) => {
             assert!(msg.contains("non-loopback"), "unexpected message: {msg}");
-            assert!(msg.contains("debug_pprof_allow_non_loopback"), "should name the opt-in: {msg}");
+            assert!(
+                msg.contains("debug_pprof_allow_non_loopback"),
+                "should name the opt-in: {msg}"
+            );
         }
         other => panic!("expected Invalid, got {other:?}"),
     }

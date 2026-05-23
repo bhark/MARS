@@ -82,7 +82,8 @@ fn style_dashoffset_round_trips_and_resolves_through() {
 
 #[test]
 fn style_dash_colors_round_trips_and_resolves_through() {
-    let yaml = "stroke: '#000000'\nstroke_width: 1.0\nstroke_dasharray: [8, 8]\nstroke_dash_colors: ['#ff0000', '#0000ff']\n";
+    let yaml =
+        "stroke: '#000000'\nstroke_width: 1.0\nstroke_dasharray: [8, 8]\nstroke_dash_colors: ['#ff0000', '#0000ff']\n";
     let s: Style = serde_yaml_ng::from_str(yaml).unwrap();
     let cs = s.stroke_dash_colors.as_ref().unwrap();
     assert_eq!(cs.len(), 2);
