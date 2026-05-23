@@ -602,9 +602,10 @@ async fn tile_fetch_with_disabled_format_returns_406_problem_json() {
 // --- 12. tile gating denial (collection visible but tile denied) -------
 
 #[tokio::test]
-async fn tile_gating_denial_returns_403_problem_json() {
+async fn tile_gating_denial_returns_404_problem_json() {
     // layer "geo" permits OgcTilesGetCollection but denies OgcTilesGetTile;
-    // collection metadata is reachable, but tile fetches must 403.
+    // collection metadata is reachable, but tile fetches must collapse to a
+    // neutral 404 so denied-vs-absent cannot be distinguished on the wire.
     let ogc_cfg = with_layer_policy(
         test_ogc_tiles_cfg_enabled(),
         "geo",
@@ -622,11 +623,16 @@ async fn tile_gating_denial_returns_403_problem_json() {
         .oneshot(get("/ogc/tiles/collections/geo/map/tiles/dk_25832/0/0/0"))
         .await
         .unwrap();
-    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+    assert_eq!(
+        resp.status(),
+        StatusCode::NOT_FOUND,
+        "denied tile op must not leak existence via 403",
+    );
     let ct = resp.headers().get(header::CONTENT_TYPE).cloned().unwrap();
     assert_eq!(ct, "application/problem+json");
     let body = body_json(resp).await;
-    assert_eq!(body.get("status").and_then(Value::as_u64), Some(403));
+    assert_eq!(body.get("status").and_then(Value::as_u64), Some(404));
+    assert_eq!(body.get("title").and_then(Value::as_str), Some("Collection not found"));
 }
 
 // --- 13. metadata ETag round-trip on /collections -----------------------

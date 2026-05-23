@@ -516,10 +516,10 @@ async fn get_map_unsupported_format_returns_406() {
     assert_eq!(resp.status(), StatusCode::NOT_ACCEPTABLE);
 }
 
-// --- 13. GetMap gating denial -> 403 ---------------------------------
+// --- 13. GetMap gating denial -> 404 (existence-leak protection) -----
 
 #[tokio::test]
-async fn get_map_gating_denial_returns_403() {
+async fn get_map_gating_denial_returns_404() {
     let layers = vec![vector_layer("geo", BTreeMap::from([(ServiceOp::OgcMapsGetMap, false)]))];
     let mut cfg = enabled_ogc_maps_cfg();
     cfg.layer_policies
@@ -527,7 +527,11 @@ async fn get_map_gating_denial_returns_403() {
     let app = router_loaded(cfg, test_config(layers));
     let uri = format!("/ogc/maps/collections/geo/map?{MAP_QS}");
     let resp = app.oneshot(get(&uri)).await.unwrap();
-    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+    assert_eq!(
+        resp.status(),
+        StatusCode::NOT_FOUND,
+        "denied map op must not leak existence via 403",
+    );
 }
 
 // --- 14. disabled endpoint -> 503 on every route ---------------------
