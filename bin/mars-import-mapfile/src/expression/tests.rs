@@ -65,15 +65,62 @@ fn not_in_list() {
 }
 
 #[test]
-fn unsupported_operator_is_typed() {
-    let err = parse_mapfile_expression("[a] =~ '/regex/'", 5).unwrap_err();
+fn regex_match_quoted_pattern() {
+    let e = parse_mapfile_expression("[name] ~ '^foo'", 1).unwrap();
     assert_eq!(
-        err,
-        ExpressionError::Unsupported {
-            op: "~".to_string(),
-            line: 5,
+        e,
+        Expr::Regex {
+            lhs: Box::new(Expr::Ident("name".into())),
+            pattern: "^foo".into(),
+            case_insensitive: false,
         }
     );
+}
+
+#[test]
+fn regex_match_ci_quoted_pattern() {
+    let e = parse_mapfile_expression("[name] ~* 'bar'", 1).unwrap();
+    assert_eq!(
+        e,
+        Expr::Regex {
+            lhs: Box::new(Expr::Ident("name".into())),
+            pattern: "bar".into(),
+            case_insensitive: true,
+        }
+    );
+}
+
+#[test]
+fn regex_match_slash_form() {
+    let e = parse_mapfile_expression("[name] =~ /^Service/", 1).unwrap();
+    assert_eq!(
+        e,
+        Expr::Regex {
+            lhs: Box::new(Expr::Ident("name".into())),
+            pattern: "^Service".into(),
+            case_insensitive: false,
+        }
+    );
+}
+
+#[test]
+fn regex_match_slash_form_with_i_flag() {
+    // `/pat/i` on a plain `~` lifts case-insensitivity from the pattern syntax.
+    let e = parse_mapfile_expression("[name] ~ /highway/i", 1).unwrap();
+    assert_eq!(
+        e,
+        Expr::Regex {
+            lhs: Box::new(Expr::Ident("name".into())),
+            pattern: "highway".into(),
+            case_insensitive: true,
+        }
+    );
+}
+
+#[test]
+fn regex_unclosed_slash_form_is_parse_error() {
+    let err = parse_mapfile_expression("[a] ~ /unterminated", 7).unwrap_err();
+    assert!(matches!(err, ExpressionError::Parse { line: 7, .. }), "got {err:?}");
 }
 
 #[test]
@@ -381,6 +428,10 @@ fn roundtrip_through_mars_expr_parse() {
         "!([a] = 1)",
         "[a] IN (1, 2, 3)",
         "[a] NOT IN ('x', 'y')",
+        "[a] ~ '^foo'",
+        "[a] ~* 'bar'",
+        "[a] =~ /^Service/",
+        "[a] ~ /pat/i",
     ];
     for src in inputs {
         let e = parse_mapfile_expression(src, 1).unwrap_or_else(|err| panic!("parse `{src}`: {err}"));

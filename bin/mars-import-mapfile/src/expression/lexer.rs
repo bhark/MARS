@@ -11,6 +11,9 @@ pub(super) enum Token {
     Le,
     Gt,
     Ge,
+    Tilde,
+    TildeStar,
+    Regex { pattern: String, case_insensitive: bool },
     LParen,
     RParen,
     Comma,
@@ -65,8 +68,24 @@ impl<'a> Lexer<'a> {
                 }
                 '=' => {
                     self.chars.next();
-                    out.push(Token::Eq);
+                    // mapserver `=~` is an alias for the case-sensitive regex match `~`.
+                    if self.chars.peek() == Some(&'~') {
+                        self.chars.next();
+                        out.push(Token::Tilde);
+                    } else {
+                        out.push(Token::Eq);
+                    }
                 }
+                '~' => {
+                    self.chars.next();
+                    if self.chars.peek() == Some(&'*') {
+                        self.chars.next();
+                        out.push(Token::TildeStar);
+                    } else {
+                        out.push(Token::Tilde);
+                    }
+                }
+                '/' => out.push(self.read_slash_regex()?),
                 '<' => {
                     self.chars.next();
                     match self.chars.peek() {
@@ -155,6 +174,37 @@ impl<'a> Lexer<'a> {
                 None => {
                     return Err(ExpressionError::Parse {
                         msg: "unclosed [identifier".to_string(),
+                        line: self.line,
+                    });
+                }
+            }
+        }
+    }
+
+    // mapfile regex literal `/pat/` with optional trailing `i` flag, e.g.
+    // `/^foo$/i`. mirrors the CLASSITEM shorthand handled upstream in class.rs
+    // but lifted into the general expression lexer so `[a] ~ /pat/` parses.
+    fn read_slash_regex(&mut self) -> Result<Token, ExpressionError> {
+        self.chars.next(); // opening '/'
+        let mut pattern = String::new();
+        loop {
+            match self.chars.next() {
+                Some('/') => {
+                    let case_insensitive = if self.chars.peek() == Some(&'i') {
+                        self.chars.next();
+                        true
+                    } else {
+                        false
+                    };
+                    return Ok(Token::Regex {
+                        pattern,
+                        case_insensitive,
+                    });
+                }
+                Some(c) => pattern.push(c),
+                None => {
+                    return Err(ExpressionError::Parse {
+                        msg: "unclosed /regex/".to_string(),
                         line: self.line,
                     });
                 }

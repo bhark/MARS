@@ -101,6 +101,25 @@ impl<'a> Parser<'a> {
                     pattern,
                 })
             }
+            Some(Token::Tilde) => {
+                self.pos += 1;
+                let (pattern, ci) = self.parse_regex_rhs()?;
+                Ok(Expr::Regex {
+                    lhs: Box::new(lhs),
+                    pattern,
+                    case_insensitive: ci,
+                })
+            }
+            Some(Token::TildeStar) => {
+                self.pos += 1;
+                // `~*` is case-insensitive; a `/pat/i` flag is redundant but consistent.
+                let (pattern, _) = self.parse_regex_rhs()?;
+                Ok(Expr::Regex {
+                    lhs: Box::new(lhs),
+                    pattern,
+                    case_insensitive: true,
+                })
+            }
             Some(tok) => match cmp_op_for(&tok) {
                 Some(op) => {
                     self.pos += 1;
@@ -185,6 +204,32 @@ impl<'a> Parser<'a> {
             }
             Some(ref t) => Err(ExpressionError::Parse {
                 msg: format!("expected literal, got {t:?}"),
+                line: self.line,
+            }),
+            None => Err(ExpressionError::Parse {
+                msg: "unexpected end of expression".to_string(),
+                line: self.line,
+            }),
+        }
+    }
+
+    // accepts either a quoted string or a `/pat/[i]` slash-regex token.
+    // returns (pattern, case_insensitive) where ci comes only from a slash `/i`.
+    fn parse_regex_rhs(&mut self) -> Result<(String, bool), ExpressionError> {
+        match self.current().cloned() {
+            Some(Token::String(s)) => {
+                self.pos += 1;
+                Ok((s, false))
+            }
+            Some(Token::Regex {
+                pattern,
+                case_insensitive,
+            }) => {
+                self.pos += 1;
+                Ok((pattern, case_insensitive))
+            }
+            Some(ref t) => Err(ExpressionError::Parse {
+                msg: format!("expected regex pattern, got {t:?}"),
                 line: self.line,
             }),
             None => Err(ExpressionError::Parse {

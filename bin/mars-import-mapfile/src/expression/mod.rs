@@ -4,12 +4,13 @@
 //! - logic: AND/OR/NOT (also && / || / !)
 //! - cmp: `=`, `!=`, `<>`, `<`, `<=`, `>`, `>=` and the MapServer keyword
 //!   aliases eq / ne / lt / le / gt / ge
-//! - postfix predicates: IN (..), NOT IN (..), LIKE 'pat', IS [NOT] NULL
+//! - postfix predicates: IN (..), NOT IN (..), LIKE 'pat', IS [NOT] NULL,
+//!   regex `~` / `~*` (and the `=~` alias), pattern as `'str'` or `/pat/[i]`
 //! - operands: bracketed attribute refs `[name]`, numeric, string, TRUE/FALSE
 //!
 //! anything outside this set returns `ExpressionError` so the caller can emit
 //! a # TODO: hand-translate comment + warning. notable still-unsupported:
-//! regex (`=~`, `~`, `~*`), arithmetic, function calls.
+//! arithmetic, function calls.
 
 mod lexer;
 mod parser;
