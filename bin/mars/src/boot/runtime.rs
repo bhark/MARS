@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow};
 use futures_util::StreamExt;
-use mars_bin_shared::{build_store_and_publisher, build_stylesheet, load_fonts};
+use mars_bin_shared::{build_feature_source, build_store_and_publisher, build_stylesheet, load_fonts};
 use mars_config::{Compression as ConfigCompression, Config};
 use mars_ows_common::PublicUrl;
 use mars_render::{Compression as RenderCompression, TinySkiaEncoder, TinySkiaRenderer};
@@ -36,6 +36,9 @@ pub(crate) async fn run(cfg: Arc<Config>, shutdown: CancellationToken) -> Result
     let ogc_tiles_cfg = mars_ogc_tiles::OgcTilesConfig::from_config(&cfg);
     let ogc_maps_cfg = mars_ogc_maps::OgcMapsConfig::from_config(&cfg);
     let ogc_styles_cfg = mars_ogc_styles::OgcStylesConfig::from_config(&cfg);
+    let ogc_features_cfg = mars_ogc_features::OgcFeaturesConfig::from_config(&cfg);
+    let wfs_cfg = mars_wfs::WfsConfig::from_config(&cfg);
+    let feature_source = build_feature_source(&cfg).await?;
     let pixel_budget = mars_runtime::resolve_pixel_budget(&cfg.render).context("resolve render.pixel_budget")?;
     let images = Arc::new(mars_runtime::images::MutableImageRegistry::new());
     let raster_sources = composition::build_raster_sources(&cfg).context("build raster source registry")?;
@@ -108,7 +111,7 @@ pub(crate) async fn run(cfg: Arc<Config>, shutdown: CancellationToken) -> Result
     });
 
     let initial_manifest_for_caps = Arc::new(manifest_opt.clone().unwrap_or_else(|| empty_manifest(&cfg)));
-    let caps_bundle = build_capabilities_bundle(cfg.clone(), initial_manifest_for_caps);
+    let caps_bundle = build_capabilities_bundle(cfg.clone(), initial_manifest_for_caps, cfg.interfaces.wfs.enabled);
 
     let caps_task = tokio::spawn(rebuild_capabilities_loop(
         manifests.clone(),
@@ -142,8 +145,11 @@ pub(crate) async fn run(cfg: Arc<Config>, shutdown: CancellationToken) -> Result
             ogc_tiles: ogc_tiles_cfg,
             ogc_maps: ogc_maps_cfg,
             ogc_styles: ogc_styles_cfg,
+            ogc_features: ogc_features_cfg,
+            wfs: wfs_cfg,
             cors: cfg.interfaces.cors.clone(),
             gfi_templates: mars_wms::GfiTemplates::from_config(&cfg),
+            feature_source,
             resolver,
         },
         metrics,
@@ -238,7 +244,15 @@ fn build_resolver(cfg: &Config) -> Result<mars_http::ResolverState> {
 /// Build the per-protocol capabilities-cache bundle. Each cache captures
 /// a clone of the service `Config` so the render closure can be invoked
 /// off the request path without re-fetching config from the runtime.
-fn build_capabilities_bundle(cfg: Arc<Config>, initial_manifest: Arc<Manifest>) -> mars_http::CapabilitiesBundle {
+///
+/// `wfs_enabled` selects whether a WFS 2.0.0 capabilities cache is wired
+/// into the bundle; when `false` the slot stays `None` and the router
+/// short-circuits the WFS endpoint to a typed exception at request time.
+fn build_capabilities_bundle(
+    cfg: Arc<Config>,
+    initial_manifest: Arc<Manifest>,
+    wfs_enabled: bool,
+) -> mars_http::CapabilitiesBundle {
     let cfg_v111 = cfg.clone();
     let v111 = Arc::new(mars_http::CapabilitiesCache::new(
         initial_manifest.clone(),
@@ -255,14 +269,28 @@ fn build_capabilities_bundle(cfg: Arc<Config>, initial_manifest: Arc<Manifest>) 
                 .map_err(|e| Box::<dyn std::error::Error + Send + Sync>::from(e.to_string()))
         },
     ));
-    let cfg_wmts = cfg;
-    let wmts = Arc::new(mars_http::CapabilitiesCache::new(initial_manifest, move |m, p| {
-        mars_wmts::capabilities_xml(&cfg_wmts, m, p)
-            .map_err(|e| Box::<dyn std::error::Error + Send + Sync>::from(e.to_string()))
-    }));
+    let cfg_wmts = cfg.clone();
+    let wmts = Arc::new(mars_http::CapabilitiesCache::new(
+        initial_manifest.clone(),
+        move |m, p| {
+            mars_wmts::capabilities_xml(&cfg_wmts, m, p)
+                .map_err(|e| Box::<dyn std::error::Error + Send + Sync>::from(e.to_string()))
+        },
+    ));
+    let wfs = wfs_enabled.then(|| {
+        let cfg_wfs = cfg;
+        let v200 = Arc::new(mars_http::CapabilitiesCache::new(initial_manifest, move |m, p| {
+            // WFS capabilities_xml currently takes the public URL as &str;
+            // PublicUrl's Display impl is its canonical string form.
+            mars_wfs::capabilities_xml(&cfg_wfs, m, &p.to_string())
+                .map_err(|e| Box::<dyn std::error::Error + Send + Sync>::from(e.to_string()))
+        }));
+        mars_http::WfsCapabilitiesCache { v200 }
+    });
     mars_http::CapabilitiesBundle {
         wms: mars_http::WmsCapabilitiesCache { v111, v130 },
         wmts,
+        wfs,
     }
 }
 

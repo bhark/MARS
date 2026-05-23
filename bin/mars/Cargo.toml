@@ -46,9 +46,11 @@ mars-http           = { workspace = true }
 mars-ows-common     = { workspace = true }
 mars-wms            = { workspace = true }
 mars-wmts           = { workspace = true }
+mars-wfs            = { workspace = true }
 mars-ogc-tiles      = { workspace = true }
 mars-ogc-maps       = { workspace = true }
 mars-ogc-styles     = { workspace = true }
+mars-ogc-features   = { workspace = true }
 mars-store-fs       = { workspace = true }
 mars-source         = { workspace = true }
 mars-source-postgres = { workspace = true }

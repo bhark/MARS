@@ -19,6 +19,7 @@ workspace = true
 mars-compiler       = { workspace = true }
 mars-config         = { workspace = true }
 mars-config-cue     = { workspace = true }
+mars-features       = { workspace = true }
 mars-source         = { workspace = true }
 mars-source-postgres = { workspace = true }
 mars-source-vectorfile = { workspace = true }
