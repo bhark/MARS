@@ -60,15 +60,19 @@ pub struct LabelStyle {
     /// breaks on word boundaries to keep every line within `wrap_width`.
     /// `None` disables wrapping; explicit `\n` in the evaluated template
     /// always breaks regardless of this setting.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wrap_width: Option<f32>,
     /// Horizontal alignment of lines within the multi-line block bbox.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "TextAlign::is_default")]
     pub align: TextAlign,
     /// Multiplier applied to the natural line height (`ascent + descent`)
     /// to determine the vertical stride between successive baselines.
-    #[serde(default = "default_line_spacing")]
+    #[serde(default = "default_line_spacing", skip_serializing_if = "is_default_line_spacing")]
     pub line_spacing: f32,
+}
+
+fn is_default_line_spacing(v: &f32) -> bool {
+    (*v - 1.0).abs() < f32::EPSILON
 }
 
 const fn default_line_spacing() -> f32 {
@@ -150,6 +154,12 @@ pub enum TextAlign {
     Center,
     Right,
     Justify,
+}
+
+impl TextAlign {
+    fn is_default(&self) -> bool {
+        matches!(self, TextAlign::Left)
+    }
 }
 
 /// Anchor position keyword for a label bbox. Names where the geometry's

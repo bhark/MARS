@@ -78,7 +78,17 @@ package mars_schema
 	angle?:    #NumericField
 	partials?: bool | *false
 	force?:    bool | *false
+	// pixel wrap budget driving greedy word-wrap. omit for no wrap; explicit
+	// `\n` always breaks regardless.
+	wrap_width?: float & >0
+	// horizontal alignment of lines within the block.
+	align?: #TextAlign
+	// line-height multiplier; `1.0` is the natural font line height.
+	line_spacing?: float & >0 | *1.0
 }
+
+// horizontal alignment of lines within a multi-line label block.
+#TextAlign: "left" | "center" | "right" | "justify"
 
 // label halo.
 #Halo: {
