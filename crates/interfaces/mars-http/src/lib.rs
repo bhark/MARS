@@ -34,7 +34,9 @@ mod capabilities;
 mod capabilities_cache;
 mod config;
 mod errors;
+mod errors_ogc_tiles;
 mod handlers;
+mod handlers_ogc_tiles;
 mod metrics_only;
 mod middleware;
 mod state;
@@ -48,6 +50,7 @@ pub use capabilities_cache::{CapabilitiesBundle, CapabilitiesCache, RenderError,
 pub use config::{InterfacesConfig, ServerConfig};
 pub use errors::*;
 pub use handlers::*;
+pub use handlers_ogc_tiles::*;
 pub use metrics_only::serve_metrics_only;
 pub use middleware::*;
 pub use state::{AppState, CapabilitiesDoc};
@@ -74,6 +77,7 @@ pub fn router(
     let InterfacesConfig {
         wms: wms_cfg,
         wmts: wmts_cfg,
+        ogc_tiles: ogc_tiles_cfg,
         cors,
         gfi_templates,
         resolver,
@@ -84,6 +88,10 @@ pub fn router(
         wmts_capabilities: capabilities.wmts,
         wms_cfg: Arc::new(wms_cfg),
         wmts_cfg: Arc::new(wmts_cfg),
+        ogc_tiles_cfg: Arc::new(ogc_tiles_cfg),
+        // hashed in once the etag wiring lands; zero seed is harmless until
+        // the tile handler actually consumes it.
+        ogc_tiles_config_etag_seed: 0,
         gfi_templates: Arc::new(gfi_templates),
         metrics,
         request_counter: Arc::new(AtomicU64::new(0)),
@@ -92,6 +100,32 @@ pub fn router(
         .route("/wms", get(handle_wms))
         .route("/wmts", get(handle_wmts))
         .route("/wmts/{layer}/{style}/{tms}/{z}/{y}/{x_ext}", get(handle_wmts_rest))
+        .route("/ogc/tiles", get(handle_ogc_tiles_landing_redirect))
+        .route("/ogc/tiles/", get(handle_ogc_tiles_landing))
+        .route("/ogc/tiles/conformance", get(handle_ogc_tiles_conformance))
+        .route("/ogc/tiles/api", get(handle_ogc_tiles_openapi))
+        .route("/ogc/tiles/collections", get(handle_ogc_tiles_collections))
+        .route(
+            "/ogc/tiles/collections/{collection_id}",
+            get(handle_ogc_tiles_collection),
+        )
+        .route(
+            "/ogc/tiles/collections/{collection_id}/map/tiles",
+            get(handle_ogc_tiles_tilesets),
+        )
+        .route(
+            "/ogc/tiles/collections/{collection_id}/map/tiles/{tms}",
+            get(handle_ogc_tiles_tileset),
+        )
+        .route(
+            "/ogc/tiles/collections/{collection_id}/map/tiles/{tms}/{z}/{row}/{col}",
+            get(handle_ogc_tiles_get_tile),
+        )
+        .route("/ogc/tiles/tileMatrixSets", get(handle_ogc_tiles_tilematrixsets))
+        .route(
+            "/ogc/tiles/tileMatrixSets/{tms_id}",
+            get(handle_ogc_tiles_tilematrixset),
+        )
         .route("/healthz", get(|| async { (StatusCode::OK, "ok") }))
         .route("/readyz", get(handle_ready))
         .route("/metrics", get(handle_metrics))

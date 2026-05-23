@@ -33,6 +33,7 @@ pub(crate) async fn run(cfg: Arc<Config>, shutdown: CancellationToken) -> Result
     let listen = resolve_listen(&cfg)?;
     let wms_cfg = mars_wms::WmsConfig::from_config(&cfg);
     let wmts_cfg = mars_wmts::WmtsConfig::from_config(&cfg);
+    let ogc_tiles_cfg = mars_ogc_tiles::OgcTilesConfig::from_config(&cfg);
     let pixel_budget = mars_runtime::resolve_pixel_budget(&cfg.render).context("resolve render.pixel_budget")?;
     let images = Arc::new(mars_runtime::images::MutableImageRegistry::new());
     let raster_sources = composition::build_raster_sources(&cfg).context("build raster source registry")?;
@@ -136,6 +137,7 @@ pub(crate) async fn run(cfg: Arc<Config>, shutdown: CancellationToken) -> Result
         mars_http::InterfacesConfig {
             wms: wms_cfg,
             wmts: wmts_cfg,
+            ogc_tiles: ogc_tiles_cfg,
             cors: cfg.interfaces.cors.clone(),
             gfi_templates: mars_wms::GfiTemplates::from_config(&cfg),
             resolver,

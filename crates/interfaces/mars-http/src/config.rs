@@ -4,6 +4,7 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use mars_config::CorsConfig;
+use mars_ogc_tiles::OgcTilesConfig;
 use mars_wms::{GfiTemplates, WmsConfig};
 use mars_wmts::WmtsConfig;
 
@@ -24,6 +25,9 @@ pub struct ServerConfig {
 pub struct InterfacesConfig {
     pub wms: WmsConfig,
     pub wmts: WmtsConfig,
+    /// OGC API - Tiles. Empty / disabled config still mounts the routes;
+    /// per-request gating drives 4xx behaviour.
+    pub ogc_tiles: OgcTilesConfig,
     pub cors: Option<CorsConfig>,
     /// Pre-parsed per-layer GFI templates. Empty when no layer carries one.
     pub gfi_templates: GfiTemplates,

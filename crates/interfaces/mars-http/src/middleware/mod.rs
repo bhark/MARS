@@ -35,6 +35,8 @@ fn interface_label(path: &str) -> &'static str {
         "ready"
     } else if path == "/metrics" {
         "metrics"
+    } else if path.starts_with("/ogc/tiles") {
+        "ogc-tiles"
     } else if path.starts_with("/wms") {
         "wms"
     } else if path.starts_with("/wmts") {

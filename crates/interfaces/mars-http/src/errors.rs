@@ -174,31 +174,15 @@ fn log_render_failure(e: &RuntimeError, plan: &RenderPlan) {
 }
 
 fn map_runtime_error(e: &RuntimeError) -> EdgeException {
-    match e {
-        RuntimeError::NotReady => EdgeException {
-            status: StatusCode::SERVICE_UNAVAILABLE,
-            code: None,
-            locator: None,
-            message: "Service temporarily unavailable".into(),
-        },
-        RuntimeError::NotImplemented { what } => EdgeException {
-            status: StatusCode::NOT_IMPLEMENTED,
-            code: Some("OperationNotSupported"),
-            locator: None,
-            message: format!("Operation not supported: {what}"),
-        },
-        RuntimeError::LayerNotDefined { layer } => EdgeException {
-            status: StatusCode::BAD_REQUEST,
-            code: Some("LayerNotDefined"),
-            locator: Some("LAYERS"),
-            message: format!("Layer '{layer}' is not defined"),
-        },
-        RuntimeError::PixelBudgetExceeded { requested, budget } => EdgeException {
-            status: StatusCode::BAD_REQUEST,
-            code: Some("InvalidParameterValue"),
-            locator: None,
-            message: format!("Request requires {requested} pixels but server budget is {budget}"),
-        },
+    let (status, code) = classify_runtime_error(e);
+    let (locator, message) = match e {
+        RuntimeError::NotReady => (None, "Service temporarily unavailable".into()),
+        RuntimeError::NotImplemented { what } => (None, format!("Operation not supported: {what}")),
+        RuntimeError::LayerNotDefined { layer } => (Some("LAYERS"), format!("Layer '{layer}' is not defined")),
+        RuntimeError::PixelBudgetExceeded { requested, budget } => (
+            None,
+            format!("Request requires {requested} pixels but server budget is {budget}"),
+        ),
         RuntimeError::Config(_)
         | RuntimeError::Store(_)
         | RuntimeError::Render(_)
@@ -207,16 +191,34 @@ fn map_runtime_error(e: &RuntimeError) -> EdgeException {
         | RuntimeError::ConfigManifestMismatch { .. }
         | RuntimeError::StylesheetDrift { .. }
         | RuntimeError::RasterSourceNotRegistered { .. }
-        | RuntimeError::RasterSource(_) => internal_error(),
+        | RuntimeError::RasterSource(_) => (None, "Internal server error".into()),
+    };
+    EdgeException {
+        status,
+        code,
+        locator,
+        message,
     }
 }
 
-fn internal_error() -> EdgeException {
-    EdgeException {
-        status: StatusCode::INTERNAL_SERVER_ERROR,
-        code: None,
-        locator: None,
-        message: "Internal server error".into(),
+/// status + OWS exception code for a runtime error. Shared between the XML
+/// responder (WMS / WMTS) and the JSON responder (OGC API - Tiles) so both
+/// surfaces map a given runtime failure to the same HTTP status.
+pub(crate) fn classify_runtime_error(e: &RuntimeError) -> (StatusCode, Option<&'static str>) {
+    match e {
+        RuntimeError::NotReady => (StatusCode::SERVICE_UNAVAILABLE, None),
+        RuntimeError::NotImplemented { .. } => (StatusCode::NOT_IMPLEMENTED, Some("OperationNotSupported")),
+        RuntimeError::LayerNotDefined { .. } => (StatusCode::BAD_REQUEST, Some("LayerNotDefined")),
+        RuntimeError::PixelBudgetExceeded { .. } => (StatusCode::BAD_REQUEST, Some("InvalidParameterValue")),
+        RuntimeError::Config(_)
+        | RuntimeError::Store(_)
+        | RuntimeError::Render(_)
+        | RuntimeError::Encode(_)
+        | RuntimeError::InvalidManifest { .. }
+        | RuntimeError::ConfigManifestMismatch { .. }
+        | RuntimeError::StylesheetDrift { .. }
+        | RuntimeError::RasterSourceNotRegistered { .. }
+        | RuntimeError::RasterSource(_) => (StatusCode::INTERNAL_SERVER_ERROR, None),
     }
 }
 
