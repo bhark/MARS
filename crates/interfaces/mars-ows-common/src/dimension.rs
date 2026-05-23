@@ -89,9 +89,7 @@ where
             (DimensionName::Elevation, "ELEVATION".to_owned())
         } else if let Some(suffix) = key.strip_prefix("dim_") {
             if suffix.is_empty() {
-                return Err(
-                    DimensionParseError::new("DIM_", raw, "DIM_ prefix requires a non-empty name").into(),
-                );
+                return Err(DimensionParseError::new("DIM_", raw, "DIM_ prefix requires a non-empty name").into());
             }
             (DimensionName::Custom(suffix.to_owned()), "DIM".to_owned())
         } else {

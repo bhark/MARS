@@ -12,13 +12,15 @@ fn kvp(pairs: &[(&str, &str)]) -> HashMap<String, String> {
 
 #[test]
 fn scalar_time_parses_iso8601_to_instant() {
-    let v: DimensionValue = parse_dimension_scalar::<DimensionParseError>(&DimensionName::Time, "2026-05-23T14:00:00Z", "TIME").unwrap();
+    let v: DimensionValue =
+        parse_dimension_scalar::<DimensionParseError>(&DimensionName::Time, "2026-05-23T14:00:00Z", "TIME").unwrap();
     assert_eq!(v, DimensionValue::Instant(1_779_544_800_000));
 }
 
 #[test]
 fn scalar_time_invalid_carries_locator_and_value() {
-    let err: DimensionParseError = parse_dimension_scalar::<DimensionParseError>(&DimensionName::Time, "foo", "TIME").unwrap_err();
+    let err: DimensionParseError =
+        parse_dimension_scalar::<DimensionParseError>(&DimensionName::Time, "foo", "TIME").unwrap_err();
     assert_eq!(err.name, "TIME");
     assert_eq!(err.value, "foo");
     assert!(!err.reason.is_empty());
@@ -87,13 +89,25 @@ fn ogc_arbitrary_key_lands_as_custom() {
     let k = kvp(&[("band", "red")]);
     let reserved: &[&str] = &["bbox", "f"];
     let out = parse_ogc_dimensions::<DimensionParseError>(&k, reserved).unwrap();
-    assert_eq!(out.get(&DimensionName::Custom("band".into())), Some(&DimensionValue::Text("red".into())));
+    assert_eq!(
+        out.get(&DimensionName::Custom("band".into())),
+        Some(&DimensionValue::Text("red".into()))
+    );
 }
 
 #[test]
 fn ogc_reserved_keys_skipped() {
     let k = kvp(&[("bbox", "0,0,1,1"), ("f", "json"), ("width", "256")]);
-    let reserved = ["bbox", "crs", "width", "height", "f", "transparent", "bgcolor", "subset"];
+    let reserved = [
+        "bbox",
+        "crs",
+        "width",
+        "height",
+        "f",
+        "transparent",
+        "bgcolor",
+        "subset",
+    ];
     let out = parse_ogc_dimensions::<DimensionParseError>(&k, &reserved).unwrap();
     assert!(out.is_empty());
 }
