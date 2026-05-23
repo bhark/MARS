@@ -67,6 +67,23 @@ metrics:
   service:
     type: ClusterIP
     annotations: {}
+  # opt-in monitoring.coreos.com/v1/ServiceMonitor pointing at the *-metrics
+  # service. requires prometheus-operator CRDs on the cluster
+  # (kube-prometheus-stack et al). leave disabled when scraping via other means.
+  serviceMonitor:
+    enabled: false
+    path: /metrics
+    # falls back to the Prometheus instance global default when unset.
+    interval: ""
+    # must be <= interval. falls back to the Prometheus global default.
+    scrapeTimeout: ""
+    # extra labels stamped on the ServiceMonitor metadata. set whatever label
+    # your Prometheus instance's `serviceMonitorSelector` requires, e.g.
+    # `release: kube-prometheus-stack`.
+    labels: {}
+    # service label whose value becomes the scraped `job` label. unset =
+    # prometheus-operator synthesises ns/name.
+    jobLabel: ""
 
 health:
   port: 8081

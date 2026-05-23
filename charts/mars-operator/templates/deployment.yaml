@@ -19,10 +19,6 @@ spec:
     metadata:
       labels:
         {{- include "mars-operator.selectorLabels" . | nindent 8 }}
-      annotations:
-        prometheus.io/scrape: {{ .Values.metrics.enabled | quote }}
-        prometheus.io/port: {{ .Values.metrics.port | quote }}
-        prometheus.io/path: "/metrics"
     spec:
       serviceAccountName: {{ include "mars-operator.serviceAccountName" . }}
       securityContext:

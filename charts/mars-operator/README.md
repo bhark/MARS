@@ -88,6 +88,7 @@ The CRD is regenerated from `bin/mars-operator/src/crd.rs` via
 | `image.tag` | `""` (Chart.appVersion) | Operator image tag |
 | `replicaCount` | `1` | Operator replicas; leader election auto-enabled when `> 1` |
 | `metrics.port` | `9090` | `/metrics` port |
+| `metrics.serviceMonitor.enabled` | `false` | Emit a `ServiceMonitor` sibling targeting the `*-metrics` Service. Requires prometheus-operator CRDs. |
 | `health.port` | `8081` | `/healthz`, `/readyz` port |
 | `log.level` | `info` | RUST_LOG-style filter |
 | `log.format` | `json` | `json` or `text` |
