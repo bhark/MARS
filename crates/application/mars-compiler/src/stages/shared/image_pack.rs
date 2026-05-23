@@ -14,14 +14,16 @@ use bytes::Bytes;
 use mars_artifact::{ImageResource, compute_content_hash, encode_image_resources};
 use mars_config::Config;
 use mars_store::ObjectStore;
-use mars_style::FillPaint;
+use mars_style::{FillPaint, MarkerShape};
 use mars_types::{ArtifactEntry, ArtifactKey, ContentHash};
 
 use crate::CompilerError;
 
 /// Walk every layer's classes and the named stylesheet, collecting unique
-/// image-fill names in lexicographic order. Stable order matters because
-/// the encoded section is keyed by ascending name for binary search.
+/// image-pack names in lexicographic order. Two style features participate:
+/// `FillPaint::Image { name }` (polygon image fill) and
+/// `MarkerShape::Image { name }` (raster point marker). Stable order matters
+/// because the encoded section is keyed by ascending name for binary search.
 #[must_use]
 pub(crate) fn collect_image_refs(cfg: &Config) -> Vec<String> {
     let mut names: BTreeSet<String> = BTreeSet::new();
@@ -29,6 +31,11 @@ pub(crate) fn collect_image_refs(cfg: &Config) -> Vec<String> {
         // computed fills can't reference image-pack names: they resolve at row
         // scope to a colour. only literal image paints participate.
         if let Some(FillPaint::Image { name }) = style.fill.as_ref().and_then(mars_style::FillSpec::as_literal) {
+            names.insert(name.clone());
+        }
+        if let Some(m) = style.marker.as_ref()
+            && let MarkerShape::Image { name } = &m.shape
+        {
             names.insert(name.clone());
         }
     };

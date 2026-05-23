@@ -22,7 +22,7 @@ use mars_types::{BindingMetadata, LayerId, PageEntry};
 use crate::{RenderPlan, RuntimeError};
 
 use super::map_artifact_err;
-use super::project::{bbox_native, bbox_to_f32, feature_to_drawop, pixel_extent, project_paired_features};
+use super::project::{bbox_native, bbox_to_f32, feature_to_drawops, pixel_extent, project_paired_features};
 
 /// per-page render output. `rendered_slots[i]` is true when slot `i`'s
 /// geometry survived the spatial-index hit-test for this page; the runtime
@@ -350,9 +350,7 @@ pub(super) fn decode_page_to_ops(
                 ))));
             }
             let style = Arc::new(resolved);
-            if let Some(op) = feature_to_drawop(&f.geom, plan.bbox, plan.width, plan.height, style) {
-                ops.push(op);
-            }
+            ops.extend(feature_to_drawops(&f.geom, plan.bbox, plan.width, plan.height, style));
         }
     }
     Ok(DecodedPage {

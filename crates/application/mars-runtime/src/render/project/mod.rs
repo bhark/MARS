@@ -1,8 +1,10 @@
 //! coord transforms and pixel mapping used by the render path.
 //!
 //! pure functions only: bbox reprojection, per-feature reprojection, and
-//! world->pixel mapping with the `feature_to_drawop` adapter that turns a
-//! decoded `GeomKind` into a `DrawOp::Path`.
+//! world->pixel mapping with the `feature_to_drawops` adapter that turns a
+//! decoded `GeomKind` into one or more `DrawOp`s (a single `DrawOp::Path` for
+//! tessellatable markers + lines + polygons; one `DrawOp::Symbol` per anchor
+//! for non-tessellatable point markers like `Glyph` and `Image`).
 //!
 //! `GeomKind` is the canonical vocabulary at this seam. each variant has
 //! its own module under `project/`; this hub holds the dispatches and
@@ -74,18 +76,37 @@ fn project_geom(g: &GeomKind, xform: &mars_proj::Transformer) -> Result<GeomKind
     Ok(mapped)
 }
 
-pub(super) fn feature_to_drawop(
+pub(super) fn feature_to_drawops(
     g: &GeomKind,
     viewport: Bbox,
     w: u32,
     h: u32,
     style: Arc<ResolvedStyle>,
-) -> Option<DrawOp> {
+) -> Vec<DrawOp> {
     // geom_transform short-circuits the per-kind dispatch: we derive a
     // synthetic point set from the input and route through multipoint::subpaths
     // so the existing marker pipeline stamps each derived position.
-    let subpaths: Vec<Subpath> = if let Some(t) = style.geom_transform {
-        let pts = geom_transform::derived_points(g, t);
+    let derived_pts = style.geom_transform.map(|t| geom_transform::derived_points(g, t));
+
+    // non-tessellatable markers (Glyph, Image) need DrawOp::Symbol stamps per
+    // anchor: the renderer's symbol dispatch knows how to rasterise them, and
+    // the single-vertex DrawOp::Path subpath the tessellated path would emit
+    // gets silently dropped by tiny-skia's path builder.
+    if let Some(m) = style.marker.as_ref()
+        && m.shape.needs_symbol_op()
+    {
+        let anchors = symbol_anchors(g, derived_pts.as_deref(), viewport, w, h);
+        return anchors
+            .into_iter()
+            .map(|pos| DrawOp::Symbol {
+                anchor: pos,
+                rotation_rad: m.rotation_rad.unwrap_or(0.0),
+                style: style.clone(),
+            })
+            .collect();
+    }
+
+    let subpaths: Vec<Subpath> = if let Some(pts) = derived_pts {
         multipoint::subpaths(&pts, viewport, w, h, style.marker.as_ref())
     } else {
         match g {
@@ -98,12 +119,27 @@ pub(super) fn feature_to_drawop(
         }
     };
     if subpaths.is_empty() {
-        return None;
+        return Vec::new();
     }
-    Some(DrawOp::Path {
+    vec![DrawOp::Path {
         path: Path { subpaths },
         style,
-    })
+    }]
+}
+
+// anchors at which `DrawOp::Symbol` should be stamped: every projected vertex
+// of a point-bearing geometry. line / polygon geoms have no canonical anchor
+// for a stamped marker, so they degrade to an empty stamp set rather than
+// guessing a centroid (label::position handles centroid placement separately).
+fn symbol_anchors(g: &GeomKind, derived_pts: Option<&[(f64, f64)]>, viewport: Bbox, w: u32, h: u32) -> Vec<(f32, f32)> {
+    if let Some(pts) = derived_pts {
+        return pts.iter().map(|&c| world_to_pixel(c, viewport, w, h)).collect();
+    }
+    match g {
+        GeomKind::Point(c) => vec![world_to_pixel(*c, viewport, w, h)],
+        GeomKind::MultiPoint(coords) => coords.iter().map(|&c| world_to_pixel(c, viewport, w, h)).collect(),
+        _ => Vec::new(),
+    }
 }
 
 fn project_ring(coords: &[(f64, f64)], xform: &mars_proj::Transformer) -> Result<Vec<(f64, f64)>, RuntimeError> {

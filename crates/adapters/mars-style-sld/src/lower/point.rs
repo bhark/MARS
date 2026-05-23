@@ -4,10 +4,11 @@
 //! and folds the resulting [`MarkerSpec`] onto the enclosing `Style`:
 //! [`MarkerSpec::Marker`] populates `Style.marker` and mirrors `Mark/Fill`
 //! and `Mark/Stroke` onto `Style.fill` / `Style.stroke` / `Style.stroke_width`
-//! per renderer convention. [`MarkerSpec::Hatch`] and [`MarkerSpec::Image`]
-//! have no point-marker representation in mars-style today and degrade with a
-//! warning - the rule still emits a (markerless) Style so surrounding passes
-//! survive.
+//! per renderer convention. [`MarkerSpec::Image`] is lifted into a
+//! `MarkerShape::Image` symbol so the bitmap renders as a point marker.
+//! [`MarkerSpec::Hatch`] has no point-marker representation in mars-style
+//! today and degrades with a warning - the rule still emits a (markerless)
+//! Style so surrounding passes survive.
 //!
 //! Drops `Geometry`, `AnchorPoint`, `Displacement` with stable-tag warnings;
 //! these are recoverable lossy mappings, not errors.
@@ -17,7 +18,7 @@ use mars_style::{FillPaint, FillSpec, ScaledSize, Style};
 use crate::GeomKindHint;
 use crate::ast;
 use crate::error::{SldError, SldWarning};
-use crate::lower::marker_shape::{MarkerBits, MarkerSpec, lower_graphic};
+use crate::lower::marker_shape::{MarkerBits, MarkerSpec, image_bits_as_marker, lower_graphic};
 
 /// Lower a `<PointSymbolizer>` body into a `Style` plus a geometry-kind hint.
 /// Warnings for dropped / degraded subtrees push into `warnings`; only
@@ -63,17 +64,7 @@ pub(crate) fn lower_point(
                 });
                 style.opacity = hatch.opacity;
             }
-            MarkerSpec::Image(image) => {
-                warnings.push(SldWarning {
-                    kind: "external-image-on-point-degraded",
-                    message: format!(
-                        "ExternalGraphic image `{}` used on PointSymbolizer - no point-marker representation, marker dropped",
-                        image.name
-                    ),
-                    element_path: "PointSymbolizer/Graphic/ExternalGraphic".into(),
-                });
-                style.opacity = image.opacity;
-            }
+            MarkerSpec::Image(image) => apply_marker(&mut style, image_bits_as_marker(image)),
         }
     }
 

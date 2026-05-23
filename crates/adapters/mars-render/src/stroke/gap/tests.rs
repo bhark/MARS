@@ -81,7 +81,16 @@ fn stamps_circles_at_fixed_intervals_along_horizontal_line() {
     let marker = style.marker.clone().expect("marker");
     let gap = prepare::resolve(&style).stroke.expect("stroke").gap.expect("gap");
 
-    super::stamp(&mut pm, &path, &marker, &style, gap, &fonts()).expect("stamp ok");
+    super::stamp(
+        &mut pm,
+        &path,
+        &marker,
+        &style,
+        gap,
+        &fonts(),
+        &mars_render_port::EmptyImageRegistry,
+    )
+    .expect("stamp ok");
 
     // expected sample positions
     for x in [4u32, 24, 44, 64, 84] {
@@ -120,7 +129,16 @@ fn no_stamps_when_initial_exceeds_total_length() {
         initial_px: 20.0,
         angle_mode: Default::default(),
     };
-    super::stamp(&mut pm, &path, &marker, &style, gap, &fonts()).expect("stamp ok");
+    super::stamp(
+        &mut pm,
+        &path,
+        &marker,
+        &style,
+        gap,
+        &fonts(),
+        &mars_render_port::EmptyImageRegistry,
+    )
+    .expect("stamp ok");
     let painted = pm.data().chunks_exact(4).filter(|p| p[3] > 0).count();
     assert_eq!(painted, 0, "no stamps should land past arc total");
 }
@@ -154,7 +172,16 @@ fn l_shape_stamps_rotate_with_post_corner_tangent() {
         initial_px: 2.0,
         angle_mode: Default::default(),
     };
-    super::stamp(&mut pm, &path, &marker, &style, gap, &fonts()).expect("stamp ok");
+    super::stamp(
+        &mut pm,
+        &path,
+        &marker,
+        &style,
+        gap,
+        &fonts(),
+        &mars_render_port::EmptyImageRegistry,
+    )
+    .expect("stamp ok");
 
     // post-corner sample lands at (20, 10) - assert paint there.
     assert!(band_has_alpha(&pm, 20, 10, 2), "missing post-corner stamp");
@@ -221,7 +248,16 @@ fn static_angle_mode_paints_glyphs_with_fixed_orientation() {
             initial_px: 8.0,
             angle_mode: mode,
         };
-        super::stamp(&mut pm, &path, &marker, &style, gap, &fonts()).expect("stamp ok");
+        super::stamp(
+            &mut pm,
+            &path,
+            &marker,
+            &style,
+            gap,
+            &fonts(),
+            &mars_render_port::EmptyImageRegistry,
+        )
+        .expect("stamp ok");
         pm
     };
     // a tangent-aligned glyph along a horizontal line has angle 0; that

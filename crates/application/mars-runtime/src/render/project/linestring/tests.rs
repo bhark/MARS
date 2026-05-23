@@ -7,7 +7,7 @@ use mars_render_port::DrawOp;
 use mars_style::{Colour, FillPaint, FillSpec, ResolvedStyle, Style};
 use mars_types::Bbox;
 
-use crate::render::project::feature_to_drawop;
+use crate::render::project::feature_to_drawops;
 
 fn test_style() -> Arc<ResolvedStyle> {
     Arc::new(
@@ -28,8 +28,9 @@ fn test_style() -> Arc<ResolvedStyle> {
 fn feature_to_drawop_linestring_open() {
     let geom = GeomKind::LineString(vec![(0.0, 0.0), (10.0, 10.0)]);
     let v = Bbox::new(0.0, 0.0, 10.0, 10.0);
-    let op = feature_to_drawop(&geom, v, 100, 100, test_style()).unwrap();
-    if let DrawOp::Path { path, .. } = op {
+    let mut ops = feature_to_drawops(&geom, v, 100, 100, test_style());
+    assert_eq!(ops.len(), 1);
+    if let DrawOp::Path { path, .. } = ops.remove(0) {
         assert_eq!(path.subpaths.len(), 1);
         assert!(!path.subpaths[0].closed);
     } else {

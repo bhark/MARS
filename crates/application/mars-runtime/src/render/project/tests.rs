@@ -42,14 +42,25 @@ fn marker_style(t: GeomTransform) -> Arc<ResolvedStyle> {
     )
 }
 
+fn single_path(ops: Vec<DrawOp>) -> mars_render_port::Path {
+    assert_eq!(ops.len(), 1, "expected exactly one DrawOp");
+    let DrawOp::Path { path, .. } = ops.into_iter().next().unwrap() else {
+        panic!("expected DrawOp::Path");
+    };
+    path
+}
+
 #[test]
 fn geom_transform_vertices_on_linestring_stamps_marker_per_vertex() {
     let g = GeomKind::LineString(vec![(0.0, 0.0), (5.0, 5.0), (10.0, 10.0)]);
     let v = Bbox::new(0.0, 0.0, 10.0, 10.0);
-    let op = feature_to_drawop(&g, v, 100, 100, marker_style(GeomTransform::Vertices)).unwrap();
-    let DrawOp::Path { path, .. } = op else {
-        panic!("expected path");
-    };
+    let path = single_path(feature_to_drawops(
+        &g,
+        v,
+        100,
+        100,
+        marker_style(GeomTransform::Vertices),
+    ));
     // one closed square subpath per vertex.
     assert_eq!(path.subpaths.len(), 3);
     for sp in &path.subpaths {
@@ -61,10 +72,7 @@ fn geom_transform_vertices_on_linestring_stamps_marker_per_vertex() {
 fn geom_transform_start_on_linestring_yields_one_marker() {
     let g = GeomKind::LineString(vec![(0.0, 0.0), (5.0, 5.0), (10.0, 10.0)]);
     let v = Bbox::new(0.0, 0.0, 10.0, 10.0);
-    let op = feature_to_drawop(&g, v, 100, 100, marker_style(GeomTransform::Start)).unwrap();
-    let DrawOp::Path { path, .. } = op else {
-        panic!("expected path");
-    };
+    let path = single_path(feature_to_drawops(&g, v, 100, 100, marker_style(GeomTransform::Start)));
     assert_eq!(path.subpaths.len(), 1);
 }
 
@@ -72,10 +80,7 @@ fn geom_transform_start_on_linestring_yields_one_marker() {
 fn geom_transform_end_on_linestring_yields_one_marker() {
     let g = GeomKind::LineString(vec![(0.0, 0.0), (5.0, 5.0), (10.0, 10.0)]);
     let v = Bbox::new(0.0, 0.0, 10.0, 10.0);
-    let op = feature_to_drawop(&g, v, 100, 100, marker_style(GeomTransform::End)).unwrap();
-    let DrawOp::Path { path, .. } = op else {
-        panic!("expected path");
-    };
+    let path = single_path(feature_to_drawops(&g, v, 100, 100, marker_style(GeomTransform::End)));
     assert_eq!(path.subpaths.len(), 1);
 }
 
@@ -89,17 +94,68 @@ fn geom_transform_vertices_on_polygon_flattens_rings() {
         (0.0, 0.0),
     ]]);
     let v = Bbox::new(0.0, 0.0, 10.0, 10.0);
-    let op = feature_to_drawop(&g, v, 100, 100, marker_style(GeomTransform::Vertices)).unwrap();
-    let DrawOp::Path { path, .. } = op else {
-        panic!("expected path");
-    };
+    let path = single_path(feature_to_drawops(
+        &g,
+        v,
+        100,
+        100,
+        marker_style(GeomTransform::Vertices),
+    ));
     // 5 ring coords -> 5 marker subpaths.
     assert_eq!(path.subpaths.len(), 5);
 }
 
 #[test]
-fn geom_transform_returns_none_on_empty_geometry() {
+fn geom_transform_returns_empty_on_empty_geometry() {
     let g = GeomKind::LineString(vec![]);
     let v = Bbox::new(0.0, 0.0, 10.0, 10.0);
-    assert!(feature_to_drawop(&g, v, 100, 100, marker_style(GeomTransform::Start)).is_none());
+    assert!(feature_to_drawops(&g, v, 100, 100, marker_style(GeomTransform::Start)).is_empty());
+}
+
+#[test]
+fn image_marker_on_point_emits_symbol_op_with_anchor() {
+    let style = Arc::new(
+        Style {
+            marker: Some(MarkerSymbol {
+                shape: MarkerShape::Image { name: "sprite".into() },
+                size: 16.0.into(),
+                angle: None,
+            }),
+            ..Default::default()
+        }
+        .resolve(0),
+    );
+    let g = GeomKind::Point((5.0, 5.0));
+    let v = Bbox::new(0.0, 0.0, 10.0, 10.0);
+    let ops = feature_to_drawops(&g, v, 100, 100, style);
+    assert_eq!(ops.len(), 1);
+    match &ops[0] {
+        DrawOp::Symbol { anchor, .. } => {
+            assert!((anchor.0 - 50.0).abs() < 0.1);
+            assert!((anchor.1 - 50.0).abs() < 0.1);
+        }
+        other => panic!("expected DrawOp::Symbol, got {other:?}"),
+    }
+}
+
+#[test]
+fn image_marker_on_multipoint_emits_one_symbol_per_anchor() {
+    let style = Arc::new(
+        Style {
+            marker: Some(MarkerSymbol {
+                shape: MarkerShape::Image { name: "sprite".into() },
+                size: 16.0.into(),
+                angle: None,
+            }),
+            ..Default::default()
+        }
+        .resolve(0),
+    );
+    let g = GeomKind::MultiPoint(vec![(1.0, 1.0), (5.0, 5.0), (9.0, 9.0)]);
+    let v = Bbox::new(0.0, 0.0, 10.0, 10.0);
+    let ops = feature_to_drawops(&g, v, 100, 100, style);
+    assert_eq!(ops.len(), 3);
+    for op in &ops {
+        assert!(matches!(op, DrawOp::Symbol { .. }));
+    }
 }

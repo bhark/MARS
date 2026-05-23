@@ -59,6 +59,35 @@ fn marker_glyph_roundtrip_accepts_character_alias() {
 }
 
 #[test]
+fn marker_image_roundtrip() {
+    let yaml = "kind: image\nname: brick\nsize: 20.0\n";
+    let m: MarkerSymbol = serde_yaml_ng::from_str(yaml).unwrap();
+    match &m.shape {
+        MarkerShape::Image { name } => assert_eq!(name, "brick"),
+        _ => panic!("expected image"),
+    }
+    assert!((m.size.base_px - 20.0).abs() < f32::EPSILON);
+    let out = serde_yaml_ng::to_string(&m).unwrap();
+    assert!(out.contains("kind: image"));
+    assert!(out.contains("name: brick"));
+}
+
+#[test]
+fn marker_image_default_size_is_sixteen() {
+    let yaml = "kind: image\nname: sprite\n";
+    let m: MarkerSymbol = serde_yaml_ng::from_str(yaml).unwrap();
+    assert!(matches!(m.shape, MarkerShape::Image { .. }));
+    assert!((m.size.base_px - 16.0).abs() < f32::EPSILON);
+}
+
+#[test]
+fn marker_image_requires_name() {
+    let yaml = "kind: image\nsize: 12.0\n";
+    let err = serde_yaml_ng::from_str::<MarkerSymbol>(yaml).unwrap_err();
+    assert!(err.to_string().contains("name"), "want missing-name err, got {err}");
+}
+
+#[test]
 fn marker_base_size_works_for_all_variants() {
     assert!(
         (MarkerSymbol {

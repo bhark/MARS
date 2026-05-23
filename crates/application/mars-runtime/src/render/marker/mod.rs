@@ -9,6 +9,7 @@
 mod circle;
 mod cross;
 mod glyph;
+mod image;
 mod pin;
 mod square;
 mod triangle;
@@ -29,6 +30,7 @@ pub(super) fn path_at(m: &ResolvedMarker, pos: (f32, f32)) -> Path {
         MarkerShape::Pin => pin::path(size, pos),
         MarkerShape::VectorShape { points, anchor, filled } => vector_shape::path(points, *anchor, *filled, size, pos),
         MarkerShape::Glyph { .. } => glyph::path(pos),
+        MarkerShape::Image { .. } => image::path(pos),
     };
     if let Some(theta) = m.rotation_rad
         && theta.abs() > f32::EPSILON

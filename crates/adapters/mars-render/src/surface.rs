@@ -69,7 +69,7 @@ impl Surface for TinySkiaSurface {
 
     fn draw_path(&mut self, path: &PortPath, style: &ResolvedStyle) -> Result<(), RenderError> {
         let started = Instant::now();
-        let result = ops::path::draw(&mut self.pm, path, style, &self.fonts);
+        let result = ops::path::draw(&mut self.pm, path, style, &self.fonts, self.images.as_ref());
         self.observe(paint_subsystem::FILL_STROKE, started);
         result
     }
@@ -102,7 +102,14 @@ impl Surface for TinySkiaSurface {
 
     fn draw_symbol(&mut self, anchor: (f32, f32), rotation_rad: f32, style: &ResolvedStyle) -> Result<(), RenderError> {
         let started = Instant::now();
-        let result = crate::symbol::dispatch(&mut self.pm, anchor, rotation_rad, style, &self.fonts);
+        let result = crate::symbol::dispatch(
+            &mut self.pm,
+            anchor,
+            rotation_rad,
+            style,
+            &self.fonts,
+            self.images.as_ref(),
+        );
         self.observe(paint_subsystem::SYMBOL, started);
         result
     }

@@ -94,7 +94,15 @@ fn painted_extents(png: &[u8]) -> (i32, i32) {
 fn none_marker_is_silent_no_op() {
     let style = Style::default().resolve(0);
     let fonts = mars_text::Fonts::with_default();
-    dispatch(&mut pm(), (8.0, 8.0), 0.0, &style, &fonts).expect("ok");
+    dispatch(
+        &mut pm(),
+        (8.0, 8.0),
+        0.0,
+        &style,
+        &fonts,
+        &mars_render_port::EmptyImageRegistry,
+    )
+    .expect("ok");
 }
 
 #[test]
@@ -158,7 +166,15 @@ fn glyph_marker_empty_string_is_typed_error() {
     }
     .resolve(0);
     let fonts = mars_text::Fonts::with_default();
-    let err = dispatch(&mut pm(), (8.0, 8.0), 0.0, &style, &fonts).expect_err("must error");
+    let err = dispatch(
+        &mut pm(),
+        (8.0, 8.0),
+        0.0,
+        &style,
+        &fonts,
+        &mars_render_port::EmptyImageRegistry,
+    )
+    .expect_err("must error");
     assert!(matches!(err, RenderError::Backend(msg) if msg.contains("empty ch")));
 }
 
@@ -177,7 +193,15 @@ fn glyph_marker_rejects_non_solid_fill() {
     }
     .resolve(0);
     let fonts = mars_text::Fonts::with_default();
-    let err = dispatch(&mut pm(), (8.0, 8.0), 0.0, &style, &fonts).expect_err("must error");
+    let err = dispatch(
+        &mut pm(),
+        (8.0, 8.0),
+        0.0,
+        &style,
+        &fonts,
+        &mars_render_port::EmptyImageRegistry,
+    )
+    .expect_err("must error");
     assert!(matches!(err, RenderError::Backend(msg) if msg.contains("solid fill")));
 }
 

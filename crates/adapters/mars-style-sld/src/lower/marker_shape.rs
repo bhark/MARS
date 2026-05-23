@@ -58,11 +58,17 @@ pub(crate) struct HatchBits {
 }
 
 /// External-image payload. `name` is the registered image key; the bitmap
-/// itself is resolved out-of-band by the runtime image registry.
+/// itself is resolved out-of-band by the runtime image registry. `size` and
+/// `angle` carry the SLD `Graphic/Size` and `Graphic/Rotation` so the point-
+/// lowering path can lift this into a `MarkerShape::Image` symbol; polygon
+/// `GraphicFill` lowering ignores them (the fill tiles at the bitmap's
+/// native resolution).
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct ImageBits {
     pub name: String,
     pub opacity: Option<f32>,
+    pub size: ScaledSize,
+    pub angle: Option<NumericField>,
 }
 
 /// Lower an `<sld:Graphic>` body. Walks the first `GraphicSource` (Mark or
@@ -84,7 +90,7 @@ pub(crate) fn lower_graphic(g: &ast::Graphic, warnings: &mut Vec<SldWarning>) ->
 
     match source {
         ast::GraphicSource::Mark(mark) => lower_mark(mark, size, angle, opacity),
-        ast::GraphicSource::ExternalGraphic(eg) => lower_external_graphic(eg, opacity, warnings),
+        ast::GraphicSource::ExternalGraphic(eg) => lower_external_graphic(eg, size, angle, opacity, warnings),
     }
 }
 
@@ -132,6 +138,8 @@ fn lower_mark(
 #[allow(clippy::ptr_arg)]
 fn lower_external_graphic(
     eg: &ast::ExternalGraphic,
+    size: ScaledSize,
+    angle: Option<NumericField>,
     opacity: Option<f32>,
     warnings: &mut Vec<SldWarning>,
 ) -> Result<MarkerSpec, SldError> {
@@ -149,11 +157,7 @@ fn lower_external_graphic(
         });
         let shape = MarkerShape::Glyph { font_family, ch };
         return Ok(MarkerSpec::Marker(MarkerBits {
-            symbol: MarkerSymbol {
-                shape,
-                size: ScaledSize::from_px(12.0),
-                angle: None,
-            },
+            symbol: MarkerSymbol { shape, size, angle },
             fill: None,
             stroke: None,
             stroke_width: None,
@@ -167,7 +171,31 @@ fn lower_external_graphic(
         message: format!("ExternalGraphic href `{href}` reserved as image `{name}`"),
         element_path: "ExternalGraphic/OnlineResource".into(),
     });
-    Ok(MarkerSpec::Image(ImageBits { name, opacity }))
+    Ok(MarkerSpec::Image(ImageBits {
+        name,
+        opacity,
+        size,
+        angle,
+    }))
+}
+
+/// Lift an [`ImageBits`] (a polygon GraphicFill payload) into a point-marker
+/// [`MarkerBits`] carrying `MarkerShape::Image`. Point lowering uses this to
+/// render an ExternalGraphic on a PointSymbolizer as an actual bitmap stamp
+/// instead of degrading to an empty marker.
+#[must_use]
+pub(crate) fn image_bits_as_marker(bits: ImageBits) -> MarkerBits {
+    MarkerBits {
+        symbol: MarkerSymbol {
+            shape: MarkerShape::Image { name: bits.name },
+            size: bits.size,
+            angle: bits.angle,
+        },
+        fill: None,
+        stroke: None,
+        stroke_width: None,
+        opacity: bits.opacity,
+    }
 }
 
 // `shape://` parallel-line WellKnownNames. `plus` and `times` are

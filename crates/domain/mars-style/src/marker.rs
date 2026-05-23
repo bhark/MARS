@@ -46,6 +46,8 @@ struct MarkerSymbolSchema {
     font_family: Option<String>,
     #[schemars(default)]
     ch: Option<String>,
+    #[schemars(default)]
+    name: Option<String>,
 }
 
 /// Point marker shape. Shape-specific bodies stay inside the variant; common
@@ -88,6 +90,16 @@ pub enum MarkerShape {
         #[serde(alias = "character")]
         ch: String,
     },
+    /// External raster bitmap resolved at render time through the same
+    /// image registry that backs [`crate::FillPaint::Image`]. Mirrors SLD
+    /// `ExternalGraphic`. `name` is the registry key the compiler bundles
+    /// from `compiler.images_dir`. The bitmap is centred on the feature
+    /// anchor and scaled so its longest side matches the marker `size`.
+    Image {
+        /// Registered image name; resolved through the renderer's
+        /// `ImageRegistry`.
+        name: String,
+    },
 }
 
 impl MarkerShape {
@@ -97,6 +109,16 @@ impl MarkerShape {
 
     const fn default_filled() -> bool {
         true
+    }
+
+    /// True for marker shapes that cannot be tessellated into a closed
+    /// polygon and must instead be stamped by the renderer's symbol
+    /// dispatch (`DrawOp::Symbol`). Today this is `Glyph` (font glyph
+    /// rasterised via `mars-text`) and `Image` (external bitmap resolved
+    /// through the image registry).
+    #[must_use]
+    pub const fn needs_symbol_op(&self) -> bool {
+        matches!(self, MarkerShape::Glyph { .. } | MarkerShape::Image { .. })
     }
 }
 
@@ -162,6 +184,16 @@ impl Serialize for MarkerSymbol {
                 }
                 m.end()
             }
+            MarkerShape::Image { name } => {
+                let mut m = s.serialize_map(Some(3 + angle_extra))?;
+                m.serialize_entry("kind", "image")?;
+                m.serialize_entry("name", name)?;
+                m.serialize_entry("size", &self.size)?;
+                if let Some(a) = &self.angle {
+                    m.serialize_entry("angle", a)?;
+                }
+                m.end()
+            }
         }
     }
 }
@@ -177,6 +209,7 @@ fn marker_shape_simple_tag(shape: &MarkerShape) -> &'static str {
         // these never reach here; the caller dispatches on the variant.
         MarkerShape::VectorShape { .. } => "vector_shape",
         MarkerShape::Glyph { .. } => "glyph",
+        MarkerShape::Image { .. } => "image",
     }
 }
 
@@ -206,6 +239,9 @@ impl<'de> Deserialize<'de> for MarkerSymbol {
             font_family: Option<String>,
             #[serde(default, alias = "character")]
             ch: Option<String>,
+            // image body
+            #[serde(default)]
+            name: Option<String>,
         }
         let f = Flat::deserialize(d)?;
         let (shape, default_size) = match f.kind.as_str() {
@@ -228,6 +264,10 @@ impl<'de> Deserialize<'de> for MarkerSymbol {
                 let ch = f.ch.ok_or_else(|| serde::de::Error::missing_field("ch"))?;
                 (MarkerShape::Glyph { font_family, ch }, 12.0)
             }
+            "image" => {
+                let name = f.name.ok_or_else(|| serde::de::Error::missing_field("name"))?;
+                (MarkerShape::Image { name }, 16.0)
+            }
             other => {
                 return Err(serde::de::Error::unknown_variant(
                     other,
@@ -240,6 +280,7 @@ impl<'de> Deserialize<'de> for MarkerSymbol {
                         "pin",
                         "vector_shape",
                         "glyph",
+                        "image",
                     ],
                 ));
             }

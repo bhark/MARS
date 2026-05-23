@@ -7,7 +7,7 @@ use mars_render_port::DrawOp;
 use mars_style::{Colour, FillPaint, FillSpec, MarkerShape, MarkerSymbol, ResolvedStyle, Style};
 use mars_types::Bbox;
 
-use crate::render::project::feature_to_drawop;
+use crate::render::project::feature_to_drawops;
 
 fn test_style() -> Arc<ResolvedStyle> {
     Arc::new(
@@ -40,8 +40,9 @@ fn feature_to_drawop_point_uses_marker_when_set() {
         }
         .resolve(0),
     );
-    let op = feature_to_drawop(&geom, v, 100, 100, style).unwrap();
-    let DrawOp::Path { path, .. } = op else {
+    let mut ops = feature_to_drawops(&geom, v, 100, 100, style);
+    assert_eq!(ops.len(), 1);
+    let DrawOp::Path { path, .. } = ops.remove(0) else {
         panic!("expected path");
     };
     // a marker emits a closed circle with N=24 vertices, not a single
@@ -55,8 +56,9 @@ fn feature_to_drawop_point_uses_marker_when_set() {
 fn feature_to_drawop_point_without_marker_emits_single_anchor() {
     let geom = GeomKind::Point((5.0, 5.0));
     let v = Bbox::new(0.0, 0.0, 10.0, 10.0);
-    let op = feature_to_drawop(&geom, v, 100, 100, test_style()).unwrap();
-    let DrawOp::Path { path, .. } = op else {
+    let mut ops = feature_to_drawops(&geom, v, 100, 100, test_style());
+    assert_eq!(ops.len(), 1);
+    let DrawOp::Path { path, .. } = ops.remove(0) else {
         panic!("expected path");
     };
     assert_eq!(path.subpaths.len(), 1);

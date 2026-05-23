@@ -144,6 +144,15 @@ fn validate_marker_symbol(style_name: &str, m: &MarkerSymbol, fill: Option<&Fill
             )));
         }
     }
+    // image markers resolve `name` against the renderer's image registry. an
+    // empty key never matches an entry, so flag at load-time.
+    if let mars_style::MarkerShape::Image { name } = &m.shape
+        && name.is_empty()
+    {
+        return Err(ConfigError::Invalid(format!(
+            "style {style_name:?} marker.name must not be empty"
+        )));
+    }
     Ok(())
 }
 

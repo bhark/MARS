@@ -3,7 +3,7 @@
 //! each sample, and dispatches to the existing marker render path. mirrors
 //! mapserver's `GAP` / `INITIALGAP`.
 
-use mars_render_port::{Path as PortPath, RenderError};
+use mars_render_port::{ImageRegistry, Path as PortPath, RenderError};
 use mars_style::{MarkerAngleMode, ResolvedMarker, ResolvedStyle};
 use mars_text::Fonts;
 use tiny_skia::Pixmap;
@@ -15,6 +15,7 @@ use crate::symbol;
 /// stamp `marker` along each subpath of `port_path`. caller must guarantee
 /// `gap.interval_px > 0`; `prepare::resolve` enforces this. `style` carries
 /// the marker's fill / stroke / opacity into the recursive symbol dispatch.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn stamp(
     pm: &mut Pixmap,
     port_path: &PortPath,
@@ -22,6 +23,7 @@ pub(crate) fn stamp(
     style: &ResolvedStyle,
     gap: ResolvedStrokeGap,
     fonts: &Fonts,
+    images: &dyn ImageRegistry,
 ) -> Result<(), RenderError> {
     // drop stroke + stroke_gap on the marker-stamp pass: a marker can carry
     // its own outline through `style.stroke`, but re-stamping along a tiny
@@ -47,7 +49,7 @@ pub(crate) fn stamp(
         while t <= total {
             if let Some(sample) = sample_at(&sub.points, &cum, t) {
                 let angle = resolve_stamp_angle(gap.angle_mode, sample.tangent);
-                symbol::dispatch(pm, sample.pos, angle, &marker_style, fonts)?;
+                symbol::dispatch(pm, sample.pos, angle, &marker_style, fonts, images)?;
             }
             t += gap.interval_px;
         }

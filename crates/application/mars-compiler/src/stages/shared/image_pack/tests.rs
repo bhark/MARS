@@ -108,9 +108,15 @@ fn collect_from_layers_and_styles(
     layers: &[mars_config::Layer],
     styles: &std::collections::BTreeMap<String, mars_config::StyleEntry>,
 ) -> Vec<String> {
+    use mars_style::MarkerShape;
     let mut names: BTreeSet<String> = BTreeSet::new();
     let visit = |style: &mars_style::Style, names: &mut BTreeSet<String>| {
         if let Some(FillPaint::Image { name }) = style.fill.as_ref().and_then(mars_style::FillSpec::as_literal) {
+            names.insert(name.clone());
+        }
+        if let Some(m) = style.marker.as_ref()
+            && let MarkerShape::Image { name } = &m.shape
+        {
             names.insert(name.clone());
         }
     };
@@ -135,4 +141,59 @@ fn collect_from_layers_and_styles(
         }
     }
     names.into_iter().collect()
+}
+
+#[test]
+fn collect_includes_image_markers() {
+    use mars_config::{ClassStyle, Layer};
+    use mars_style::{MarkerShape, MarkerSymbol, ScaledSize, Style};
+    use mars_types::LayerId;
+
+    fn class_with_marker(name: &str, marker_name: &str) -> mars_config::Class {
+        let style = Style {
+            marker: Some(MarkerSymbol {
+                shape: MarkerShape::Image {
+                    name: marker_name.into(),
+                },
+                size: ScaledSize::from_px(16.0),
+                angle: None,
+            }),
+            ..Default::default()
+        };
+        mars_config::Class {
+            name: name.into(),
+            title: String::new(),
+            when: None,
+            scale: None,
+            style: ClassStyle::Inline(Box::new(style)),
+            label: None,
+            is_else: false,
+        }
+    }
+
+    let layer = Layer {
+        name: LayerId::new("pois"),
+        title: String::new(),
+        abstract_: String::new(),
+        kind: "point".into(),
+        scale: None,
+        group: None,
+        bbox: None,
+        sources: vec![],
+        classes: vec![
+            class_with_marker("cafe", "cafe-sprite"),
+            class_with_marker("cafe-dup", "cafe-sprite"),
+            class_with_marker("hospital", "hospital-sprite"),
+        ],
+        label: None,
+        label_survival: mars_config::LabelSurvival::Independent,
+        raster: None,
+        wms: Default::default(),
+        ows: Default::default(),
+        template: None,
+        dimensions: Vec::new(),
+    };
+
+    let refs = collect_from_layers_and_styles(&[layer], &std::collections::BTreeMap::new());
+    assert_eq!(refs, vec!["cafe-sprite".to_string(), "hospital-sprite".to_string()]);
 }

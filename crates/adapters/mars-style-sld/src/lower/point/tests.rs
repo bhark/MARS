@@ -163,7 +163,7 @@ fn shape_uri_on_point_degrades_with_warning_and_drops_marker() {
 }
 
 #[test]
-fn external_image_on_point_degrades_with_warning_and_drops_marker() {
+fn external_image_on_point_becomes_image_marker() {
     let eg = ast::ExternalGraphic {
         online_resource: Some(ast::OnlineResource {
             href: Some("https://example.org/icons/pin.png".into()),
@@ -176,11 +176,13 @@ fn external_image_on_point_degrades_with_warning_and_drops_marker() {
     let g = graphic(ast::GraphicSource::ExternalGraphic(Box::new(eg)));
     let mut w = Vec::new();
     let (style, _) = lower_point(&point(Some(g)), &mut w).unwrap();
-    assert!(style.marker.is_none());
-    assert!(w.iter().any(|w| w.kind == "external-image-on-point-degraded"));
-    // the marker_shape pass also emits external-graphic-image as it reserves
-    // the image name; we don't strip it because callers may still want
-    // visibility into the reservation.
+    let m = style.marker.expect("image marker must be present");
+    match &m.shape {
+        mars_style::MarkerShape::Image { name } => assert_eq!(name, "pin"),
+        other => panic!("expected MarkerShape::Image, got {other:?}"),
+    }
+    // marker_shape pass still emits the image-reservation warning so the
+    // image-pack pipeline has visibility into the registered name.
     assert!(w.iter().any(|w| w.kind == "external-graphic-image"));
 }
 

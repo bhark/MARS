@@ -7,7 +7,7 @@ use mars_render_port::DrawOp;
 use mars_style::{MarkerShape, MarkerSymbol, Style};
 use mars_types::Bbox;
 
-use crate::render::project::feature_to_drawop;
+use crate::render::project::feature_to_drawops;
 
 #[test]
 fn feature_to_drawop_multipoint_marker_emits_one_subpath_per_point() {
@@ -24,8 +24,9 @@ fn feature_to_drawop_multipoint_marker_emits_one_subpath_per_point() {
         }
         .resolve(0),
     );
-    let op = feature_to_drawop(&geom, v, 100, 100, style).unwrap();
-    let DrawOp::Path { path, .. } = op else {
+    let mut ops = feature_to_drawops(&geom, v, 100, 100, style);
+    assert_eq!(ops.len(), 1);
+    let DrawOp::Path { path, .. } = ops.remove(0) else {
         panic!("expected path");
     };
     assert_eq!(path.subpaths.len(), 3);
