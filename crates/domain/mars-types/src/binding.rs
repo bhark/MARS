@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::bbox::Bbox;
 use crate::content::ArtifactEntry;
+use crate::feature_id::FeatureIdKind;
 use crate::ids::{BindingId, CrsCode};
 use crate::spatial::{DecimationLevel, HilbertKey, PageId};
 
@@ -101,6 +102,12 @@ pub struct BindingMetadata {
     /// schema, xsd) have type info without re-opening the source.
     #[serde(default)]
     pub attribute_schemas: Vec<AttrSchema>,
+    /// discriminator advertising the `FeatureId` variant the binding emits.
+    /// propagated from `SourceBinding.feature_id_kind` at compile time so
+    /// runtime consumers can size buffers / pick parse paths without
+    /// re-opening the source.
+    #[serde(default)]
+    pub feature_id_kind: FeatureIdKind,
 }
 
 #[cfg(test)]

@@ -39,7 +39,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use bytes::Bytes;
 use futures_core::stream::BoxStream;
-use mars_source::{BindingHealth, RowBytes, Source, SourceBinding, SourceCollectionId, SourceError};
+use mars_source::{BindingHealth, FeatureId, RowBytes, Source, SourceBinding, SourceCollectionId, SourceError};
 use mars_types::CrsCode;
 
 pub(crate) mod cache;
@@ -146,14 +146,29 @@ impl Source for VectorFileSource {
     async fn stream_rows_by_id<'a>(
         &'a self,
         binding: &'a SourceBinding,
-        ids: &'a [i64],
+        ids: &'a [FeatureId],
     ) -> Result<BoxStream<'a, Result<RowBytes, SourceError>>, SourceError> {
         let plan = plan_binding(binding, &self.native_crs)?;
         let bytes = self
             .fetch_bytes(&plan.uri)
             .await
             .map_err(|e| SourceError::backend("fetch", e))?;
-        let id_filter: std::collections::HashSet<i64> = ids.iter().copied().collect();
+        // commit 9 widens the decoder filter to non-i64 ids; the registry today
+        // only emits FeatureId::I64, so anything else is a typed error.
+        let mut id_filter: std::collections::HashSet<i64> = std::collections::HashSet::with_capacity(ids.len());
+        for id in ids {
+            match id {
+                FeatureId::I64(v) => {
+                    id_filter.insert(*v);
+                }
+                FeatureId::Uuid(_) | FeatureId::String(_) => {
+                    return Err(SourceError::backend_msg(
+                        "stream_rows_by_id",
+                        "non-integer feature ids not yet supported by vectorfile adapter",
+                    ));
+                }
+            }
+        }
         decoder::stream_rows(
             self.decoders.clone(),
             bytes,
@@ -168,7 +183,7 @@ impl Source for VectorFileSource {
     async fn stream_feature_ids<'a>(
         &'a self,
         binding: &'a SourceBinding,
-    ) -> Result<BoxStream<'a, Result<i64, SourceError>>, SourceError> {
+    ) -> Result<BoxStream<'a, Result<FeatureId, SourceError>>, SourceError> {
         let plan = plan_binding(binding, &self.native_crs)?;
         let bytes = self
             .fetch_bytes(&plan.uri)

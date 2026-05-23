@@ -18,8 +18,8 @@ use async_trait::async_trait;
 use deadpool_postgres::{Hook, HookError, Pool, Runtime};
 use futures_core::stream::BoxStream;
 use mars_source::{
-    AttrSchema, BindingHealth, ChangeFeed, ChangeSubscription, CompileSession, RowBytes, Source, SourceBinding,
-    SourceError,
+    AttrSchema, BindingHealth, ChangeFeed, ChangeSubscription, CompileSession, FeatureId, RowBytes, Source,
+    SourceBinding, SourceError,
 };
 use tokio_postgres::NoTls;
 
@@ -303,15 +303,29 @@ impl Source for PgSource {
     async fn stream_rows_by_id<'a>(
         &'a self,
         binding: &'a SourceBinding,
-        ids: &'a [i64],
+        ids: &'a [FeatureId],
     ) -> Result<BoxStream<'a, Result<RowBytes, SourceError>>, SourceError> {
-        fetch::stream_rows_by_id(self.pool_for(binding)?, binding.clone(), ids.to_vec()).await
+        // commit 9 will widen the adapter to uuid/text ids; for now reject
+        // non-integer variants instead of silently dropping them.
+        let mut i64_ids: Vec<i64> = Vec::with_capacity(ids.len());
+        for id in ids {
+            match id {
+                FeatureId::I64(v) => i64_ids.push(*v),
+                FeatureId::Uuid(_) | FeatureId::String(_) => {
+                    return Err(SourceError::backend_msg(
+                        "stream_rows_by_id",
+                        "non-integer feature ids not yet supported by postgres adapter",
+                    ));
+                }
+            }
+        }
+        fetch::stream_rows_by_id(self.pool_for(binding)?, binding.clone(), i64_ids).await
     }
 
     async fn stream_feature_ids<'a>(
         &'a self,
         binding: &'a SourceBinding,
-    ) -> Result<BoxStream<'a, Result<i64, SourceError>>, SourceError> {
+    ) -> Result<BoxStream<'a, Result<FeatureId, SourceError>>, SourceError> {
         fetch::stream_feature_ids(self.pool_for(binding)?, binding.clone()).await
     }
 

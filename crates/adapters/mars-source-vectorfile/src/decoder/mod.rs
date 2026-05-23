@@ -16,7 +16,7 @@ use std::sync::Arc;
 use bytes::Bytes;
 use futures_core::stream::BoxStream;
 use mars_config::VectorFileFormat;
-use mars_source::{AttrValue, RowBytes, SourceBinding, SourceError, SourceRowKey};
+use mars_source::{AttrValue, FeatureId, RowBytes, SourceBinding, SourceError, SourceRowKey};
 use mars_types::CrsCode;
 
 pub(crate) mod flatgeobuf;
@@ -151,8 +151,10 @@ pub(crate) async fn stream_rows(
                 Err(e) => return send(Err(SourceError::backend("reproject", e)), &tx),
             };
             let attrs = project_attrs(&binding, attributes);
+            // adapter emits i64 ids only today; commit 9 may surface uuid/text.
+            #[allow(clippy::cast_possible_wrap)]
             let row = RowBytes {
-                feature_id: effective_id,
+                feature_id: FeatureId::I64(effective_id as i64),
                 geometry: reprojected,
                 attributes: attrs,
                 row_key: SourceRowKey::ZERO,
@@ -175,8 +177,8 @@ pub(crate) async fn stream_feature_ids(
     bytes: Bytes,
     _binding: SourceBinding,
     plan: BindingPlan,
-) -> Result<BoxStream<'static, Result<i64, SourceError>>, SourceError> {
-    let (tx, rx) = tokio::sync::mpsc::channel::<Result<i64, SourceError>>(64);
+) -> Result<BoxStream<'static, Result<FeatureId, SourceError>>, SourceError> {
+    let (tx, rx) = tokio::sync::mpsc::channel::<Result<FeatureId, SourceError>>(64);
     let format = plan.format;
     tokio::task::spawn_blocking(move || {
         let decoder = match registry.resolve(format) {
@@ -191,7 +193,7 @@ pub(crate) async fn stream_feature_ids(
             let effective_id = if feat.feature_id == 0 { row_idx } else { feat.feature_id };
             row_idx = row_idx.saturating_add(1);
             #[allow(clippy::cast_possible_wrap)]
-            let id = effective_id as i64;
+            let id = FeatureId::I64(effective_id as i64);
             tx.blocking_send(Ok(id)).is_ok()
         });
     });

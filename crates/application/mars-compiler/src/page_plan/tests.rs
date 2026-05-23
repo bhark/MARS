@@ -54,6 +54,7 @@ fn binding_plan(page_target: u64, levels: Vec<LevelPlan>) -> BindingPlan {
         missing_page_policy: MissingPagePolicy::Truncate,
         dsn: None,
         dimensions: Vec::new(),
+        feature_id_kind: mars_types::FeatureIdKind::I64,
     }
 }
 
@@ -70,7 +71,7 @@ fn summary(id: i64, x: f32, y: f32, len: u32, key_seed: u64) -> RowSummary {
     let mut k = [0u8; 16];
     k[..8].copy_from_slice(&key_seed.to_le_bytes());
     RowSummary {
-        feature_id: id,
+        feature_id: mars_source::FeatureId::I64(id),
         // zero-area bbox at (x, y).
         bbox: [x, y, x, y],
         geom_byte_length: len,
@@ -133,37 +134,37 @@ async fn level_filter_drops_undersize_rows() {
     // mix three sub-1m bbox rows with three 100m bboxes.
     let summaries = vec![
         RowSummary {
-            feature_id: 1,
+            feature_id: mars_source::FeatureId::I64(1),
             bbox: [0.0, 0.0, 0.5, 0.5],
             geom_byte_length: 32,
             row_key: SourceRowKey::from_bytes([1; 16]),
         },
         RowSummary {
-            feature_id: 2,
+            feature_id: mars_source::FeatureId::I64(2),
             bbox: [10.0, 10.0, 110.0, 110.0],
             geom_byte_length: 32,
             row_key: SourceRowKey::from_bytes([2; 16]),
         },
         RowSummary {
-            feature_id: 3,
+            feature_id: mars_source::FeatureId::I64(3),
             bbox: [0.1, 0.1, 0.2, 0.2],
             geom_byte_length: 32,
             row_key: SourceRowKey::from_bytes([3; 16]),
         },
         RowSummary {
-            feature_id: 4,
+            feature_id: mars_source::FeatureId::I64(4),
             bbox: [200.0, 200.0, 300.0, 300.0],
             geom_byte_length: 32,
             row_key: SourceRowKey::from_bytes([4; 16]),
         },
         RowSummary {
-            feature_id: 5,
+            feature_id: mars_source::FeatureId::I64(5),
             bbox: [0.3, 0.3, 0.4, 0.4],
             geom_byte_length: 32,
             row_key: SourceRowKey::from_bytes([5; 16]),
         },
         RowSummary {
-            feature_id: 6,
+            feature_id: mars_source::FeatureId::I64(6),
             bbox: [400.0, 400.0, 500.0, 500.0],
             geom_byte_length: 32,
             row_key: SourceRowKey::from_bytes([6; 16]),

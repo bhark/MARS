@@ -6,7 +6,7 @@
 use deadpool_postgres::Pool;
 use futures_core::stream::BoxStream;
 use futures_util::StreamExt;
-use mars_source::{RowBytes, SourceBinding, SourceError};
+use mars_source::{FeatureId, RowBytes, SourceBinding, SourceError};
 use tokio_postgres::types::ToSql;
 
 mod decode;
@@ -145,9 +145,9 @@ pub(crate) async fn stream_rows_by_id(
 pub(crate) async fn stream_feature_ids(
     pool: Pool,
     binding: SourceBinding,
-) -> Result<BoxStream<'static, Result<i64, SourceError>>, SourceError> {
+) -> Result<BoxStream<'static, Result<FeatureId, SourceError>>, SourceError> {
     let (sql, params) = build_feature_ids_only_query(&binding)?;
-    let (tx, rx) = tokio::sync::mpsc::channel::<Result<i64, SourceError>>(64);
+    let (tx, rx) = tokio::sync::mpsc::channel::<Result<FeatureId, SourceError>>(64);
 
     tokio::spawn(async move {
         let send_err = |e: SourceError, tx: &tokio::sync::mpsc::Sender<_>| {
@@ -174,11 +174,7 @@ pub(crate) async fn stream_feature_ids(
         while let Some(item) = row_stream.next().await {
             let decoded = match item {
                 Ok(row) => match read_int(&row, 0) {
-                    Ok(Some(id)) if id >= 0 => Ok(id),
-                    Ok(Some(id)) => Err(SourceError::backend_msg(
-                        "stream_feature_ids",
-                        format!("negative feature id rejected: {id}"),
-                    )),
+                    Ok(Some(id)) => Ok(FeatureId::I64(id)),
                     Ok(None) => Err(SourceError::backend_msg(
                         "stream_feature_ids",
                         "feature id column is NULL",

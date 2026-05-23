@@ -18,7 +18,7 @@
 use std::path::Path;
 
 use futures_util::StreamExt;
-use mars_source::{CompileSession, RowSummary, SourceRowKey};
+use mars_source::{CompileSession, FeatureId, RowSummary, SourceRowKey};
 use mars_types::{Bbox, DecimationLevel, HilbertKey, PageId};
 
 use crate::CompilerError;
@@ -123,7 +123,7 @@ pub async fn compute_page_plan(
             }
             bbox_acc.fold(s.bbox);
             rows.push(PlanRow {
-                feature_id: s.feature_id,
+                feature_id: feature_id_to_i64(&s.feature_id),
                 bbox: s.bbox,
                 geom_byte_length: s.geom_byte_length,
                 row_key: s.row_key,
@@ -249,6 +249,22 @@ fn sweep_pages(rows: &[PlanRow], target_bytes: u64) -> Vec<PlannedPage> {
         });
     }
     pages
+}
+
+// commit 9 widens this path to FeatureId end-to-end. for now plan rows stay
+// i64 to keep the page planner / sidecar arena layout untouched; uuid /
+// string variants collapse through `narrow_to_u64` so they don't surface
+// here today.
+fn feature_id_to_i64(id: &FeatureId) -> i64 {
+    match id {
+        FeatureId::I64(v) => *v,
+        FeatureId::Uuid(_) | FeatureId::String(_) => {
+            #[allow(clippy::cast_possible_wrap)]
+            {
+                crate::incremental::narrow_to_u64(id) as i64
+            }
+        }
+    }
 }
 
 #[derive(Default)]

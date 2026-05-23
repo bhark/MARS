@@ -227,7 +227,7 @@ fn insert_emits_event_for_known_collection() {
             new_envelope,
         } => {
             assert_eq!(collection.as_str(), "roads");
-            assert_eq!(feature_id, 42);
+            assert_eq!(feature_id, FeatureId::I64(42));
             assert_eq!(new_envelope.centroid, [50.0, 50.0]);
             assert_eq!(
                 (
@@ -277,7 +277,7 @@ fn update_emits_new_envelope() {
             new_envelope,
             ..
         } => {
-            assert_eq!(feature_id, 42);
+            assert_eq!(feature_id, FeatureId::I64(42));
             assert_eq!(new_envelope.centroid, [2000.0, 2000.0]);
         }
         other => panic!("expected Update event, got {other:?}"),
@@ -311,7 +311,7 @@ fn update_without_full_old_succeeds_under_default_identity() {
     .unwrap();
     match one_event(res) {
         ChangeEvent::Update { feature_id, .. } => {
-            assert_eq!(feature_id, 42);
+            assert_eq!(feature_id, FeatureId::I64(42));
         }
         other => panic!("expected Update event, got {other:?}"),
     }
@@ -386,7 +386,7 @@ fn delete_extracts_feature_id_from_either_tuple() {
     .unwrap();
     match one_event(res) {
         ChangeEvent::Delete { feature_id, .. } => {
-            assert_eq!(feature_id, 42);
+            assert_eq!(feature_id, FeatureId::I64(42));
         }
         other => panic!("expected Delete event, got {other:?}"),
     }
@@ -407,7 +407,7 @@ fn delete_extracts_feature_id_from_either_tuple() {
     .unwrap();
     match one_event(res) {
         ChangeEvent::Delete { feature_id, .. } => {
-            assert_eq!(feature_id, 99);
+            assert_eq!(feature_id, FeatureId::I64(99));
         }
         other => panic!("expected Delete event, got {other:?}"),
     }

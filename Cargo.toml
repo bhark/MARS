@@ -226,6 +226,7 @@ tower-http          = { version = "0.6.10", features = ["trace", "timeout", "lim
 tracing             = "0.1.44"
 utoipa              = { version = "5.5.0", features = ["macros"] }
 tracing-subscriber  = { version = "0.3.23", features = ["env-filter", "json", "fmt"] }
+uuid                = { version = "1.23.1", features = ["serde"] }
 wiremock            = "0.6.5"
 # zip carrier for the shapefile decoder: one binding fetches a single archive
 # bundling .shp + .shx + .dbf (+ optional .prj). default features pull bzip2

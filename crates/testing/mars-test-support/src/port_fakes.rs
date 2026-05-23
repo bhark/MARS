@@ -11,8 +11,8 @@ use futures_core::stream::BoxStream;
 use futures_util::stream;
 use mars_render_port::{Canvas, DrawOp, EncodeError, Encoder, ImageFormat, Pixmap, RenderError, Renderer, TextMetrics};
 use mars_source::{
-    ChangeFeed, ChangeSubscription, RasterBinding, RasterSource, RowBytes, Source, SourceBinding, SourceError,
-    TileBytes,
+    ChangeFeed, ChangeSubscription, FeatureId, RasterBinding, RasterSource, RowBytes, Source, SourceBinding,
+    SourceError, TileBytes,
 };
 use mars_store::{LocalCache, ManifestStore, ObjectStore, StoreError};
 use mars_style::ResolvedLabelStyle;
@@ -34,7 +34,7 @@ impl Source for NotImplementedSource {
     async fn stream_rows_by_id<'a>(
         &'a self,
         _binding: &'a SourceBinding,
-        _ids: &'a [i64],
+        _ids: &'a [FeatureId],
     ) -> Result<BoxStream<'a, Result<RowBytes, SourceError>>, SourceError> {
         Err(SourceError::NotImplemented {
             what: "stream_rows_by_id",
@@ -44,7 +44,7 @@ impl Source for NotImplementedSource {
     async fn stream_feature_ids<'a>(
         &'a self,
         _binding: &'a SourceBinding,
-    ) -> Result<BoxStream<'a, Result<i64, SourceError>>, SourceError> {
+    ) -> Result<BoxStream<'a, Result<FeatureId, SourceError>>, SourceError> {
         Err(SourceError::NotImplemented {
             what: "stream_feature_ids",
         })

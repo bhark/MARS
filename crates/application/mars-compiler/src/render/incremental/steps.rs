@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use mars_source::{SourceBinding as PortBinding, SourceCollectionId};
+use mars_source::{FeatureId, SourceBinding as PortBinding, SourceCollectionId};
 use mars_types::{Bbox, BindingMetadata, DecimationLevel, HilbertKey, PageId};
 
 use crate::incremental::BindingDirty;
@@ -88,9 +88,9 @@ pub(super) async fn fetch_keyed_rows(
     .with_filter(binding_plan.filter.clone())
     .with_dsn(binding_plan.dsn.clone())
     .with_dimensions(binding_plan.dimensions.clone());
-    let ids: Vec<i64> = feature_ids
+    let ids: Vec<FeatureId> = feature_ids
         .iter()
-        .map(|f| i64::try_from(*f).unwrap_or(i64::MAX))
+        .map(|f| FeatureId::I64(i64::try_from(*f).unwrap_or(i64::MAX)))
         .collect();
     let source = deps.source_for(binding_plan)?;
     let stream = source.stream_rows_by_id(&port_binding, &ids).await?;

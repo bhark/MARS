@@ -14,7 +14,7 @@
 
 use std::time::Duration;
 
-use mars_source::{BindingHealth, ChangeEvent, ChangeFeed, RebindReason, Source, SourceCollectionId};
+use mars_source::{BindingHealth, ChangeEvent, ChangeFeed, FeatureId, RebindReason, Source, SourceCollectionId};
 use mars_source_postgres::{CollectionTopology, PgConfig, PgSource, ReplicationTopology};
 use mars_test_support::postgis::boot_postgis;
 
@@ -122,7 +122,7 @@ async fn insert_update_delete_round_trip_under_default_identity() {
             new_envelope,
         } => {
             assert_eq!(collection.as_str(), "roads_c");
-            assert_eq!(*feature_id, 1);
+            assert_eq!(*feature_id, FeatureId::I64(1));
             assert_eq!(new_envelope.centroid, [50.0, 50.0]);
         }
         other => panic!("expected Insert, got {other:?}"),
@@ -143,7 +143,7 @@ async fn insert_update_delete_round_trip_under_default_identity() {
             new_envelope,
             ..
         } => {
-            assert_eq!(*feature_id, 1);
+            assert_eq!(*feature_id, FeatureId::I64(1));
             assert_eq!(new_envelope.centroid, [2000.0, 2000.0]);
         }
         other => panic!("expected Update, got {other:?}"),
@@ -154,7 +154,7 @@ async fn insert_update_delete_round_trip_under_default_identity() {
     let batch = next_batch_or_timeout(&mut sub).await.unwrap();
     match &batch.events[0] {
         ChangeEvent::Delete { feature_id, .. } => {
-            assert_eq!(*feature_id, 1);
+            assert_eq!(*feature_id, FeatureId::I64(1));
         }
         other => panic!("expected Delete, got {other:?}"),
     }
@@ -233,7 +233,7 @@ async fn bind_without_id_in_identity_degrades_binding_instead_of_killing_feed() 
                 ChangeEvent::Insert {
                     collection, feature_id, ..
                 } if collection.as_str() == "roads_c" => {
-                    assert_eq!(*feature_id, 7);
+                    assert_eq!(*feature_id, FeatureId::I64(7));
                     saw_roads_insert = true;
                 }
                 ChangeEvent::Rebind { .. } => panic!("unexpected re-emit of Rebind: {ev:?}"),
@@ -306,7 +306,7 @@ async fn rebind_after_table_swap_emits_oid_changed() {
                 ChangeEvent::Insert {
                     collection, feature_id, ..
                 } if collection.as_str() == "roads_c" => {
-                    assert_eq!(*feature_id, 2);
+                    assert_eq!(*feature_id, FeatureId::I64(2));
                     saw_new_insert = true;
                 }
                 other => panic!("unexpected event: {other:?}"),

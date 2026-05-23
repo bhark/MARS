@@ -4,7 +4,7 @@
 use async_trait::async_trait;
 use bytes::Bytes;
 use futures_core::stream::BoxStream;
-use mars_types::{AttrSchema, DimensionTuple};
+use mars_types::{AttrSchema, DimensionTuple, FeatureId};
 
 use crate::{BindingHealth, SourceBinding, SourceCollectionId, SourceError};
 
@@ -54,7 +54,7 @@ pub trait Source: Send + Sync + 'static {
     async fn stream_rows_by_id<'a>(
         &'a self,
         binding: &'a SourceBinding,
-        ids: &'a [i64],
+        ids: &'a [FeatureId],
     ) -> Result<BoxStream<'a, Result<RowBytes, SourceError>>, SourceError>;
 
     /// Stream every feature id present in the binding's collection, in
@@ -64,7 +64,7 @@ pub trait Source: Send + Sync + 'static {
     async fn stream_feature_ids<'a>(
         &'a self,
         binding: &'a SourceBinding,
-    ) -> Result<BoxStream<'a, Result<i64, SourceError>>, SourceError>;
+    ) -> Result<BoxStream<'a, Result<FeatureId, SourceError>>, SourceError>;
 
     /// Open a compile-time session against `binding`. The returned session
     /// holds one connection in a snapshot-isolated transaction so a pass-1
@@ -135,10 +135,10 @@ impl SourceRowKey {
 /// Per-row geometry summary produced by [`CompileSession::stream_geometry_summary`].
 /// Bbox + byte length + a snapshot-stable row identity - exactly the
 /// fixed-size record the pass-1 page planner needs.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct RowSummary {
     /// Stable identifier of the row inside the source collection.
-    pub feature_id: i64,
+    pub feature_id: FeatureId,
     /// Axis-aligned bounds in native CRS units, [xmin, ymin, xmax, ymax].
     pub bbox: [f32; 4],
     /// Length of the encoded geometry in bytes; pass 1 uses this as the
@@ -199,7 +199,7 @@ pub trait CompileSession: Send + Sync {
 #[derive(Debug, Clone)]
 pub struct RowBytes {
     /// Stable identifier of the row inside the source collection.
-    pub feature_id: u64,
+    pub feature_id: FeatureId,
     /// Encoded geometry payload (opaque to the compiler).
     pub geometry: Bytes,
     /// Decoded attributes, ordered to mirror `SourceBinding.attributes`.

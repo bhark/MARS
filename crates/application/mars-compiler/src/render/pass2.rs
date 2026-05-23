@@ -139,6 +139,7 @@ pub async fn rebuild_binding_from_plan<'a>(
                 cycles_since_reconcile: 0,
                 last_reconcile_at: None,
                 attribute_schemas,
+                feature_id_kind: binding_plan.feature_id_kind,
             },
             pages: Vec::new(),
             class_sidecars: Vec::new(),
@@ -215,7 +216,7 @@ pub async fn rebuild_binding_from_plan<'a>(
 
         let geom_bytes_estimate = row.geometry.len() as u64;
         let row_fingerprint = compute_row_fingerprint_from_wkb(&row.geometry);
-        let feature = wkb_to_feature_geom(&row.geometry, row.feature_id)?;
+        let feature = wkb_to_feature_geom(&row.geometry, crate::incremental::narrow_to_u64(&row.feature_id))?;
         let cx = (f64::from(feature.bbox[0]) + f64::from(feature.bbox[2])) / 2.0;
         let cy = (f64::from(feature.bbox[1]) + f64::from(feature.bbox[3])) / 2.0;
         let key = crate::hilbert::key_from_centroid(cx, cy, page_plan.combined_bbox);
@@ -391,6 +392,7 @@ pub async fn rebuild_binding_from_plan<'a>(
         cycles_since_reconcile: 0,
         last_reconcile_at: None,
         attribute_schemas,
+        feature_id_kind: binding_plan.feature_id_kind,
     };
     let output = BindingOutput {
         meta,

@@ -37,6 +37,7 @@ fn binding_metadata_serde_roundtrip() {
             type_hint: AttrTypeHint::Float,
             nullable: true,
         }],
+        feature_id_kind: crate::FeatureIdKind::Uuid,
     };
     let s = serde_json::to_string(&bm).unwrap();
     let back: BindingMetadata = serde_json::from_str(&s).unwrap();

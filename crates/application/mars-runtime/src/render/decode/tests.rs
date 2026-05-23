@@ -86,6 +86,7 @@ fn binding_meta(bbox: Bbox) -> BindingMetadata {
         cycles_since_reconcile: 0,
         last_reconcile_at: None,
         attribute_schemas: Vec::new(),
+        feature_id_kind: mars_types::FeatureIdKind::I64,
     }
 }
 

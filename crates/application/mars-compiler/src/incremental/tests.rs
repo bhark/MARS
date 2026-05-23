@@ -31,6 +31,7 @@ fn binding(id: &str) -> BindingPlan {
         missing_page_policy: mars_config::MissingPagePolicy::Truncate,
         dsn: None,
         dimensions: Vec::new(),
+        feature_id_kind: mars_types::FeatureIdKind::I64,
     }
 }
 
@@ -71,6 +72,7 @@ fn binding_meta(id: &str, levels: Vec<LevelMetadata>) -> BindingMetadata {
         cycles_since_reconcile: 0,
         last_reconcile_at: None,
         attribute_schemas: Vec::new(),
+        feature_id_kind: mars_types::FeatureIdKind::I64,
     }
 }
 
@@ -116,41 +118,41 @@ fn ingest_marks_dirty_pages_and_truncates_binding() {
     cycle
         .ingest(ChangeEvent::Insert {
             collection: "roads".into(),
-            feature_id: 1,
+            feature_id: mars_source::FeatureId::I64(1),
             new_envelope: envelope(10.0, 10.0),
         })
         .unwrap();
     cycle
         .ingest(ChangeEvent::Update {
             collection: "roads".into(),
-            feature_id: 2,
+            feature_id: mars_source::FeatureId::I64(2),
             new_envelope: envelope(20.0, 20.0),
         })
         .unwrap();
     cycle
         .ingest(ChangeEvent::Update {
             collection: "roads".into(),
-            feature_id: 77,
+            feature_id: mars_source::FeatureId::I64(77),
             new_envelope: envelope(50.0, 50.0),
         })
         .unwrap();
     cycle
         .ingest(ChangeEvent::Update {
             collection: "buildings".into(),
-            feature_id: 999,
+            feature_id: mars_source::FeatureId::I64(999),
             new_envelope: envelope(10.0, 10.0),
         })
         .unwrap();
     cycle
         .ingest(ChangeEvent::Delete {
             collection: "roads".into(),
-            feature_id: 3,
+            feature_id: mars_source::FeatureId::I64(3),
         })
         .unwrap();
     cycle
         .ingest(ChangeEvent::Delete {
             collection: "roads".into(),
-            feature_id: 77,
+            feature_id: mars_source::FeatureId::I64(77),
         })
         .unwrap();
     cycle

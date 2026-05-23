@@ -6,6 +6,7 @@ mod bbox;
 mod binding;
 mod content;
 mod dimension;
+mod feature_id;
 mod ids;
 mod manifest;
 mod spatial;
@@ -17,6 +18,7 @@ pub use dimension::{
     BucketProjection, DimensionDeclaration, DimensionName, DimensionSpec, DimensionTuple, DimensionTupleError,
     DimensionTupleHash, DimensionValue, DimensionValueError, NumericStep, NumericStepError, ResolveMode,
 };
+pub use feature_id::{FeatureId, FeatureIdKind};
 pub use ids::{
     ArtifactKey, ArtifactKeyError, BindingId, BindingIdError, CrsCode, LayerId, RequestId, SourceCollectionId,
 };

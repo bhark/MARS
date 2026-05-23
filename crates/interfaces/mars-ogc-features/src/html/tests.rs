@@ -69,7 +69,7 @@ fn items_html_lists_features_and_attribute_columns() {
     wkb.extend_from_slice(&1.0_f64.to_le_bytes());
     wkb.extend_from_slice(&2.0_f64.to_le_bytes());
     let row = RowBytes {
-        feature_id: 7,
+        feature_id: mars_types::FeatureId::I64(7),
         geometry: bytes::Bytes::from(wkb),
         attributes: vec![("name".to_string(), AttrValue::String("Main".into()))],
         row_key: SourceRowKey::ZERO,

@@ -18,7 +18,7 @@ use async_trait::async_trait;
 use futures_util::StreamExt;
 use mars_expr::{Expr, GeometryLit, GeometryRef, Literal, SpatialOp};
 use mars_features::{FeatureError, FeatureFilter, FeaturePage, FeatureQuery, FeatureSource, SortKey};
-use mars_source::{RowBytes, SourceBinding, SourceError};
+use mars_source::{FeatureId, RowBytes, SourceBinding, SourceError};
 use mars_types::DimensionName;
 use tokio_postgres::types::ToSql;
 
@@ -61,7 +61,7 @@ impl FeatureSource for PgSource {
     async fn get_item<'a>(
         &'a self,
         binding: &'a SourceBinding,
-        feature_id: i64,
+        feature_id: &'a FeatureId,
     ) -> Result<Option<RowBytes>, FeatureError> {
         let pool = self.pool_for(binding).map_err(source_to_feature_err)?;
         let sql = build_get_item_query(binding).map_err(source_to_feature_err)?;
@@ -70,7 +70,18 @@ impl FeatureSource for PgSource {
             .await
             .map_err(|e| FeatureError::backend("pool checkout", e))?;
 
-        let params: Vec<&(dyn ToSql + Sync)> = vec![&feature_id];
+        // commit 9 will widen to uuid/text; today the adapter only emits
+        // FeatureId::I64, so anything else is a typed not-implemented error.
+        let id_i64 = match feature_id {
+            FeatureId::I64(v) => *v,
+            FeatureId::Uuid(_) | FeatureId::String(_) => {
+                return Err(FeatureError::backend_msg(
+                    "get_item",
+                    "non-integer feature ids not yet supported by postgres adapter",
+                ));
+            }
+        };
+        let params: Vec<&(dyn ToSql + Sync)> = vec![&id_i64];
         let row_stream = client
             .query_raw(&sql, params)
             .await

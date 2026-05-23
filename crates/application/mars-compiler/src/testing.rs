@@ -55,7 +55,8 @@ impl<'a> CompileSession for FullScanCompileSession<'a> {
         // and pass-2 keys join.
         let mapped = stream.map(|item| {
             item.map(|mut row| {
-                row.row_key = synth_row_key(row.feature_id, &row.geometry);
+                let fid = crate::incremental::narrow_to_u64(&row.feature_id);
+                row.row_key = synth_row_key(fid, &row.geometry);
                 row
             })
         });
@@ -72,24 +73,23 @@ impl<'a> CompileSession for FullScanCompileSession<'a> {
 }
 
 /// Decode a `RowBytes` into a `RowSummary` by extracting the bbox via the
-/// shared WKB decoder. `feature_id` casts saturating into i64 (the postgres
-/// adapter validates the cast upstream; tests use small ids).
+/// shared WKB decoder.
 ///
 /// `row_key` is synthesised from `(feature_id, fnv1a64(geometry))` because
 /// the test source has no tableoid/ctid notion; the fnv tail keeps two
 /// rows that share a feature_id but differ in geometry distinguishable.
 fn summary_from_row_bytes(row: RowBytes) -> Result<RowSummary, SourceError> {
-    let feature = wkb_to_feature_geom(&row.geometry, row.feature_id).map_err(|e| SourceError::Backend {
+    let fid_u64 = crate::incremental::narrow_to_u64(&row.feature_id);
+    let feature = wkb_to_feature_geom(&row.geometry, fid_u64).map_err(|e| SourceError::Backend {
         what: "wkb decode (test session)",
         source: Box::new(WkbWrap(e)),
     })?;
     let geom_byte_length = u32::try_from(row.geometry.len()).unwrap_or(u32::MAX);
-    let feature_id = i64::try_from(row.feature_id).unwrap_or(i64::MAX);
     Ok(RowSummary {
-        feature_id,
+        feature_id: row.feature_id.clone(),
         bbox: feature.bbox,
         geom_byte_length,
-        row_key: synth_row_key(row.feature_id, &row.geometry),
+        row_key: synth_row_key(fid_u64, &row.geometry),
     })
 }
 

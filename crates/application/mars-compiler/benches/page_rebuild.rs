@@ -26,8 +26,8 @@ const BENCH_PLAN_BUDGET: u64 = 8 * 1024 * 1024 * 1024;
 const BENCH_IN_FLIGHT_BUDGET: u64 = 8 * 1024 * 1024 * 1024;
 use mars_observability::Metrics;
 use mars_source::{
-    AttrValue, ChangeEvent, ChangeFeed, ChangeSubscription, GeometryEnvelope, LeaderLock, LeaderLockGuard, RowBytes,
-    Source, SourceBinding as PortBinding, SourceCollectionId, SourceError, SourceRowKey,
+    AttrValue, ChangeEvent, ChangeFeed, ChangeSubscription, FeatureId, GeometryEnvelope, LeaderLock, LeaderLockGuard,
+    RowBytes, Source, SourceBinding as PortBinding, SourceCollectionId, SourceError, SourceRowKey,
 };
 use mars_store::ManifestStore;
 use mars_store::mem::{InMemoryPublisher, InMemoryStore};
@@ -45,11 +45,18 @@ fn point_wkb(x: f64, y: f64) -> Bytes {
 
 fn row(id: u64, x: f64, y: f64) -> RowBytes {
     RowBytes {
-        feature_id: id,
+        feature_id: FeatureId::I64(id as i64),
         geometry: point_wkb(x, y),
         attributes: vec![("name".into(), AttrValue::String(format!("p{id}")))],
         row_key: SourceRowKey::ZERO,
         dim_tuple: mars_source::DimensionTuple::empty(),
+    }
+}
+
+fn fid_u64(id: &FeatureId) -> u64 {
+    match id {
+        FeatureId::I64(v) => *v as u64,
+        _ => 0,
     }
 }
 
@@ -60,7 +67,7 @@ struct FakeSource {
 
 impl FakeSource {
     fn with_rows(rows: Vec<RowBytes>) -> Self {
-        let map: HashMap<u64, RowBytes> = rows.into_iter().map(|r| (r.feature_id, r)).collect();
+        let map: HashMap<u64, RowBytes> = rows.into_iter().map(|r| (fid_u64(&r.feature_id), r)).collect();
         Self {
             rows: StdMutex::new(map),
         }
@@ -74,28 +81,28 @@ impl Source for FakeSource {
         _binding: &'a PortBinding,
     ) -> Result<BoxStream<'a, Result<RowBytes, SourceError>>, SourceError> {
         let mut owned: Vec<RowBytes> = self.rows.lock().unwrap().values().cloned().collect();
-        owned.sort_by_key(|r| r.feature_id);
+        owned.sort_by_key(|r| fid_u64(&r.feature_id));
         Ok(Box::pin(stream::iter(owned.into_iter().map(Ok))))
     }
 
     async fn stream_rows_by_id<'a>(
         &'a self,
         _binding: &'a PortBinding,
-        ids: &'a [i64],
+        ids: &'a [FeatureId],
     ) -> Result<BoxStream<'a, Result<RowBytes, SourceError>>, SourceError> {
         let lock = self.rows.lock().unwrap();
-        let owned: Vec<RowBytes> = ids.iter().filter_map(|i| lock.get(&(*i as u64)).cloned()).collect();
+        let owned: Vec<RowBytes> = ids.iter().filter_map(|id| lock.get(&fid_u64(id)).cloned()).collect();
         Ok(Box::pin(stream::iter(owned.into_iter().map(Ok))))
     }
 
     async fn stream_feature_ids<'a>(
         &'a self,
         _binding: &'a PortBinding,
-    ) -> Result<BoxStream<'a, Result<i64, SourceError>>, SourceError> {
+    ) -> Result<BoxStream<'a, Result<FeatureId, SourceError>>, SourceError> {
         let lock = self.rows.lock().unwrap();
         let mut ids: Vec<i64> = lock.keys().map(|id| *id as i64).collect();
         ids.sort();
-        Ok(Box::pin(stream::iter(ids.into_iter().map(Ok))))
+        Ok(Box::pin(stream::iter(ids.into_iter().map(|v| Ok(FeatureId::I64(v))))))
     }
 
     async fn open_compile_session<'a>(
@@ -146,6 +153,7 @@ fn binding_plan(id: &str, page_size: u64) -> BindingPlan {
         missing_page_policy: mars_config::MissingPagePolicy::Truncate,
         dsn: None,
         dimensions: Vec::new(),
+        feature_id_kind: mars_types::FeatureIdKind::I64,
     }
 }
 
@@ -258,7 +266,7 @@ fn bench_page_rebuild(c: &mut Criterion) {
                     cycle
                         .ingest(ChangeEvent::Update {
                             collection: SourceCollectionId::new("points"),
-                            feature_id: 0,
+                            feature_id: FeatureId::I64(0),
                             new_envelope: envelope.clone(),
                         })
                         .unwrap();
@@ -354,7 +362,7 @@ fn bench_multi_page_rebuild(c: &mut Criterion) {
                         cycle
                             .ingest(ChangeEvent::Update {
                                 collection: SourceCollectionId::new("points"),
-                                feature_id: *fid,
+                                feature_id: FeatureId::I64(*fid as i64),
                                 new_envelope: env.clone(),
                             })
                             .unwrap();

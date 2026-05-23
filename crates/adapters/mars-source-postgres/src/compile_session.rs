@@ -28,7 +28,7 @@ use async_trait::async_trait;
 use deadpool_postgres::Object;
 use futures_core::stream::BoxStream;
 use futures_util::StreamExt;
-use mars_source::{CompileSession, RowBytes, RowSummary, SourceBinding, SourceError, SourceRowKey};
+use mars_source::{CompileSession, FeatureId, RowBytes, RowSummary, SourceBinding, SourceError, SourceRowKey};
 
 use crate::SqlParam;
 use crate::fetch::{append_binding_filter, append_dim_select, decode_row_pub};
@@ -221,7 +221,7 @@ fn decode_summary(row: &tokio_postgres::Row) -> Result<RowSummary, SourceError> 
         .map_err(|_| SourceError::backend_msg("decode_summary", "octet_length out of u32 range"))?;
     let (block, offset) = parse_ctid(ctid_text)?;
     Ok(RowSummary {
-        feature_id: id,
+        feature_id: FeatureId::I64(id),
         bbox: [xmin, ymin, xmax, ymax],
         geom_byte_length,
         row_key: pack_row_key(tableoid, block, offset),

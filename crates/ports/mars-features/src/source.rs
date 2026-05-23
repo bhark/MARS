@@ -1,7 +1,7 @@
 //! `FeatureSource` trait: live-data read port for WFS / OGC API Features.
 
 use async_trait::async_trait;
-use mars_source::{RowBytes, SourceBinding};
+use mars_source::{FeatureId, RowBytes, SourceBinding};
 
 use crate::{FeatureError, FeatureFilter, FeaturePage, FeatureQuery};
 
@@ -42,7 +42,7 @@ pub trait FeatureSource: Send + Sync + 'static {
     async fn get_item<'a>(
         &'a self,
         binding: &'a SourceBinding,
-        feature_id: i64,
+        feature_id: &'a FeatureId,
     ) -> Result<Option<RowBytes>, FeatureError>;
 
     /// Cheap `COUNT(*)` honouring the same filter as `query_items`.

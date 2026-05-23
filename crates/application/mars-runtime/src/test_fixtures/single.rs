@@ -256,6 +256,7 @@ pub async fn build_fixture_with(opts: FixtureOptions) -> Fixture {
         cycles_since_reconcile: 0,
         last_reconcile_at: None,
         attribute_schemas: Vec::new(),
+        feature_id_kind: mars_types::FeatureIdKind::I64,
     };
 
     let manifest = Manifest {

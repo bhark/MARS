@@ -42,6 +42,7 @@ fn binding_with_schemas(layer: &str, schemas: Vec<AttrSchema>) -> BindingMetadat
         cycles_since_reconcile: 0,
         last_reconcile_at: None,
         attribute_schemas: schemas,
+        feature_id_kind: mars_types::FeatureIdKind::I64,
     }
 }
 
@@ -231,6 +232,7 @@ fn binding_dotted_id_is_recognised_for_layer() {
                 type_hint: AttrTypeHint::String,
                 nullable: false,
             }],
+            feature_id_kind: mars_types::FeatureIdKind::I64,
         });
         m
     };

@@ -6,7 +6,7 @@
 //! atomically per batch.
 
 use async_trait::async_trait;
-use mars_types::Bbox;
+use mars_types::{Bbox, FeatureId};
 
 use crate::{SourceCollectionId, SourceError};
 
@@ -30,7 +30,7 @@ pub enum ChangeEvent {
         /// Logical name of the source collection.
         collection: SourceCollectionId,
         /// stable feature id.
-        feature_id: u64,
+        feature_id: FeatureId,
         /// inserted-row envelope.
         new_envelope: GeometryEnvelope,
     },
@@ -39,7 +39,7 @@ pub enum ChangeEvent {
         /// Logical name of the source collection.
         collection: SourceCollectionId,
         /// stable feature id.
-        feature_id: u64,
+        feature_id: FeatureId,
         /// new-row envelope.
         new_envelope: GeometryEnvelope,
     },
@@ -48,7 +48,7 @@ pub enum ChangeEvent {
         /// Logical name of the source collection.
         collection: SourceCollectionId,
         /// stable feature id.
-        feature_id: u64,
+        feature_id: FeatureId,
     },
     /// The whole collection was truncated; the binding goes through a
     /// bootstrap-equivalent rebuild.

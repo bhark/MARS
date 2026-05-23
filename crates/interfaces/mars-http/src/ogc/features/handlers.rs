@@ -353,13 +353,14 @@ pub async fn handle_ogc_features_item(
             Ok(n) => n,
             Err(_) => return ogc_features_feature_not_found(&collection_id, &feature_id),
         };
+        let id_fid = mars_features::FeatureId::I64(id_int);
 
         let (binding, native_crs) = match resolve_port_binding(cfg, &resolved.layer) {
             Ok(b) => b,
             Err(_) => return ogc_features_collection_not_found(&collection_id),
         };
 
-        let row = match feature_source.get_item(&binding, id_int).await {
+        let row = match feature_source.get_item(&binding, &id_fid).await {
             Ok(Some(r)) => r,
             Ok(None) => return ogc_features_feature_not_found(&collection_id, &feature_id),
             Err(e) => {

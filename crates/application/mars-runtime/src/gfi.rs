@@ -16,7 +16,7 @@ use bytes::Bytes;
 use futures_util::StreamExt;
 use mars_artifact::{ArtifactReader, AttrValue, GeometryPayload, SectionKind, SpatialIndex, decode_row};
 use mars_config::{Layer, ServiceOp};
-use mars_types::{Bbox, BindingMetadata, LayerId, PageEntry};
+use mars_types::{Bbox, BindingMetadata, FeatureId, LayerId, PageEntry};
 
 use crate::state::RuntimeState;
 use crate::{Deps, RenderPlan, RuntimeError};
@@ -28,9 +28,10 @@ pub struct LayerFeatureInfo {
     /// layer the feature belongs to.
     pub layer: LayerId,
     /// source-supplied identifier; non-unique (multiple substrate features
-    /// with the same `user_id` may share a hit, eg. a row exploded into
-    /// per-part features).
-    pub user_id: u64,
+    /// with the same id may share a hit, eg. a row exploded into per-part
+    /// features). today the runtime only sees `FeatureId::I64`; commit 7
+    /// wires uuid/text decoding through the artifact reader.
+    pub user_id: FeatureId,
     /// decoded attribute values keyed by configured attribute name. order
     /// matches the on-disk row codec; callers that need a specific shape
     /// should materialise into their own map.
@@ -151,6 +152,10 @@ fn decode_page_hits(
 
     let mut out: Vec<LayerFeatureInfo> = Vec::with_capacity(hits.len());
     for (slot, user_id) in hits {
+        // u64 -> i64 cast: artifact still carries a u64 user_id; commit 7
+        // replaces this with a typed read from the artifact.
+        #[allow(clippy::cast_possible_wrap)]
+        let user_id = FeatureId::I64(user_id as i64);
         match reader.attributes_by_slot(slot).map_err(map_artifact_err)? {
             Some(row_bytes) => {
                 let attrs = decode_row(row_bytes).map_err(map_attr_err)?;

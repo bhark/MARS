@@ -8,7 +8,7 @@ use futures_core::stream::BoxStream;
 use futures_util::stream;
 use mars_observability::Metrics;
 use mars_source::{
-    ChangeFeed, ChangeSubscription, LeaderLock, LeaderLockGuard, RowBytes, Source, SourceError, SourceRowKey,
+    ChangeFeed, ChangeSubscription, FeatureId, LeaderLock, LeaderLockGuard, RowBytes, Source, SourceError, SourceRowKey,
 };
 use mars_store::ManifestStore;
 use mars_test_support::port_fakes::{NotImplementedManifestStore, NotImplementedStore};
@@ -45,11 +45,14 @@ impl Source for ReconcileSource {
     async fn stream_rows_by_id<'a>(
         &'a self,
         _binding: &'a PortBinding,
-        ids: &'a [i64],
+        ids: &'a [FeatureId],
     ) -> Result<BoxStream<'a, Result<RowBytes, SourceError>>, SourceError> {
         let owned: Vec<RowBytes> = ids
             .iter()
-            .filter_map(|i| self.rows_for_ids.get(&(*i as u64)).cloned())
+            .filter_map(|id| match id {
+                FeatureId::I64(v) => self.rows_for_ids.get(&(*v as u64)).cloned(),
+                _ => None,
+            })
             .flatten()
             .collect();
         Ok(Box::pin(stream::iter(owned.into_iter().map(Ok))))
@@ -58,8 +61,8 @@ impl Source for ReconcileSource {
     async fn stream_feature_ids<'a>(
         &'a self,
         _binding: &'a PortBinding,
-    ) -> Result<BoxStream<'a, Result<i64, SourceError>>, SourceError> {
-        let owned = self.source_ids.clone();
+    ) -> Result<BoxStream<'a, Result<FeatureId, SourceError>>, SourceError> {
+        let owned: Vec<FeatureId> = self.source_ids.iter().map(|v| FeatureId::I64(*v)).collect();
         Ok(Box::pin(stream::iter(owned.into_iter().map(Ok))))
     }
 }
@@ -104,6 +107,7 @@ fn binding_plan() -> BindingPlan {
         missing_page_policy: mars_config::MissingPagePolicy::Truncate,
         dsn: None,
         dimensions: Vec::new(),
+        feature_id_kind: mars_types::FeatureIdKind::I64,
     }
 }
 
@@ -134,7 +138,7 @@ async fn reconcile_emits_delete_for_orphan_and_insert_for_missing() {
     rows_for_ids.insert(
         5u64,
         vec![RowBytes {
-            feature_id: 5,
+            feature_id: FeatureId::I64(5),
             geometry: point_wkb(50.0, 50.0),
             attributes: vec![],
             row_key: SourceRowKey::ZERO,
@@ -152,13 +156,18 @@ async fn reconcile_emits_delete_for_orphan_and_insert_for_missing() {
     assert_eq!(outcome.report.missing_in_sidecar, vec![(5, 1)]);
     assert_eq!(outcome.synthetic_events.len(), 2);
 
-    let has_delete_3 = outcome
-        .synthetic_events
-        .iter()
-        .any(|e| matches!(e, ChangeEvent::Delete { feature_id: 3, .. }));
+    let has_delete_3 = outcome.synthetic_events.iter().any(|e| {
+        matches!(
+            e,
+            ChangeEvent::Delete {
+                feature_id: FeatureId::I64(3),
+                ..
+            }
+        )
+    });
     let has_insert_5 = outcome.synthetic_events.iter().any(|e| match e {
         ChangeEvent::Insert {
-            feature_id: 5,
+            feature_id: FeatureId::I64(5),
             new_envelope,
             ..
         } => new_envelope.centroid == [50.0, 50.0],
@@ -198,21 +207,21 @@ async fn reconcile_handles_non_unique_user_ids_with_bag_arithmetic() {
         7u64,
         vec![
             RowBytes {
-                feature_id: 7,
+                feature_id: FeatureId::I64(7),
                 geometry: point_wkb(10.0, 10.0),
                 attributes: vec![],
                 row_key: SourceRowKey::ZERO,
                 dim_tuple: mars_source::DimensionTuple::empty(),
             },
             RowBytes {
-                feature_id: 7,
+                feature_id: FeatureId::I64(7),
                 geometry: point_wkb(20.0, 20.0),
                 attributes: vec![],
                 row_key: SourceRowKey::ZERO,
                 dim_tuple: mars_source::DimensionTuple::empty(),
             },
             RowBytes {
-                feature_id: 7,
+                feature_id: FeatureId::I64(7),
                 geometry: point_wkb(30.0, 30.0),
                 attributes: vec![],
                 row_key: SourceRowKey::ZERO,
@@ -231,7 +240,15 @@ async fn reconcile_handles_non_unique_user_ids_with_bag_arithmetic() {
     let inserts: Vec<_> = outcome
         .synthetic_events
         .iter()
-        .filter(|e| matches!(e, ChangeEvent::Insert { feature_id: 7, .. }))
+        .filter(|e| {
+            matches!(
+                e,
+                ChangeEvent::Insert {
+                    feature_id: FeatureId::I64(7),
+                    ..
+                }
+            )
+        })
         .collect();
     assert_eq!(inserts.len(), 3, "one Insert per source row, not deduped");
 }

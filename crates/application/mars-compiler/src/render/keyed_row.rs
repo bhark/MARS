@@ -53,7 +53,7 @@ pub(crate) async fn hydrate_keyed_rows<'a>(
         let row: RowBytes = item?;
         let geom_bytes_estimate = row.geometry.len() as u64;
         let row_fingerprint = compute_row_fingerprint_from_wkb(&row.geometry);
-        let feature = wkb_to_feature_geom(&row.geometry, row.feature_id)?;
+        let feature = wkb_to_feature_geom(&row.geometry, crate::incremental::narrow_to_u64(&row.feature_id))?;
         let cx = (f64::from(feature.bbox[0]) + f64::from(feature.bbox[2])) / 2.0;
         let cy = (f64::from(feature.bbox[1]) + f64::from(feature.bbox[3])) / 2.0;
         let key = crate::hilbert::key_from_centroid(cx, cy, combined_bbox);

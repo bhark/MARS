@@ -342,6 +342,7 @@ fn manifest_with_roads_typing(schemas: Vec<AttrSchema>) -> Manifest {
         cycles_since_reconcile: 0,
         last_reconcile_at: None,
         attribute_schemas: schemas,
+        feature_id_kind: mars_types::FeatureIdKind::I64,
     };
     Manifest {
         format_version: MANIFEST_FORMAT_VERSION,

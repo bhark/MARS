@@ -6,7 +6,7 @@ use mars_types::LayerId;
 fn hit(layer: &str, user_id: u64, attrs: Vec<(&str, AttrValue)>) -> LayerFeatureInfo {
     LayerFeatureInfo {
         layer: LayerId::new(layer),
-        user_id,
+        user_id: mars_types::FeatureId::I64(user_id as i64),
         attrs: attrs.into_iter().map(|(k, v)| (k.to_owned(), v)).collect(),
     }
 }

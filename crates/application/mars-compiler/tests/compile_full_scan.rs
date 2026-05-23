@@ -18,8 +18,8 @@ use mars_compiler::render::rebuild_binding_from_plan;
 use mars_compiler::{CompilerError, Deps};
 use mars_observability::Metrics;
 use mars_source::{
-    AttrValue, ChangeFeed, ChangeSubscription, CompileSession, LeaderLock, LeaderLockGuard, RowBytes, RowSummary,
-    Source, SourceBinding as PortBinding, SourceError, SourceRowKey,
+    AttrValue, ChangeFeed, ChangeSubscription, CompileSession, FeatureId, LeaderLock, LeaderLockGuard, RowBytes,
+    RowSummary, Source, SourceBinding as PortBinding, SourceError, SourceRowKey,
 };
 use mars_store::ManifestStore;
 use mars_store::mem::{InMemoryPublisher, InMemoryStore};
@@ -39,11 +39,18 @@ fn row(id: u64, x: f64, y: f64, key_seed: u64) -> RowBytes {
     let mut k = [0u8; 16];
     k[..8].copy_from_slice(&key_seed.to_le_bytes());
     RowBytes {
-        feature_id: id,
+        feature_id: FeatureId::I64(id as i64),
         geometry: point_wkb(x, y),
         attributes: vec![("name".into(), AttrValue::String(format!("p{id}")))],
         row_key: SourceRowKey::from_bytes(k),
         dim_tuple: mars_source::DimensionTuple::empty(),
+    }
+}
+
+fn fid_i64(id: &FeatureId) -> i64 {
+    match id {
+        FeatureId::I64(v) => *v,
+        _ => 0,
     }
 }
 
@@ -60,14 +67,14 @@ impl Source for UnusedSource {
     async fn stream_rows_by_id<'a>(
         &'a self,
         _binding: &'a PortBinding,
-        _ids: &'a [i64],
+        _ids: &'a [FeatureId],
     ) -> Result<BoxStream<'a, Result<RowBytes, SourceError>>, SourceError> {
         Ok(Box::pin(stream::empty()))
     }
     async fn stream_feature_ids<'a>(
         &'a self,
         _binding: &'a PortBinding,
-    ) -> Result<BoxStream<'a, Result<i64, SourceError>>, SourceError> {
+    ) -> Result<BoxStream<'a, Result<FeatureId, SourceError>>, SourceError> {
         Ok(Box::pin(stream::empty()))
     }
     async fn open_compile_session<'a>(
@@ -134,6 +141,7 @@ fn binding_plan() -> BindingPlan {
         missing_page_policy: mars_config::MissingPagePolicy::Truncate,
         dsn: None,
         dimensions: Vec::new(),
+        feature_id_kind: mars_types::FeatureIdKind::I64,
     }
 }
 
@@ -141,7 +149,7 @@ fn binding_plan() -> BindingPlan {
 /// per-row routing without page boundary noise.
 fn page_plan_for(rows: &[RowBytes]) -> PagePlan {
     let row_keys: Vec<SourceRowKey> = rows.iter().map(|r| r.row_key).collect();
-    let feature_ids: Vec<i64> = rows.iter().map(|r| r.feature_id as i64).collect();
+    let feature_ids: Vec<i64> = rows.iter().map(|r| fid_i64(&r.feature_id)).collect();
     let page = PlannedPage {
         page_id: PageId::new(0),
         hilbert_range: (HilbertKey::min(), HilbertKey::max()),
@@ -151,7 +159,7 @@ fn page_plan_for(rows: &[RowBytes]) -> PagePlan {
     };
     let mut writer = mars_compiler::sidecar_arena::SidecarArenaWriter::new(std::env::temp_dir().as_path()).unwrap();
     for r in rows {
-        writer.push(r.feature_id, HilbertKey::min()).unwrap();
+        writer.push(fid_i64(&r.feature_id) as u64, HilbertKey::min()).unwrap();
     }
     let sidecar_arena = writer.finish().unwrap();
     PagePlan {

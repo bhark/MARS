@@ -1,8 +1,8 @@
 use bytes::Bytes;
 use deadpool_postgres::Pool;
 use mars_source::{
-    AttrSchema, AttrTypeHint, AttrValue, BucketProjection, DimensionTuple, DimensionValue, RowBytes, SourceBinding,
-    SourceError, SourceRowKey,
+    AttrSchema, AttrTypeHint, AttrValue, BucketProjection, DimensionTuple, DimensionValue, FeatureId, RowBytes,
+    SourceBinding, SourceError, SourceRowKey,
 };
 use tokio_postgres::types::Type;
 
@@ -21,14 +21,7 @@ pub(super) fn decode_row(row: &tokio_postgres::Row, binding: &SourceBinding) -> 
     // so a row with no id can never collide with a real feature_id of zero.
     let id_signed: i64 =
         read_int(row, 0)?.ok_or_else(|| SourceError::backend_msg("decode_row", "feature id column is NULL"))?;
-    if id_signed < 0 {
-        return Err(SourceError::backend_msg(
-            "decode_row",
-            format!("negative feature id rejected: {id_signed}"),
-        ));
-    }
-    #[allow(clippy::cast_sign_loss)]
-    let feature_id = id_signed as u64;
+    let feature_id = FeatureId::I64(id_signed);
 
     let wkb: Vec<u8> = row
         .try_get::<_, Vec<u8>>(1)

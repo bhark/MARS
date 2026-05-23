@@ -73,7 +73,11 @@ async fn http_get_decodes_geojson_with_attribute_passthrough() {
 
     assert_eq!(rows.len(), 1, "expected one feature, got {}", rows.len());
     let row = &rows[0];
-    assert_eq!(row.feature_id, 42, "GeoJSON top-level id must surface as feature_id");
+    assert_eq!(
+        row.feature_id,
+        mars_source::FeatureId::I64(42),
+        "GeoJSON top-level id must surface as feature_id"
+    );
     let name = row.attributes.iter().find(|(k, _)| k == "name").map(|(_, v)| v.clone());
     assert!(matches!(name, Some(mars_source::AttrValue::String(ref s)) if s == "alpha"));
 }

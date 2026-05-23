@@ -31,7 +31,7 @@ fn linestring_2d_le(points: &[(f64, f64)]) -> Vec<u8> {
 
 fn row(id: u64, geom: Vec<u8>, attrs: Vec<(&str, AttrValue)>) -> RowBytes {
     RowBytes {
-        feature_id: id,
+        feature_id: mars_types::FeatureId::I64(id as i64),
         geometry: Bytes::from(geom),
         attributes: attrs.into_iter().map(|(k, v)| (k.to_owned(), v)).collect(),
         row_key: SourceRowKey::ZERO,

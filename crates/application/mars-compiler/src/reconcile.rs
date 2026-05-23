@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 
 use futures_util::StreamExt;
 use mars_artifact::{wkb_centroid, wkb_to_feature_geom};
-use mars_source::{ChangeEvent, GeometryEnvelope, SourceBinding as PortBinding, SourceCollectionId};
+use mars_source::{ChangeEvent, FeatureId, GeometryEnvelope, SourceBinding as PortBinding, SourceCollectionId};
 use mars_types::{Bbox, BindingId};
 
 use crate::plan::BindingPlan;
@@ -71,16 +71,15 @@ pub async fn reconcile_binding(
     .with_dimensions(binding_plan.dimensions.clone());
 
     // 1. count source rows per user_id (bag, not set - a non-unique source id
-    //    contributes one count per row).
+    //    contributes one count per row). uuid/string ids fold through
+    //    `narrow_to_u64` for the legacy sidecar; commit 8 widens this path.
     let source = deps.source_for(binding_plan)?;
     let mut stream = source.stream_feature_ids(&port_binding).await?;
     let mut source_counts: BTreeMap<u64, u32> = BTreeMap::new();
     while let Some(item) = stream.next().await {
         let id = item?;
-        if id < 0 {
-            continue;
-        }
-        *source_counts.entry(id as u64).or_default() += 1;
+        let key = crate::incremental::narrow_to_u64(&id);
+        *source_counts.entry(key).or_default() += 1;
     }
 
     // 2. count sidecar entries per user_id.
@@ -120,7 +119,11 @@ pub async fn reconcile_binding(
                 for _ in 0..diff {
                     events.push(ChangeEvent::Delete {
                         collection: collection.clone(),
-                        feature_id: id,
+                        // commit 9 widens reconcile to thread through FeatureId
+                        // verbatim; today reconcile narrows to u64 against the
+                        // legacy sidecar, so a synthesised Delete only needs an
+                        // i64-shaped id.
+                        feature_id: FeatureId::I64(id as i64),
                     });
                 }
             }
@@ -136,14 +139,15 @@ pub async fn reconcile_binding(
     //    and re-adds entries from the freshly fetched rows, which lands
     //    at parity regardless of the event count.
     if !to_fetch.is_empty() {
-        let ids_signed: Vec<i64> = to_fetch
+        let ids_typed: Vec<FeatureId> = to_fetch
             .iter()
-            .map(|id| i64::try_from(*id).unwrap_or(i64::MAX))
+            .map(|id| FeatureId::I64(i64::try_from(*id).unwrap_or(i64::MAX)))
             .collect();
-        let mut geom_stream = source.stream_rows_by_id(&port_binding, &ids_signed).await?;
+        let mut geom_stream = source.stream_rows_by_id(&port_binding, &ids_typed).await?;
         while let Some(item) = geom_stream.next().await {
             let row = item?;
-            let envelope = envelope_from_wkb(&row.geometry, row.feature_id)?;
+            let fid_u64 = crate::incremental::narrow_to_u64(&row.feature_id);
+            let envelope = envelope_from_wkb(&row.geometry, fid_u64)?;
             events.push(ChangeEvent::Insert {
                 collection: collection.clone(),
                 feature_id: row.feature_id,

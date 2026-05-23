@@ -37,6 +37,7 @@ fn manifest_roundtrip_populated() {
         cycles_since_reconcile: 0,
         last_reconcile_at: None,
         attribute_schemas: Vec::new(),
+        feature_id_kind: crate::FeatureIdKind::I64,
     });
     m.pages.push(PageEntry {
         key: pk.clone(),

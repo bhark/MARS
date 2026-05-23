@@ -23,8 +23,8 @@ use mars_compiler::{Compiler, Deps};
 use mars_config::Config;
 use mars_observability::Metrics;
 use mars_source::{
-    ChangeBatch, ChangeFeed, ChangeSubscription, CompileSession, LeaderLock, LeaderLockGuard, RowBytes, Source,
-    SourceBinding as PortBinding, SourceError,
+    ChangeBatch, ChangeFeed, ChangeSubscription, CompileSession, FeatureId, LeaderLock, LeaderLockGuard, RowBytes,
+    Source, SourceBinding as PortBinding, SourceError,
 };
 use mars_store::mem::{InMemoryPublisher, InMemoryStore};
 use mars_store::{ManifestStore, ObjectStore};
@@ -101,14 +101,14 @@ impl Source for UnusedSource {
     async fn stream_rows_by_id<'a>(
         &'a self,
         _binding: &'a PortBinding,
-        _ids: &'a [i64],
+        _ids: &'a [FeatureId],
     ) -> Result<BoxStream<'a, Result<RowBytes, SourceError>>, SourceError> {
         Ok(Box::pin(stream::empty()))
     }
     async fn stream_feature_ids<'a>(
         &'a self,
         _binding: &'a PortBinding,
-    ) -> Result<BoxStream<'a, Result<i64, SourceError>>, SourceError> {
+    ) -> Result<BoxStream<'a, Result<FeatureId, SourceError>>, SourceError> {
         Ok(Box::pin(stream::empty()))
     }
     async fn open_compile_session<'a>(

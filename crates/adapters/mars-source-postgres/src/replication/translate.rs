@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 
 use mars_artifact::{wkb_bbox, wkb_centroid};
-use mars_source::{ChangeEvent, GeometryEnvelope, RebindReason, SourceError};
+use mars_source::{ChangeEvent, FeatureId, GeometryEnvelope, RebindReason, SourceError};
 
 use super::pgoutput::{ColumnData, DeletePayload, Message, Relation, Tuple, UpdatePayload};
 use super::{BindOutcome, BindingState, CachedRelation, CollectionTopology, RelationCache, ReplicationTopology};
@@ -286,7 +286,7 @@ fn envelope_from_tuple(tuple: &Tuple<'_>, geom_idx: usize) -> Result<GeometryEnv
     Ok(GeometryEnvelope { centroid, bbox })
 }
 
-fn extract_feature_id(tuple: &Tuple<'_>, entry: &CachedRelation) -> Result<u64, SourceError> {
+fn extract_feature_id(tuple: &Tuple<'_>, entry: &CachedRelation) -> Result<FeatureId, SourceError> {
     let col = tuple.columns.get(entry.id_col_idx).ok_or_else(|| {
         SourceError::backend_msg("pgoutput", format!("id col index {} out of range", entry.id_col_idx))
     })?;
@@ -296,14 +296,7 @@ fn extract_feature_id(tuple: &Tuple<'_>, entry: &CachedRelation) -> Result<u64, 
         ColumnData::Null => return Err(SourceError::backend_msg("pgoutput", "feature id is NULL")),
         ColumnData::Unchanged => return Err(SourceError::backend_msg("pgoutput", "feature id is TOAST-unchanged")),
     };
-    if signed < 0 {
-        return Err(SourceError::backend_msg(
-            "pgoutput",
-            format!("negative feature id rejected: {signed}"),
-        ));
-    }
-    #[allow(clippy::cast_sign_loss)]
-    Ok(signed as u64)
+    Ok(FeatureId::I64(signed))
 }
 
 fn parse_text_feature_id(b: &[u8]) -> Result<i64, SourceError> {

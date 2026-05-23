@@ -32,6 +32,7 @@ fn binding_plan(id: &str, policy: MissingPagePolicy) -> BindingPlan {
         missing_page_policy: policy,
         dsn: None,
         dimensions: Vec::new(),
+        feature_id_kind: mars_types::FeatureIdKind::I64,
     }
 }
 

@@ -28,7 +28,7 @@ pub use source::FeatureSource;
 
 // shared row + attribute carriers (re-exported so callers can stay on
 // `mars-features` without reaching into `mars-source` directly).
-pub use mars_source::{AttrValue, RowBytes, SourceBinding};
+pub use mars_source::{AttrValue, FeatureId, FeatureIdKind, RowBytes, SourceBinding};
 
 #[cfg(test)]
 mod tests;

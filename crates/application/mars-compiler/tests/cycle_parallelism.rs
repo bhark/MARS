@@ -30,8 +30,8 @@ use mars_compiler::testing::FullScanCompileSession;
 use mars_compiler::{Deps, run_snapshot_from_plan};
 use mars_observability::Metrics;
 use mars_source::{
-    AttrValue, ChangeFeed, ChangeSubscription, CompileSession, LeaderLock, LeaderLockGuard, RowBytes, Source,
-    SourceBinding as PortBinding, SourceError, SourceRowKey,
+    AttrValue, ChangeFeed, ChangeSubscription, CompileSession, FeatureId, LeaderLock, LeaderLockGuard, RowBytes,
+    Source, SourceBinding as PortBinding, SourceError, SourceRowKey,
 };
 use mars_store::mem::{InMemoryPublisher, InMemoryStore};
 use mars_types::{BindingId, CrsCode, DecimationLevel};
@@ -51,11 +51,18 @@ fn point_wkb(x: f64, y: f64) -> Bytes {
 
 fn row(id: u64, x: f64, y: f64) -> RowBytes {
     RowBytes {
-        feature_id: id,
+        feature_id: FeatureId::I64(id as i64),
         geometry: point_wkb(x, y),
         attributes: vec![("name".into(), AttrValue::String(format!("p{id}")))],
         row_key: SourceRowKey::ZERO,
         dim_tuple: mars_source::DimensionTuple::empty(),
+    }
+}
+
+fn fid_u64(id: &FeatureId) -> u64 {
+    match id {
+        FeatureId::I64(v) => *v as u64,
+        _ => 0,
     }
 }
 
@@ -112,14 +119,14 @@ impl Source for ConfigurableFakeSource {
             return Err(SourceError::backend_msg("injected", "test fault"));
         }
         let mut sorted = rows;
-        sorted.sort_by_key(|r| r.feature_id);
+        sorted.sort_by_key(|r| fid_u64(&r.feature_id));
         Ok(Box::pin(stream::iter(sorted.into_iter().map(Ok))))
     }
 
     async fn stream_rows_by_id<'a>(
         &'a self,
         binding: &'a PortBinding,
-        ids: &'a [i64],
+        ids: &'a [FeatureId],
     ) -> Result<BoxStream<'a, Result<RowBytes, SourceError>>, SourceError> {
         let key = binding.collection.as_str().to_string();
         let lock = self.bindings.lock().unwrap();
@@ -127,21 +134,21 @@ impl Source for ConfigurableFakeSource {
         if mode.fail {
             return Err(SourceError::backend_msg("injected", "test fault"));
         }
-        let by_id: HashMap<u64, RowBytes> = mode.rows.iter().map(|r| (r.feature_id, r.clone())).collect();
-        let owned: Vec<RowBytes> = ids.iter().filter_map(|i| by_id.get(&(*i as u64)).cloned()).collect();
+        let by_id: HashMap<u64, RowBytes> = mode.rows.iter().map(|r| (fid_u64(&r.feature_id), r.clone())).collect();
+        let owned: Vec<RowBytes> = ids.iter().filter_map(|id| by_id.get(&fid_u64(id)).cloned()).collect();
         Ok(Box::pin(stream::iter(owned.into_iter().map(Ok))))
     }
 
     async fn stream_feature_ids<'a>(
         &'a self,
         binding: &'a PortBinding,
-    ) -> Result<BoxStream<'a, Result<i64, SourceError>>, SourceError> {
+    ) -> Result<BoxStream<'a, Result<FeatureId, SourceError>>, SourceError> {
         let key = binding.collection.as_str().to_string();
         let lock = self.bindings.lock().unwrap();
         let mode = lock.get(&key).cloned_or_missing(&key)?;
-        let mut ids: Vec<i64> = mode.rows.iter().map(|r| r.feature_id as i64).collect();
+        let mut ids: Vec<i64> = mode.rows.iter().map(|r| fid_u64(&r.feature_id) as i64).collect();
         ids.sort();
-        Ok(Box::pin(stream::iter(ids.into_iter().map(Ok))))
+        Ok(Box::pin(stream::iter(ids.into_iter().map(|v| Ok(FeatureId::I64(v))))))
     }
 
     async fn open_compile_session<'a>(
@@ -219,6 +226,7 @@ fn binding_plan(id: &str, page_size: u64) -> BindingPlan {
         missing_page_policy: mars_config::MissingPagePolicy::Truncate,
         dsn: None,
         dimensions: Vec::new(),
+        feature_id_kind: mars_types::FeatureIdKind::I64,
     }
 }
 

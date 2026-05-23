@@ -43,10 +43,9 @@ impl FeatureSource for FakeFeatureSource {
     async fn get_item<'a>(
         &'a self,
         _binding: &'a SourceBinding,
-        feature_id: i64,
+        feature_id: &'a mars_source::FeatureId,
     ) -> Result<Option<RowBytes>, FeatureError> {
-        let want = u64::try_from(feature_id).ok();
-        Ok(want.and_then(|id| self.rows.iter().find(|r| r.feature_id == id).cloned()))
+        Ok(self.rows.iter().find(|r| r.feature_id == *feature_id).cloned())
     }
 
     async fn count_matched<'a>(
@@ -126,7 +125,7 @@ fn make_rows() -> Vec<RowBytes> {
     wkb.extend_from_slice(&10.0_f64.to_le_bytes());
     wkb.extend_from_slice(&55.0_f64.to_le_bytes());
     vec![RowBytes {
-        feature_id: 1,
+        feature_id: mars_source::FeatureId::I64(1),
         geometry: bytes::Bytes::from(wkb),
         attributes: vec![
             ("name".to_owned(), AttrValue::String("alpha".to_owned())),

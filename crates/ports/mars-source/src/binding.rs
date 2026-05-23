@@ -1,6 +1,6 @@
 //! Vector source binding: logical collection to backend locator + projection.
 
-use mars_types::{AttrSchema, CrsCode, DimensionSpec};
+use mars_types::{AttrSchema, CrsCode, DimensionSpec, FeatureIdKind};
 
 use crate::{SourceCollectionId, SourceError};
 
@@ -40,6 +40,11 @@ pub struct SourceBinding {
     /// bindings, in which case rows yield `DimensionTuple::empty()` and
     /// downstream layout is byte-identical to the pre-dimensions path.
     pub dimensions: Vec<DimensionSpec>,
+    /// Discriminator advertising which `FeatureId` variant the adapter
+    /// will emit for rows on this binding. Defaults to
+    /// [`FeatureIdKind::I64`] for legacy bindings; postgres / vectorfile
+    /// adapters that resolve UUID or text ids override this on bind.
+    pub feature_id_kind: FeatureIdKind,
 }
 
 impl SourceBinding {
@@ -104,6 +109,7 @@ impl SourceBinding {
             filter: None,
             dsn: None,
             dimensions: Vec::new(),
+            feature_id_kind: FeatureIdKind::I64,
         })
     }
 
@@ -141,6 +147,15 @@ impl SourceBinding {
     #[must_use]
     pub fn with_dimensions(mut self, dimensions: Vec<DimensionSpec>) -> Self {
         self.dimensions = dimensions;
+        self
+    }
+
+    /// Override the feature-id discriminator. Adapters call this after
+    /// inspecting the source's id-column type; everyone else inherits the
+    /// `I64` default.
+    #[must_use]
+    pub fn with_feature_id_kind(mut self, kind: FeatureIdKind) -> Self {
+        self.feature_id_kind = kind;
         self
     }
 }

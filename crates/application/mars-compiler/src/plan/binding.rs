@@ -142,5 +142,8 @@ pub(super) fn build_binding_plan(
         missing_page_policy: binding.resolved_missing_page_policy(),
         dsn,
         dimensions,
+        // commit 9 will resolve the real id kind from the source adapter; for
+        // now every config-derived binding defaults to the legacy i64 path.
+        feature_id_kind: mars_types::FeatureIdKind::I64,
     })
 }

@@ -19,6 +19,7 @@ fn meta(id: &str, cycles: u32, last: Option<SystemTime>) -> BindingMetadata {
         cycles_since_reconcile: cycles,
         last_reconcile_at: last,
         attribute_schemas: Vec::new(),
+        feature_id_kind: mars_types::FeatureIdKind::I64,
     }
 }
 

@@ -135,9 +135,9 @@ async fn execute_rebalance_one_binding(
     .with_filter(binding_plan.filter.clone())
     .with_dsn(binding_plan.dsn.clone())
     .with_dimensions(binding_plan.dimensions.clone());
-    let ids: Vec<i64> = feature_ids
+    let ids: Vec<mars_source::FeatureId> = feature_ids
         .iter()
-        .map(|f| i64::try_from(*f).unwrap_or(i64::MAX))
+        .map(|f| mars_source::FeatureId::I64(i64::try_from(*f).unwrap_or(i64::MAX)))
         .collect();
     let source = deps.source_for(binding_plan)?;
     let stream = source.stream_rows_by_id(&port_binding, &ids).await?;
