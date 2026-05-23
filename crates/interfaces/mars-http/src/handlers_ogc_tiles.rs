@@ -35,6 +35,15 @@ pub async fn handle_ogc_tiles_landing_redirect() -> Redirect {
     Redirect::permanent("/ogc/tiles/")
 }
 
+#[utoipa::path(
+    get,
+    path = "/ogc/tiles/",
+    tag = "tiles",
+    responses(
+        (status = 200, description = "Landing page", body = mars_ogc_tiles::dto::landing::LandingPage),
+        (status = 503, description = "Service not ready", body = crate::errors_ogc_tiles::ProblemDetails),
+    ),
+)]
 pub async fn handle_ogc_tiles_landing(
     State(state): State<AppState>,
     Extension(public): Extension<ResolvedPublicUrl>,
@@ -58,6 +67,14 @@ pub async fn handle_ogc_tiles_landing(
     .await
 }
 
+#[utoipa::path(
+    get,
+    path = "/ogc/tiles/conformance",
+    tag = "tiles",
+    responses(
+        (status = 200, description = "Conformance declaration", body = mars_ogc_tiles::dto::conformance::ConformanceDeclaration),
+    ),
+)]
 pub async fn handle_ogc_tiles_conformance(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let req_id = request_id(&state, &headers);
     let span = tracing::info_span!("ogc_tiles_conformance", req_id = %req_id);
@@ -69,13 +86,20 @@ pub async fn handle_ogc_tiles_conformance(State(state): State<AppState>, headers
     .await
 }
 
+#[utoipa::path(
+    get,
+    path = "/ogc/tiles/api",
+    tag = "tiles",
+    responses(
+        (status = 200, description = "OpenAPI 3.0 service description", content_type = "application/vnd.oai.openapi+json;version=3.0"),
+    ),
+)]
 pub async fn handle_ogc_tiles_openapi(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let req_id = request_id(&state, &headers);
     let span = tracing::info_span!("ogc_tiles_openapi", req_id = %req_id);
     async move {
-        // stub until the utoipa-generated document is wired in.
-        let body = serde_json::json!({ "openapi": "3.0.3" });
-        let bytes = serde_json::to_vec(&body).unwrap_or_else(|_| b"{}".to_vec());
+        let doc = <crate::openapi::OgcTilesApiDoc as utoipa::OpenApi>::openapi();
+        let bytes = serde_json::to_vec(&doc).unwrap_or_else(|_| b"{}".to_vec());
         let mut resp = (StatusCode::OK, bytes).into_response();
         resp.headers_mut()
             .insert(header::CONTENT_TYPE, HeaderValue::from_static(OPENAPI_JSON));
@@ -85,6 +109,15 @@ pub async fn handle_ogc_tiles_openapi(State(state): State<AppState>, headers: He
     .await
 }
 
+#[utoipa::path(
+    get,
+    path = "/ogc/tiles/collections",
+    tag = "tiles",
+    responses(
+        (status = 200, description = "Collections list", body = mars_ogc_tiles::dto::collections::Collections),
+        (status = 503, description = "Service not ready", body = crate::errors_ogc_tiles::ProblemDetails),
+    ),
+)]
 pub async fn handle_ogc_tiles_collections(
     State(state): State<AppState>,
     Extension(public): Extension<ResolvedPublicUrl>,
@@ -108,6 +141,19 @@ pub async fn handle_ogc_tiles_collections(
     .await
 }
 
+#[utoipa::path(
+    get,
+    path = "/ogc/tiles/collections/{collectionId}",
+    tag = "tiles",
+    params(
+        ("collectionId" = String, Path, description = "Collection identifier (layer name)"),
+    ),
+    responses(
+        (status = 200, description = "Collection metadata", body = mars_ogc_tiles::dto::collections::Collection),
+        (status = 404, description = "Collection not found", body = crate::errors_ogc_tiles::ProblemDetails),
+        (status = 503, description = "Service not ready", body = crate::errors_ogc_tiles::ProblemDetails),
+    ),
+)]
 pub async fn handle_ogc_tiles_collection(
     State(state): State<AppState>,
     Extension(public): Extension<ResolvedPublicUrl>,
@@ -134,6 +180,19 @@ pub async fn handle_ogc_tiles_collection(
     .await
 }
 
+#[utoipa::path(
+    get,
+    path = "/ogc/tiles/collections/{collectionId}/map/tiles",
+    tag = "tiles",
+    params(
+        ("collectionId" = String, Path, description = "Collection identifier"),
+    ),
+    responses(
+        (status = 200, description = "Tilesets list", body = mars_ogc_tiles::dto::tilesets::TilesetsList),
+        (status = 404, description = "Collection not found", body = crate::errors_ogc_tiles::ProblemDetails),
+        (status = 503, description = "Service not ready", body = crate::errors_ogc_tiles::ProblemDetails),
+    ),
+)]
 pub async fn handle_ogc_tiles_tilesets(
     State(state): State<AppState>,
     Extension(public): Extension<ResolvedPublicUrl>,
@@ -160,6 +219,20 @@ pub async fn handle_ogc_tiles_tilesets(
     .await
 }
 
+#[utoipa::path(
+    get,
+    path = "/ogc/tiles/collections/{collectionId}/map/tiles/{tileMatrixSetId}",
+    tag = "tiles",
+    params(
+        ("collectionId" = String, Path, description = "Collection identifier"),
+        ("tileMatrixSetId" = String, Path, description = "TileMatrixSet identifier"),
+    ),
+    responses(
+        (status = 200, description = "Tileset metadata", body = mars_ogc_tiles::dto::tilesets::Tileset),
+        (status = 404, description = "Collection or TMS not found", body = crate::errors_ogc_tiles::ProblemDetails),
+        (status = 503, description = "Service not ready", body = crate::errors_ogc_tiles::ProblemDetails),
+    ),
+)]
 pub async fn handle_ogc_tiles_tileset(
     State(state): State<AppState>,
     Extension(public): Extension<ResolvedPublicUrl>,
@@ -198,6 +271,15 @@ pub async fn handle_ogc_tiles_tileset(
     .await
 }
 
+#[utoipa::path(
+    get,
+    path = "/ogc/tiles/tileMatrixSets",
+    tag = "tiles",
+    responses(
+        (status = 200, description = "TileMatrixSets catalog"),
+        (status = 503, description = "Service not ready", body = crate::errors_ogc_tiles::ProblemDetails),
+    ),
+)]
 pub async fn handle_ogc_tiles_tilematrixsets(
     State(state): State<AppState>,
     Extension(public): Extension<ResolvedPublicUrl>,
@@ -221,6 +303,19 @@ pub async fn handle_ogc_tiles_tilematrixsets(
     .await
 }
 
+#[utoipa::path(
+    get,
+    path = "/ogc/tiles/tileMatrixSets/{tileMatrixSetId}",
+    tag = "tiles",
+    params(
+        ("tileMatrixSetId" = String, Path, description = "TileMatrixSet identifier"),
+    ),
+    responses(
+        (status = 200, description = "TileMatrixSet 2.0 JSON", body = mars_ogc_tiles::dto::tilematrixsets::TileMatrixSetDoc),
+        (status = 404, description = "TMS not found", body = crate::errors_ogc_tiles::ProblemDetails),
+        (status = 503, description = "Service not ready", body = crate::errors_ogc_tiles::ProblemDetails),
+    ),
+)]
 pub async fn handle_ogc_tiles_tilematrixset(
     State(state): State<AppState>,
     Extension(public): Extension<ResolvedPublicUrl>,
@@ -247,6 +342,27 @@ pub async fn handle_ogc_tiles_tilematrixset(
     .await
 }
 
+#[utoipa::path(
+    get,
+    path = "/ogc/tiles/collections/{collectionId}/map/tiles/{tileMatrixSetId}/{tileMatrix}/{tileRow}/{tileCol}",
+    tag = "tiles",
+    params(
+        ("collectionId" = String, Path, description = "Collection identifier"),
+        ("tileMatrixSetId" = String, Path, description = "TileMatrixSet identifier"),
+        ("tileMatrix" = String, Path, description = "TileMatrix (zoom level) identifier"),
+        ("tileRow" = u32, Path, description = "Tile row index"),
+        ("tileCol" = u32, Path, description = "Tile column index"),
+        ("f" = Option<String>, Query, description = "Output format: extension (png/jpg/webp) or full MIME"),
+    ),
+    responses(
+        (status = 200, description = "Rendered tile bytes", content_type = "image/png"),
+        (status = 400, description = "Invalid parameter", body = crate::errors_ogc_tiles::ProblemDetails),
+        (status = 403, description = "Operation not permitted", body = crate::errors_ogc_tiles::ProblemDetails),
+        (status = 404, description = "Collection or TMS not found", body = crate::errors_ogc_tiles::ProblemDetails),
+        (status = 406, description = "Unsupported media type", body = crate::errors_ogc_tiles::ProblemDetails),
+        (status = 503, description = "Service not ready", body = crate::errors_ogc_tiles::ProblemDetails),
+    ),
+)]
 pub async fn handle_ogc_tiles_get_tile(
     State(state): State<AppState>,
     Path((collection_id, tms_id, z, row, col)): Path<(String, String, String, String, String)>,

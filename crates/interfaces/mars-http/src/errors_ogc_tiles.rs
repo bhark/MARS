@@ -8,6 +8,7 @@ use axum::response::{IntoResponse, Response};
 use mars_ogc_tiles::OgcTilesError;
 use mars_runtime::RuntimeError;
 use serde::Serialize;
+use utoipa::ToSchema;
 
 use crate::errors::classify_runtime_error;
 
@@ -15,7 +16,7 @@ const PROBLEM_JSON: &str = "application/problem+json";
 
 /// RFC 7807 problem details. `r#type` defaults to `"about:blank"` until we
 /// publish stable documentation URLs.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ToSchema)]
 pub(crate) struct ProblemDetails {
     pub(crate) r#type: &'static str,
     pub(crate) title: &'static str,

@@ -39,6 +39,7 @@ mod handlers;
 mod handlers_ogc_tiles;
 mod metrics_only;
 mod middleware;
+mod openapi;
 mod state;
 mod status;
 mod trust;
