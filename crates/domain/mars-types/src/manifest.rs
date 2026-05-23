@@ -39,6 +39,13 @@ pub struct Manifest {
     pub pages: Vec<PageEntry>,
     pub class_sidecars: Vec<LayerSidecarEntry>,
     pub label_sidecars: Vec<LayerSidecarEntry>,
+    /// per-feature computed style attributes baked at compile time. one entry
+    /// per (layer, page) when at least one of the layer's classes carries a
+    /// `FillSpec::Computed` style. omitted from the serialised wire form when
+    /// empty so dimension-free / literal-only configs stay byte-identical to
+    /// pre-B2 manifests.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub computed_sidecars: Vec<LayerSidecarEntry>,
     pub style_artifact: Option<ArtifactEntry>,
     /// optional bundled image-resources artifact, parallel to `style_artifact`.
     /// carries the bitmap pack referenced by `FillPaint::Image { name }` so
@@ -85,6 +92,7 @@ impl Manifest {
             pages: Vec::new(),
             class_sidecars: Vec::new(),
             label_sidecars: Vec::new(),
+            computed_sidecars: Vec::new(),
             style_artifact: None,
             image_artifact: None,
             raster_layers: Vec::new(),

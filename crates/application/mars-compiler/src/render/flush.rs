@@ -7,6 +7,7 @@ use mars_artifact::{
     ArtifactKind, ArtifactWriter, AttrValue as ArtAttrValue, FeatureGeom, LabelCandidate, MAX_ROW_BYTES,
     SpatialIndexBuilder, compute_content_hash, encode_row,
 };
+use mars_style::{Colour, FillSpec};
 use mars_types::{
     Bbox, DecimationLevel, DimensionTuple, HilbertKey, LayerSidecarEntry, LayerSidecarKind, PageEntry, PageId, PageKey,
 };
@@ -35,6 +36,7 @@ pub(super) async fn flush_one_page(
     levels_pages: &mut [Vec<PageEntry>],
     class_sidecars: &mut Vec<LayerSidecarEntry>,
     label_sidecars: &mut Vec<LayerSidecarEntry>,
+    computed_sidecars: &mut Vec<LayerSidecarEntry>,
 ) -> Result<(), CompilerError> {
     let level_plan = &binding_plan.levels[lvl_idx];
     // governor-bounded sort: in-memory fast path when the page footprint
@@ -65,6 +67,7 @@ pub(super) async fn flush_one_page(
         layer_plans,
         class_sidecars,
         label_sidecars,
+        computed_sidecars,
     )
     .await?;
     tracing::info!(
@@ -218,10 +221,20 @@ pub(crate) async fn emit_layer_sidecars(
     layers: &[&LayerPlan],
     out_class: &mut Vec<LayerSidecarEntry>,
     out_label: &mut Vec<LayerSidecarEntry>,
+    out_computed: &mut Vec<LayerSidecarEntry>,
 ) -> Result<(), CompilerError> {
     for layer in layers {
         let mut assignments: Vec<(u32, u16)> = Vec::with_capacity(rows.len());
         let mut labels: Vec<LabelCandidate> = Vec::new();
+        // per-feature resolved computed fills for this layer, ascending by slot
+        // (the loop walks `rows` in slot order so the natural push order
+        // satisfies the codec's invariant). only one computed fill per slot is
+        // permitted in v1; the helper `resolve_computed_fill` enforces it.
+        let mut computed_fill: Vec<(u32, [u8; 4])> = Vec::new();
+        let layer_has_computed_fill = layer
+            .classes
+            .iter()
+            .any(|c| c.fill_passes.iter().any(|f| matches!(f, Some(FillSpec::Computed(_)))));
 
         let when_clauses: Vec<Option<mars_expr::Expr>> = layer.classes.iter().map(|c| c.when.clone()).collect();
         let LayerStyleRefs {
@@ -274,6 +287,12 @@ pub(crate) async fn emit_layer_sidecars(
             let class_idx = assign_class(&when_clauses, &attrs);
             if let Some(idx) = class_idx {
                 assignments.push((slot_u32, idx));
+                if layer_has_computed_fill
+                    && let Some(class) = layer.classes.get(idx as usize)
+                    && let Some(rgba) = resolve_computed_fill(layer, class, &attrs, r.feature.user_id)?
+                {
+                    computed_fill.push((slot_u32, rgba));
+                }
             }
             if let Some(spec) = label_spec_for(class_idx)
                 && let Some(c) = emit_label_candidate(
@@ -355,6 +374,25 @@ pub(crate) async fn emit_layer_sidecars(
             deps.store.put(&label_obj, label_bytes).await?;
             out_label.push(label_entry);
         }
+
+        // emit a ComputedAttrs sidecar only when at least one feature on this
+        // page resolved a computed fill. keeps literal-only layouts byte-
+        // identical to pre-B2 artifacts.
+        if !computed_fill.is_empty() {
+            let bytes = build_computed_attrs_artifact(&computed_fill, page.spatial_bbox)?;
+            let hash = compute_content_hash(&bytes);
+            let size = bytes.len() as u64;
+            let entry = LayerSidecarEntry {
+                layer_id: layer.layer_id.clone(),
+                page_key: page.key.clone(),
+                content_hash: hash,
+                size_bytes: size,
+                kind: LayerSidecarKind::ComputedAttrs,
+            };
+            let obj = entry.object_key()?;
+            deps.store.put(&obj, bytes).await?;
+            out_computed.push(entry);
+        }
     }
     Ok(())
 }
@@ -427,6 +465,63 @@ fn build_label_artifact(labels: &[LabelCandidate], page_bbox: Bbox) -> Result<By
         .set_bbox(page_bbox)
         .set_feature_count(labels.len() as u64);
     writer.finish().map_err(CompilerError::from)
+}
+
+fn build_computed_attrs_artifact(items: &[(u32, [u8; 4])], page_bbox: Bbox) -> Result<Bytes, CompilerError> {
+    let mut writer = ArtifactWriter::new(ArtifactKind::Layer);
+    writer
+        .add_computed_fill(items)
+        .set_bbox(page_bbox)
+        .set_feature_count(items.len() as u64);
+    writer.finish().map_err(CompilerError::from)
+}
+
+// evaluate at most one `FillSpec::Computed` pass on the class against the
+// supplied row attrs and return the resolved rgba. multiple computed-fill
+// passes on the same class trip `ComputedFillMultiPass` (deferred to B5).
+fn resolve_computed_fill(
+    layer: &LayerPlan,
+    class: &crate::plan::ClassPlan,
+    attrs: &RowAttrs<'_>,
+    feature_id: u64,
+) -> Result<Option<[u8; 4]>, CompilerError> {
+    let mut found: Option<&mars_expr::ValueExpr> = None;
+    for fill in class.fill_passes.iter().flatten() {
+        if let FillSpec::Computed(expr) = fill {
+            if found.is_some() {
+                return Err(CompilerError::ComputedFillMultiPass {
+                    layer: layer.layer_id.as_str().to_owned(),
+                    class: class.name.clone(),
+                });
+            }
+            found = Some(expr);
+        }
+    }
+    let Some(expr) = found else { return Ok(None) };
+    let literal = mars_expr::eval_value(expr, attrs).map_err(|source| CompilerError::ComputedFillEval {
+        layer: layer.layer_id.as_str().to_owned(),
+        class: class.name.clone(),
+        feature_id,
+        source,
+    })?;
+    let colour = literal_to_colour(literal).map_err(|detail| CompilerError::ComputedFillType {
+        layer: layer.layer_id.as_str().to_owned(),
+        class: class.name.clone(),
+        feature_id,
+        detail,
+    })?;
+    Ok(Some([colour.r, colour.g, colour.b, colour.a]))
+}
+
+// computed fills resolve to a literal; accept colour strings and reject
+// non-string / unparseable values with a stable detail message so the typed
+// CompilerError carries enough context for diagnostics.
+fn literal_to_colour(lit: mars_expr::Literal) -> Result<Colour, String> {
+    use std::str::FromStr;
+    match lit {
+        mars_expr::Literal::String(s) => Colour::from_str(&s).map_err(|e| format!("invalid colour `{s}`: {e}")),
+        other => Err(format!("expected colour string, got {other:?}")),
+    }
 }
 
 #[cfg(test)]

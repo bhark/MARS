@@ -299,6 +299,21 @@ fn merge(prior: &Manifest, outcome: &mars_compiler::render::RebuildOutcome, next
         .collect();
     label_sidecars.extend(outcome.replacement_label_sidecars.iter().cloned());
 
+    let mut computed_sidecars: Vec<LayerSidecarEntry> = prior
+        .computed_sidecars
+        .iter()
+        .filter(|s| {
+            let k = (s.layer_id.clone(), s.page_key.clone());
+            !outcome
+                .replacement_computed_sidecars
+                .iter()
+                .any(|r| r.layer_id == s.layer_id && r.page_key == s.page_key)
+                && !outcome.dropped_computed_sidecars.contains(&k)
+        })
+        .cloned()
+        .collect();
+    computed_sidecars.extend(outcome.replacement_computed_sidecars.iter().cloned());
+
     let refreshed: std::collections::HashSet<BindingId> = outcome
         .refreshed_bindings
         .iter()
@@ -321,6 +336,7 @@ fn merge(prior: &Manifest, outcome: &mars_compiler::render::RebuildOutcome, next
         pages,
         class_sidecars,
         label_sidecars,
+        computed_sidecars,
         style_artifact: prior.style_artifact.clone(),
         image_artifact: prior.image_artifact.clone(),
         raster_layers: prior.raster_layers.clone(),

@@ -203,6 +203,7 @@ where
         pages,
         class_sidecars,
         label_sidecars: Vec::new(),
+        computed_sidecars: Vec::new(),
         style_artifact: None,
         image_artifact: None,
         raster_layers: Vec::new(),

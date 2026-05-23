@@ -168,12 +168,14 @@ fn assemble_manifest(
     let mut pages_meta: Vec<PageEntry> = Vec::new();
     let mut class_sidecars: Vec<LayerSidecarEntry> = Vec::new();
     let mut label_sidecars: Vec<LayerSidecarEntry> = Vec::new();
+    let mut computed_sidecars: Vec<LayerSidecarEntry> = Vec::new();
 
     for mut out in outputs {
         bindings_meta.push(out.meta);
         pages_meta.append(&mut out.pages);
         class_sidecars.append(&mut out.class_sidecars);
         label_sidecars.append(&mut out.label_sidecars);
+        computed_sidecars.append(&mut out.computed_sidecars);
     }
 
     bindings_meta.sort_by(|a, b| a.binding_id.as_str().cmp(b.binding_id.as_str()));
@@ -197,6 +199,7 @@ fn assemble_manifest(
     };
     class_sidecars.sort_by(sidecar_cmp);
     label_sidecars.sort_by(sidecar_cmp);
+    computed_sidecars.sort_by(sidecar_cmp);
 
     let dimension_metadata = build_dimension_metadata(bootstrap, &pages_meta);
 
@@ -209,6 +212,7 @@ fn assemble_manifest(
         pages: pages_meta,
         class_sidecars,
         label_sidecars,
+        computed_sidecars,
         style_artifact: None,
         image_artifact: None,
         raster_layers: bootstrap.raster_layers.clone(),

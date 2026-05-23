@@ -268,6 +268,7 @@ async fn execute_rebalance_one_binding(
                     .await?;
                     let mut class_acc = Vec::new();
                     let mut label_acc = Vec::new();
+                    let mut computed_acc = Vec::new();
                     emit_layer_sidecars(
                         deps,
                         level_plan,
@@ -277,11 +278,13 @@ async fn execute_rebalance_one_binding(
                         &layer_plans,
                         &mut class_acc,
                         &mut label_acc,
+                        &mut computed_acc,
                     )
                     .await?;
                     outcome.replacement_pages.push(entry);
                     outcome.replacement_class_sidecars.append(&mut class_acc);
                     outcome.replacement_label_sidecars.append(&mut label_acc);
+                    outcome.replacement_computed_sidecars.append(&mut computed_acc);
                 }
             }
             RebalanceOp::Merge { left, right } => {
@@ -359,6 +362,7 @@ async fn execute_rebalance_one_binding(
                 .await?;
                 let mut class_acc = Vec::new();
                 let mut label_acc = Vec::new();
+                let mut computed_acc = Vec::new();
                 emit_layer_sidecars(
                     deps,
                     level_plan,
@@ -368,11 +372,13 @@ async fn execute_rebalance_one_binding(
                     &layer_plans,
                     &mut class_acc,
                     &mut label_acc,
+                    &mut computed_acc,
                 )
                 .await?;
                 outcome.replacement_pages.push(entry);
                 outcome.replacement_class_sidecars.append(&mut class_acc);
                 outcome.replacement_label_sidecars.append(&mut label_acc);
+                outcome.replacement_computed_sidecars.append(&mut computed_acc);
             }
         }
     }
@@ -389,6 +395,15 @@ fn drop_page_with_sidecars(page: &mars_types::PageKey, layer_plans: &[&LayerPlan
         if layer.label.is_some() {
             outcome
                 .dropped_label_sidecars
+                .push((layer.layer_id.clone(), page.clone()));
+        }
+        if layer.classes.iter().any(|c| {
+            c.fill_passes
+                .iter()
+                .any(|f| matches!(f, Some(mars_style::FillSpec::Computed(_))))
+        }) {
+            outcome
+                .dropped_computed_sidecars
                 .push((layer.layer_id.clone(), page.clone()));
         }
     }

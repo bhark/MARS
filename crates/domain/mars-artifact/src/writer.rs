@@ -4,7 +4,7 @@ use bytes::Bytes;
 use mars_types::{Bbox, ContentHash};
 
 use crate::{
-    ArtifactError, ArtifactKind, FORMAT_VERSION, MAGIC, SectionKind, attrs, class_assignment,
+    ArtifactError, ArtifactKind, FORMAT_VERSION, MAGIC, SectionKind, attrs, class_assignment, computed_attrs,
     generated::mars::artifact as fb,
     geometry::{self, FeatureGeom},
     label_candidates::{self, LabelCandidate},
@@ -37,6 +37,7 @@ pub struct ArtifactWriter {
     pending_class_assignment: Option<Vec<(u32, u16)>>,
     pending_label_candidates: Option<Vec<LabelCandidate>>,
     pending_attributes: Option<Vec<(u32, Vec<u8>)>>,
+    pending_computed_fill: Option<Vec<(u32, [u8; 4])>>,
 }
 
 impl ArtifactWriter {
@@ -52,6 +53,7 @@ impl ArtifactWriter {
             pending_class_assignment: None,
             pending_label_candidates: None,
             pending_attributes: None,
+            pending_computed_fill: None,
         }
     }
 
@@ -97,6 +99,14 @@ impl ArtifactWriter {
 
     pub fn add_label_candidates(&mut self, items: &[LabelCandidate]) -> &mut Self {
         self.pending_label_candidates = Some(items.to_vec());
+        self
+    }
+
+    /// Stage a computed-attrs section carrying per-feature resolved fill
+    /// colours. Items must be ascending by slot; the encoder revalidates and
+    /// surfaces errors through `finish()`.
+    pub fn add_computed_fill(&mut self, items: &[(u32, [u8; 4])]) -> &mut Self {
+        self.pending_computed_fill = Some(items.to_vec());
         self
     }
 
@@ -171,6 +181,10 @@ impl ArtifactWriter {
             let refs: Vec<(u32, &[u8])> = rows.iter().map(|(idx, p)| (*idx, p.as_slice())).collect();
             let bytes = attrs::encode_attributes_section(&refs)?;
             self.sections.push((SectionKind::Attributes.as_u16(), bytes));
+        }
+        if let Some(items) = self.pending_computed_fill.take() {
+            let bytes = computed_attrs::encode_computed_fill(&items)?;
+            self.sections.push((SectionKind::ComputedAttrs.as_u16(), bytes));
         }
 
         // reject duplicate sections (e.g. caller staged geometry via

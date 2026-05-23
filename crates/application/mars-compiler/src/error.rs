@@ -205,6 +205,53 @@ pub enum CompilerError {
         /// Class-assignment slot count.
         class: usize,
     },
+    /// A class with a computed (`FillSpec::Computed`) fill failed to evaluate
+    /// its expression against a row. Surfaces config / data errors that would
+    /// otherwise silently degrade the rendered fill at runtime. Includes the
+    /// layer / class / feature identifiers and the underlying expression
+    /// error for diagnosis.
+    #[error("computed fill eval failed: layer {layer} class {class} feature {feature_id}: {source}")]
+    ComputedFillEval {
+        /// Affected layer.
+        layer: String,
+        /// Affected class.
+        class: String,
+        /// Affected feature's user id.
+        feature_id: u64,
+        /// Underlying expression evaluation error.
+        #[source]
+        source: mars_expr::ExprError,
+    },
+    /// A class declares more than one pass with a computed fill on the same
+    /// feature. v1 of the `ComputedAttrs` section carries one rgba per slot;
+    /// supporting per-pass values is B5. Surfaces as a typed compile error
+    /// so misconfigurations are caught at bake time rather than producing a
+    /// silently-wrong sidecar.
+    #[error(
+        "class {class} on layer {layer} has more than one pass with a computed fill; \
+         v1 sidecar supports one computed fill per feature slot"
+    )]
+    ComputedFillMultiPass {
+        /// Affected layer.
+        layer: String,
+        /// Affected class.
+        class: String,
+    },
+    /// A computed fill expression evaluated to a value that could not be
+    /// interpreted as a colour string. Caller-facing: the config used a
+    /// `categorize`/`recode`/`interpolate` whose outputs were not all colour
+    /// strings.
+    #[error("computed fill produced a non-colour value: layer {layer} class {class} feature {feature_id}: {detail}")]
+    ComputedFillType {
+        /// Affected layer.
+        layer: String,
+        /// Affected class.
+        class: String,
+        /// Affected feature's user id.
+        feature_id: u64,
+        /// Stable short detail describing the type mismatch.
+        detail: String,
+    },
     /// Bitmap pack assembly failed - either the configured `images_dir` is
     /// missing while a style references an image, the file for a named
     /// image is missing or unreadable, or the artifact codec rejected the

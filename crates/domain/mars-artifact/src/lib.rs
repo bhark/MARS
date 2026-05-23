@@ -28,6 +28,7 @@ mod generated {
 
 pub mod attrs;
 mod class_assignment;
+mod computed_attrs;
 mod geometry;
 mod hash;
 mod image_resources;
@@ -44,6 +45,7 @@ pub use attrs::{
     AttrError, AttrValue, AttributesSection, MAX_ROW_BYTES, decode_row, encode_attributes_section, encode_row,
 };
 pub use class_assignment::{decode_class_assignment, encode_class_assignment};
+pub use computed_attrs::{decode_computed_fill, encode_computed_fill};
 pub use geometry::{
     Coord, FeatureGeom, FeatureIndexEntry, FeatureIndexIter, FeatureWriter, GeomKind, GeomPayloadBuilder, GeomType,
     GeomVisitor, GeometryPayload, decode_geometry_at_slots, decode_geometry_payload, decode_geometry_payload_filtered,
@@ -94,6 +96,11 @@ pub enum SectionKind {
     StyleRefs = 0x06,
     SpatialIndex = 0x07,
     ImageResources = 0x08,
+    /// per-feature style values the compiler resolved by evaluating a
+    /// `mars_expr::ValueExpr` against each row. v1 carries fill colour only;
+    /// other attribute kinds (stroke, stroke_width, opacity) extend additively
+    /// either as their own sections or as additional payload bytes.
+    ComputedAttrs = 0x09,
 }
 
 /// artifact role at the container level. mirrors the planus enum but lives in

@@ -34,6 +34,7 @@ struct BindingOutputBuilder<'a> {
     levels_pages: Vec<Vec<PageEntry>>,
     class_sidecars: Vec<LayerSidecarEntry>,
     label_sidecars: Vec<LayerSidecarEntry>,
+    computed_sidecars: Vec<LayerSidecarEntry>,
 }
 
 impl<'a> BindingOutputBuilder<'a> {
@@ -45,6 +46,7 @@ impl<'a> BindingOutputBuilder<'a> {
             levels_pages,
             class_sidecars: Vec::new(),
             label_sidecars: Vec::new(),
+            computed_sidecars: Vec::new(),
         }
     }
 
@@ -76,12 +78,25 @@ impl<'a> BindingOutputBuilder<'a> {
             &mut self.levels_pages,
             &mut self.class_sidecars,
             &mut self.label_sidecars,
+            &mut self.computed_sidecars,
         )
         .await
     }
 
-    fn into_parts(self) -> (Vec<Vec<PageEntry>>, Vec<LayerSidecarEntry>, Vec<LayerSidecarEntry>) {
-        (self.levels_pages, self.class_sidecars, self.label_sidecars)
+    fn into_parts(
+        self,
+    ) -> (
+        Vec<Vec<PageEntry>>,
+        Vec<LayerSidecarEntry>,
+        Vec<LayerSidecarEntry>,
+        Vec<LayerSidecarEntry>,
+    ) {
+        (
+            self.levels_pages,
+            self.class_sidecars,
+            self.label_sidecars,
+            self.computed_sidecars,
+        )
     }
 }
 
@@ -124,6 +139,7 @@ pub async fn rebuild_binding_from_plan<'a>(
             pages: Vec::new(),
             class_sidecars: Vec::new(),
             label_sidecars: Vec::new(),
+            computed_sidecars: Vec::new(),
         });
     }
     if binding_plan.levels.len() != page_plan.levels.len() {
@@ -307,7 +323,7 @@ pub async fn rebuild_binding_from_plan<'a>(
 
     acc.verify_complete()?;
 
-    let (mut levels_pages, class_sidecars, label_sidecars) = builder.into_parts();
+    let (mut levels_pages, class_sidecars, label_sidecars, computed_sidecars) = builder.into_parts();
 
     // build per-level metadata in plan order, restoring the level summary
     // events that the per-level loop used to emit.
@@ -376,6 +392,7 @@ pub async fn rebuild_binding_from_plan<'a>(
         pages: all_pages,
         class_sidecars,
         label_sidecars,
+        computed_sidecars,
     };
     let spill_metrics = spill.metrics();
     tracing::info!(
@@ -385,6 +402,7 @@ pub async fn rebuild_binding_from_plan<'a>(
         pages = output.pages.len(),
         class_sidecars = output.class_sidecars.len(),
         label_sidecars = output.label_sidecars.len(),
+        computed_sidecars = output.computed_sidecars.len(),
         spill_triggered = spill_metrics.triggered,
         spill_bytes_written = spill_metrics.bytes_written,
         spill_bytes_read = spill_metrics.bytes_read,

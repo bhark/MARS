@@ -29,6 +29,7 @@ fn layer_with_classes(name: &str, when_exprs: &[Option<&str>]) -> crate::plan::L
             when: w.map(|s| mars_expr::parse(s).unwrap()),
             style_ref: format!("{name}__c{i}"),
             label: None,
+            fill_passes: Vec::new(),
         })
         .collect();
     crate::plan::LayerPlan {
@@ -180,4 +181,112 @@ fn style_refs_layout_only_layer_label_keeps_today_layout() {
     assert_eq!(refs.style_refs_full.len(), 3);
     assert_eq!(refs.class_label_indices, vec![None, None]);
     assert_eq!(refs.layer_label_index, Some(2));
+}
+
+fn categorize_fill_expr() -> mars_style::FillSpec {
+    // categorize(value, 100, "#ff0000", "#0000ff") -> red when value < 100,
+    // blue otherwise. mirrors the plan's fixture for B2.
+    let value_expr = mars_expr::parse_value("value").unwrap();
+    mars_style::FillSpec::Computed(mars_expr::ValueExpr::Categorize {
+        value: Box::new(value_expr),
+        breaks: vec![(
+            mars_expr::Literal::Int(100),
+            mars_expr::Literal::String("#ff0000".into()),
+        )],
+        default: mars_expr::Literal::String("#0000ff".into()),
+    })
+}
+
+fn row_with(user_id: u64, value: i64) -> KeyedRow {
+    KeyedRow {
+        feature: FeatureGeom {
+            user_id,
+            bbox: [0.0, 0.0, 1.0, 1.0],
+            geom: mars_artifact::GeomKind::Point((0.0, 0.0)),
+        },
+        attrs: Arc::new(vec![("value".into(), AttrValue::Int(value))]),
+        geom_bytes_estimate: 16,
+        key: HilbertKey::new(user_id),
+        row_fingerprint: user_id,
+    }
+}
+
+#[test]
+fn resolve_computed_fill_categorize_picks_default_above_threshold() {
+    let mut layer = layer_with_classes("c", &[None]);
+    layer.classes[0].fill_passes = vec![Some(categorize_fill_expr())];
+    let row = row_with(1, 200);
+    let attrs = crate::class_eval::RowAttrs::new(row.attrs.as_ref());
+    let rgba = super::resolve_computed_fill(&layer, &layer.classes[0], &attrs, row.feature.user_id)
+        .unwrap()
+        .unwrap();
+    // categorize: value=200 >= 100 → fall-through default "#0000ff" (blue).
+    // wait: the categorize semantics: "return the first output o_i whose
+    // threshold satisfies `value < t_i`". value=200 fails (200 < 100), so
+    // we fall through to default = blue.
+    assert_eq!(rgba, [0x00, 0x00, 0xff, 0xff]);
+}
+
+#[test]
+fn resolve_computed_fill_categorize_picks_break_below_threshold() {
+    let mut layer = layer_with_classes("c", &[None]);
+    layer.classes[0].fill_passes = vec![Some(categorize_fill_expr())];
+    let row = row_with(2, 50);
+    let attrs = crate::class_eval::RowAttrs::new(row.attrs.as_ref());
+    let rgba = super::resolve_computed_fill(&layer, &layer.classes[0], &attrs, row.feature.user_id)
+        .unwrap()
+        .unwrap();
+    // value=50 < 100 → red
+    assert_eq!(rgba, [0xff, 0x00, 0x00, 0xff]);
+}
+
+#[test]
+fn resolve_computed_fill_returns_none_for_literal_only_class() {
+    let mut layer = layer_with_classes("c", &[None]);
+    layer.classes[0].fill_passes = vec![Some(mars_style::FillSpec::Literal(mars_style::FillPaint::Solid(
+        mars_style::Colour::rgb(1, 2, 3),
+    )))];
+    let row = row_with(1, 0);
+    let attrs = crate::class_eval::RowAttrs::new(row.attrs.as_ref());
+    let out = super::resolve_computed_fill(&layer, &layer.classes[0], &attrs, row.feature.user_id).unwrap();
+    assert!(out.is_none());
+}
+
+#[test]
+fn resolve_computed_fill_rejects_two_computed_passes() {
+    let mut layer = layer_with_classes("c", &[None]);
+    layer.classes[0].fill_passes = vec![Some(categorize_fill_expr()), Some(categorize_fill_expr())];
+    let row = row_with(1, 0);
+    let attrs = crate::class_eval::RowAttrs::new(row.attrs.as_ref());
+    let err = super::resolve_computed_fill(&layer, &layer.classes[0], &attrs, row.feature.user_id).unwrap_err();
+    assert!(matches!(err, CompilerError::ComputedFillMultiPass { .. }));
+}
+
+#[test]
+fn computed_fill_sidecar_byte_layout_matches_codec() {
+    // accumulate two computed fills, encode via add_computed_fill, decode,
+    // assert the (slot, rgba) pairs round-trip exactly.
+    let layer = {
+        let mut l = layer_with_classes("c", &[None]);
+        l.classes[0].fill_passes = vec![Some(categorize_fill_expr())];
+        l
+    };
+    let class = &layer.classes[0];
+
+    let mut accum: Vec<(u32, [u8; 4])> = Vec::new();
+    for (slot, val) in [(0u32, 50i64), (1, 200)] {
+        let row = row_with(u64::from(slot), val);
+        let attrs = crate::class_eval::RowAttrs::new(row.attrs.as_ref());
+        let rgba = super::resolve_computed_fill(&layer, class, &attrs, row.feature.user_id)
+            .unwrap()
+            .unwrap();
+        accum.push((slot, rgba));
+    }
+    assert_eq!(
+        accum,
+        vec![(0, [0xff, 0x00, 0x00, 0xff]), (1, [0x00, 0x00, 0xff, 0xff])]
+    );
+    let bytes = mars_artifact::encode_computed_fill(&accum).unwrap();
+    let back = mars_artifact::decode_computed_fill(&bytes).unwrap();
+    assert_eq!(back, accum);
 }

@@ -33,6 +33,13 @@ pub(crate) fn merge_manifest(
         outcome.dropped_class_sidecars.iter().cloned().collect();
     let dropped_label_keys: std::collections::HashSet<(mars_types::LayerId, mars_types::PageKey)> =
         outcome.dropped_label_sidecars.iter().cloned().collect();
+    let replacement_computed_keys: std::collections::HashSet<(mars_types::LayerId, mars_types::PageKey)> = outcome
+        .replacement_computed_sidecars
+        .iter()
+        .map(|s| (s.layer_id.clone(), s.page_key.clone()))
+        .collect();
+    let dropped_computed_keys: std::collections::HashSet<(mars_types::LayerId, mars_types::PageKey)> =
+        outcome.dropped_computed_sidecars.iter().cloned().collect();
 
     // pages: keep prior pages whose key isn't replaced/dropped, then append
     // replacements.
@@ -76,6 +83,17 @@ pub(crate) fn merge_manifest(
         .collect::<Vec<_>>();
     label_sidecars.extend(outcome.replacement_label_sidecars.iter().cloned());
 
+    let mut computed_sidecars = prior
+        .computed_sidecars
+        .iter()
+        .filter(|s| {
+            let k = (s.layer_id.clone(), s.page_key.clone());
+            !replacement_computed_keys.contains(&k) && !dropped_computed_keys.contains(&k)
+        })
+        .cloned()
+        .collect::<Vec<_>>();
+    computed_sidecars.extend(outcome.replacement_computed_sidecars.iter().cloned());
+
     // bindings: replace touched ones, then refresh hilbert_range_table per
     // level via render::recompute_level_metadata.
     let refreshed_ids: std::collections::HashSet<BindingId> = outcome
@@ -106,6 +124,7 @@ pub(crate) fn merge_manifest(
         pages,
         class_sidecars,
         label_sidecars,
+        computed_sidecars,
         style_artifact: prior.style_artifact.clone(),
         image_artifact: prior.image_artifact.clone(),
         raster_layers: prior.raster_layers.clone(),

@@ -101,6 +101,15 @@ pub(super) async fn rebuild_page_set(
                             .dropped_label_sidecars
                             .push((layer.layer_id.clone(), page_key.clone()));
                     }
+                    if layer.classes.iter().any(|c| {
+                        c.fill_passes
+                            .iter()
+                            .any(|f| matches!(f, Some(mars_style::FillSpec::Computed(_))))
+                    }) {
+                        outcome
+                            .dropped_computed_sidecars
+                            .push((layer.layer_id.clone(), page_key.clone()));
+                    }
                 }
                 continue;
             }
@@ -117,6 +126,7 @@ pub(super) async fn rebuild_page_set(
             .await?;
             let mut class_acc: Vec<LayerSidecarEntry> = Vec::new();
             let mut label_acc: Vec<LayerSidecarEntry> = Vec::new();
+            let mut computed_acc: Vec<LayerSidecarEntry> = Vec::new();
             emit_layer_sidecars(
                 deps,
                 level_plan,
@@ -126,11 +136,13 @@ pub(super) async fn rebuild_page_set(
                 layer_plans,
                 &mut class_acc,
                 &mut label_acc,
+                &mut computed_acc,
             )
             .await?;
             outcome.replacement_pages.push(page_entry);
             outcome.replacement_class_sidecars.append(&mut class_acc);
             outcome.replacement_label_sidecars.append(&mut label_acc);
+            outcome.replacement_computed_sidecars.append(&mut computed_acc);
         }
     }
     Ok(())

@@ -4,7 +4,7 @@
 
 use mars_config::{Config, LabelStyleAttach, Layer as CfgLayer};
 use mars_expr::{parse, parse_template};
-use mars_style::{LabelStyle, default_placement};
+use mars_style::{FillSpec, LabelStyle, Style, default_placement};
 use mars_types::{BindingId, DimensionDeclaration, LayerId};
 
 use super::error::PlanError;
@@ -30,6 +30,7 @@ pub(super) fn build_layer_plan(cfg: &Config, layer: &CfgLayer, binding_id: &Bind
                 format!("{layer}__{class}", layer = layer.name, class = class.name)
             }
         };
+        let fill_passes = class_fill_passes(cfg, &class.style);
         let label = class
             .label
             .as_ref()
@@ -47,6 +48,7 @@ pub(super) fn build_layer_plan(cfg: &Config, layer: &CfgLayer, binding_id: &Bind
             when,
             style_ref,
             label,
+            fill_passes,
         });
     }
 
@@ -106,6 +108,25 @@ fn build_label_plan(
         text: template,
         placement,
     })
+}
+
+// per-pass fill specs lifted from a class's geometry style. Ref entries
+// resolve through `cfg.styles`; an unresolved Ref returns an empty vec since
+// config validation is responsible for surfacing the dangling ref, and the
+// pass-2 emit path treats an empty fill_passes the same as "no computed
+// fills on this class".
+fn class_fill_passes(cfg: &Config, style: &mars_config::ClassStyle) -> Vec<Option<FillSpec>> {
+    let extract = |s: &Style| -> Option<FillSpec> { s.fill.clone() };
+    match style {
+        mars_config::ClassStyle::Inline(s) => vec![extract(s)],
+        mars_config::ClassStyle::Passes { passes } => passes.iter().map(extract).collect(),
+        mars_config::ClassStyle::Ref { name } => cfg
+            .styles
+            .get(name)
+            .and_then(|e| e.as_geometry_passes())
+            .map(|passes| passes.iter().map(extract).collect())
+            .unwrap_or_default(),
+    }
 }
 
 fn resolve_label_style(

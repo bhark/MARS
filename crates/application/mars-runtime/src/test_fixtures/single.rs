@@ -270,6 +270,7 @@ pub async fn build_fixture_with(opts: FixtureOptions) -> Fixture {
         pages: vec![page_entry],
         class_sidecars: vec![class_entry],
         label_sidecars: vec![label_entry],
+        computed_sidecars: vec![],
         style_artifact: None,
         image_artifact: None,
         raster_layers: Vec::new(),

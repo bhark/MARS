@@ -88,6 +88,12 @@ pub struct ClassPlan {
     pub when: Option<Expr>,
     pub style_ref: String,
     pub label: Option<LayerLabelPlan>,
+    /// per-pass fill specs lifted from the class's geometry style so the
+    /// pass-2 flush can evaluate `FillSpec::Computed` against each feature's
+    /// attributes without re-walking the config. one entry per pass in
+    /// declared order; `None` when the pass has no fill or no class style was
+    /// resolvable (e.g. unresolved `Ref` - covered by config validation).
+    pub fill_passes: Vec<Option<mars_style::FillSpec>>,
 }
 
 /// Pre-parsed label spec. `text` is the parsed template; `placement` is the

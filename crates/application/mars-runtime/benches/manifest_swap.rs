@@ -113,6 +113,7 @@ fn synth_manifest(base: &Manifest, base_bindings: &[BindingId], pages_per_bindin
         // them empty stays valid and isolates the page-index build cost.
         class_sidecars: Vec::new(),
         label_sidecars: Vec::new(),
+        computed_sidecars: Vec::new(),
         style_artifact: None,
         image_artifact: None,
         raster_layers: Vec::new(),

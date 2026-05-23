@@ -163,6 +163,11 @@ pub struct PageEntry {
 pub enum LayerSidecarKind {
     Class,
     Label,
+    /// per-feature computed style attributes (fill, stroke, ...) baked at
+    /// compile time. emitted only when at least one class on the layer has a
+    /// `FillSpec::Computed` style attribute; absent otherwise so the common
+    /// literal-only case stays byte-identical to pre-B2 layouts.
+    ComputedAttrs,
 }
 
 impl LayerSidecarKind {
@@ -172,6 +177,7 @@ impl LayerSidecarKind {
         match self {
             Self::Class => "cls",
             Self::Label => "lbl",
+            Self::ComputedAttrs => "cmp",
         }
     }
 }

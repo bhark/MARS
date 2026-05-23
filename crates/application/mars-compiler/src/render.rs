@@ -56,6 +56,11 @@ pub struct RebuildOutcome {
     pub dropped_class_sidecars: Vec<(mars_types::LayerId, mars_types::PageKey)>,
     /// Label sidecars dropped because their page is now empty.
     pub dropped_label_sidecars: Vec<(mars_types::LayerId, mars_types::PageKey)>,
+    /// Computed-attrs sidecars rewritten this cycle. Only present when at
+    /// least one class on the affected layer carries a `FillSpec::Computed`.
+    pub replacement_computed_sidecars: Vec<LayerSidecarEntry>,
+    /// Computed-attrs sidecars dropped because their page is now empty.
+    pub dropped_computed_sidecars: Vec<(mars_types::LayerId, mars_types::PageKey)>,
     /// Refreshed binding metadata (level table + new page-membership
     /// sidecar reference). One entry per binding touched by the cycle.
     pub refreshed_bindings: Vec<BindingMetadata>,
@@ -74,6 +79,10 @@ impl RebuildOutcome {
             .append(&mut other.replacement_label_sidecars);
         self.dropped_class_sidecars.append(&mut other.dropped_class_sidecars);
         self.dropped_label_sidecars.append(&mut other.dropped_label_sidecars);
+        self.replacement_computed_sidecars
+            .append(&mut other.replacement_computed_sidecars);
+        self.dropped_computed_sidecars
+            .append(&mut other.dropped_computed_sidecars);
         self.refreshed_bindings.append(&mut other.refreshed_bindings);
     }
 }
@@ -85,4 +94,5 @@ pub struct BindingOutput {
     pub pages: Vec<PageEntry>,
     pub class_sidecars: Vec<LayerSidecarEntry>,
     pub label_sidecars: Vec<LayerSidecarEntry>,
+    pub computed_sidecars: Vec<LayerSidecarEntry>,
 }

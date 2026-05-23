@@ -50,6 +50,7 @@ fn manifest_with(pages: Vec<PageEntry>, bindings: Vec<BindingMetadata>) -> Manif
         pages,
         class_sidecars: vec![],
         label_sidecars: vec![],
+        computed_sidecars: vec![],
         style_artifact: None,
         image_artifact: None,
         raster_layers: Vec::new(),
