@@ -11,9 +11,11 @@ pub mod formats;
 pub mod parse;
 pub mod public_url;
 pub mod tile_math;
+pub mod viewport;
 pub mod xml;
 
 pub use formats::{configured_formats, inject_default_format, negotiate_default_format};
 pub use parse::{Kvp, OwsParseError, nonempty, parse_kvp, parse_optional_u32, pct_decode, require};
 pub use public_url::PublicUrl;
+pub use viewport::{parse_bbox_4tuple, parse_bgcolor_hex, parse_dimension, parse_transparent_bool};
 pub use xml::{text_element, xml_err};

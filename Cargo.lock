@@ -3158,6 +3158,7 @@ name = "mars-ows-common"
 version = "0.0.0-dev"
 dependencies = [
  "mars-config",
+ "mars-style",
  "mars-types",
  "percent-encoding",
  "quick-xml 0.40.1",
