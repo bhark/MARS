@@ -288,9 +288,12 @@ on them yet:
   "bbox-crs reprojection deferred; must equal crs for now". Lifting this
   requires wiring a per-request reprojection step before the bbox lands in
   the `RenderPlan`.
-- **Subset / datetime / `filter` / `cql-filter`** query parameters. The WMS
-  surface ships `FILTER=` / `CQL_FILTER=`; the OGC API surface will adopt
-  the spec form when the `filter` conformance class lands.
+- **`subset=` interval subsetting**. Reserved-but-rejected; the OGC API -
+  Common Part 2 subsetting work has not yet landed in MARS. `datetime=` and
+  `elevation=` carry single instants/numbers (no intervals).
+- **`filter` / `cql-filter`** query parameters. The WMS surface ships
+  `FILTER=` / `CQL_FILTER=`; the OGC API surface will adopt the spec form
+  when the `filter` conformance class lands.
 - **Dataset-wide map** (`/ogc/maps/map`). Today every map is per-collection.
   Multi-collection composites await the same multi-layer plumbing the WMS
   surface already has but exposed under the dataset endpoint.
