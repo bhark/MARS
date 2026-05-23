@@ -16,6 +16,13 @@
 //! /ogc/tiles/collections/{id}/map/tiles/{tms}/{z}/{r}/{c}  rendered tile
 //! /ogc/tiles/tileMatrixSets                                TMS catalog
 //! /ogc/tiles/tileMatrixSets/{tms}                          TMS document (TMS 2.0)
+//! /ogc/maps/                                               OGC API - Maps 1.0 landing
+//! /ogc/maps/conformance                                    conformance declaration
+//! /ogc/maps/api                                            OpenAPI 3.0 document
+//! /ogc/maps/collections                                    collections list
+//! /ogc/maps/collections/{id}                               collection metadata
+//! /ogc/maps/collections/{id}/map                           rendered map (default style)
+//! /ogc/maps/collections/{id}/styles/{styleId}/map          rendered map (styled)
 //! /ogc/styles/                                             OGC API - Styles 1.0 landing
 //! /ogc/styles/conformance                                  conformance declaration
 //! /ogc/styles/api                                          OpenAPI 3.0 document
@@ -54,13 +61,16 @@ mod capabilities;
 mod capabilities_cache;
 mod config;
 mod errors;
+mod errors_ogc_maps;
 mod errors_ogc_styles;
 mod errors_ogc_tiles;
 mod handlers;
+mod handlers_ogc_maps;
 mod handlers_ogc_styles;
 mod handlers_ogc_tiles;
 mod metrics_only;
 mod middleware;
+mod ogc_maps_cache;
 mod ogc_styles_cache;
 mod ogc_tiles_cache;
 mod openapi;
@@ -70,6 +80,10 @@ mod trust;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_ogc_maps;
+#[cfg(test)]
+mod tests_ogc_maps_parity;
 #[cfg(test)]
 mod tests_ogc_styles;
 #[cfg(test)]
@@ -81,6 +95,7 @@ pub use capabilities_cache::{CapabilitiesBundle, CapabilitiesCache, RenderError,
 pub use config::{InterfacesConfig, ServerConfig};
 pub use errors::*;
 pub use handlers::*;
+pub use handlers_ogc_maps::*;
 pub use handlers_ogc_styles::*;
 pub use handlers_ogc_tiles::*;
 pub use metrics_only::serve_metrics_only;
@@ -110,6 +125,7 @@ pub fn router(
         wms: wms_cfg,
         wmts: wmts_cfg,
         ogc_tiles: ogc_tiles_cfg,
+        ogc_maps: ogc_maps_cfg,
         ogc_styles: ogc_styles_cfg,
         cors,
         gfi_templates,
@@ -122,7 +138,9 @@ pub fn router(
         wms_cfg: Arc::new(wms_cfg),
         wmts_cfg: Arc::new(wmts_cfg),
         ogc_tiles_config_etag_seed: ogc_tiles_cache::compute_etag_seed(&ogc_tiles_cfg),
+        ogc_maps_config_etag_seed: ogc_maps_cache::compute_etag_seed(&ogc_maps_cfg),
         ogc_tiles_cfg: Arc::new(ogc_tiles_cfg),
+        ogc_maps_cfg: Arc::new(ogc_maps_cfg),
         ogc_styles_cfg: Arc::new(ogc_styles_cfg),
         gfi_templates: Arc::new(gfi_templates),
         metrics,
@@ -157,6 +175,20 @@ pub fn router(
         .route(
             "/ogc/tiles/tileMatrixSets/{tms_id}",
             get(handle_ogc_tiles_tilematrixset),
+        )
+        .route("/ogc/maps", get(handle_ogc_maps_landing_redirect))
+        .route("/ogc/maps/", get(handle_ogc_maps_landing))
+        .route("/ogc/maps/conformance", get(handle_ogc_maps_conformance))
+        .route("/ogc/maps/api", get(handle_ogc_maps_openapi))
+        .route("/ogc/maps/collections", get(handle_ogc_maps_collections))
+        .route("/ogc/maps/collections/{collection_id}", get(handle_ogc_maps_collection))
+        .route(
+            "/ogc/maps/collections/{collection_id}/map",
+            get(handle_ogc_maps_get_map),
+        )
+        .route(
+            "/ogc/maps/collections/{collection_id}/styles/{style_id}/map",
+            get(handle_ogc_maps_get_map_styled),
         )
         .route("/ogc/styles", get(handle_ogc_styles_landing_redirect))
         .route("/ogc/styles/", get(handle_ogc_styles_landing))

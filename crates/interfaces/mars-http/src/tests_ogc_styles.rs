@@ -14,6 +14,7 @@ use axum::http::{Request, StatusCode, header};
 use axum::response::Response;
 use mars_config::Config;
 use mars_observability::Metrics;
+use mars_ogc_maps::OgcMapsConfig;
 use mars_ogc_styles::OgcStylesConfig;
 use mars_ogc_tiles::OgcTilesConfig;
 use mars_render_port::{Canvas, EncodeError, Encoder, ImageFormat as RenderImageFormat, Pixmap, RenderError, Renderer};
@@ -138,6 +139,22 @@ fn test_ogc_tiles_cfg() -> OgcTilesConfig {
     }
 }
 
+fn test_ogc_maps_cfg() -> OgcMapsConfig {
+    OgcMapsConfig {
+        enabled: false,
+        formats: vec![ImageFormat::Png],
+        default_format: None,
+        prefer_webp_when_accepted: false,
+        max_image_dimension: 8192,
+        max_pixels: 16_000_000,
+        max_bbox_coord: 1e9,
+        layer_policies: BTreeMap::new(),
+        layer_styles: BTreeMap::new(),
+        map_cache_max_age_seconds: 3600,
+        metadata_cache_max_age_seconds: 300,
+    }
+}
+
 fn enabled_ogc_styles_cfg() -> OgcStylesConfig {
     OgcStylesConfig {
         enabled: true,
@@ -209,6 +226,7 @@ fn router_loaded(ogc_styles_cfg: OgcStylesConfig, cfg: Config) -> Router {
             wms: test_wms_cfg(),
             wmts: test_wmts_cfg(),
             ogc_tiles: test_ogc_tiles_cfg(),
+            ogc_maps: test_ogc_maps_cfg(),
             ogc_styles: ogc_styles_cfg,
             cors: None,
             gfi_templates: GfiTemplates::default(),

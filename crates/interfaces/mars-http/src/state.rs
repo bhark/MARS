@@ -4,6 +4,7 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
 
 use mars_observability::Metrics;
+use mars_ogc_maps::OgcMapsConfig;
 use mars_ogc_styles::OgcStylesConfig;
 use mars_ogc_tiles::OgcTilesConfig;
 use mars_runtime::Runtime;
@@ -42,10 +43,14 @@ pub struct AppState {
     pub(crate) wmts_cfg: Arc<WmtsConfig>,
     pub(crate) ogc_tiles_cfg: Arc<OgcTilesConfig>,
     pub(crate) ogc_styles_cfg: Arc<OgcStylesConfig>,
+    pub(crate) ogc_maps_cfg: Arc<OgcMapsConfig>,
     /// Stable per-config component of every tile ETag. Combined with the
     /// runtime's current manifest version inside the tile handler. Set once
     /// at router construction.
     pub(crate) ogc_tiles_config_etag_seed: u64,
+    /// Stable per-config component of every map ETag. Combined with the
+    /// runtime's current manifest version inside the map handler.
+    pub(crate) ogc_maps_config_etag_seed: u64,
     pub(crate) gfi_templates: Arc<GfiTemplates>,
     pub(crate) metrics: Metrics,
     pub(crate) request_counter: Arc<AtomicU64>,

@@ -3,6 +3,7 @@
 //! next to the handlers themselves so route paths and response schemas
 //! stay co-located with the wire surface they document.
 
+use mars_ogc_maps::dto::map_query::GetMapQuery;
 use mars_ogc_styles::dto::style_metadata::{StyleLayerRef, StyleMetadata};
 use mars_ogc_styles::dto::styles_list::{StyleSummary, StylesList};
 use mars_ogc_tiles::dto::collections::{Collection, Collections, Extent, SpatialExtent};
@@ -14,6 +15,11 @@ use mars_ogc_tiles::dto::tilesets::{TileMatrixLimits, Tileset, TilesetSummary, T
 use utoipa::OpenApi;
 
 use crate::errors_ogc_tiles::ProblemDetails;
+use crate::handlers_ogc_maps::{
+    __path_handle_ogc_maps_collection, __path_handle_ogc_maps_collections, __path_handle_ogc_maps_conformance,
+    __path_handle_ogc_maps_get_map, __path_handle_ogc_maps_get_map_styled, __path_handle_ogc_maps_landing,
+    __path_handle_ogc_maps_openapi,
+};
 use crate::handlers_ogc_styles::{
     __path_handle_ogc_styles_conformance, __path_handle_ogc_styles_landing, __path_handle_ogc_styles_list,
     __path_handle_ogc_styles_openapi, __path_handle_ogc_styles_style_doc, __path_handle_ogc_styles_style_metadata,
@@ -96,3 +102,36 @@ pub(crate) struct OgcTilesApiDoc;
     ),
 )]
 pub(crate) struct OgcStylesApiDoc;
+
+#[derive(OpenApi)]
+#[openapi(
+    info(
+        title = "MARS OGC API - Maps",
+        version = env!("CARGO_PKG_VERSION"),
+        description = "OGC API - Maps 1.0 (Map Render) + OGC API - Common 1.0",
+    ),
+    paths(
+        handle_ogc_maps_landing,
+        handle_ogc_maps_conformance,
+        handle_ogc_maps_openapi,
+        handle_ogc_maps_collections,
+        handle_ogc_maps_collection,
+        handle_ogc_maps_get_map,
+        handle_ogc_maps_get_map_styled,
+    ),
+    components(schemas(
+        LandingPage,
+        ConformanceDeclaration,
+        Collection,
+        Collections,
+        Extent,
+        SpatialExtent,
+        GetMapQuery,
+        Link,
+        crate::errors_ogc_maps::ProblemDetails,
+    )),
+    tags(
+        (name = "maps", description = "OGC API - Maps endpoints"),
+    ),
+)]
+pub(crate) struct OgcMapsApiDoc;

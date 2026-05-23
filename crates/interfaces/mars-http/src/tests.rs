@@ -9,6 +9,7 @@ use axum::http::{Request, StatusCode, header};
 use axum::response::Response;
 use mars_config::CorsConfig;
 use mars_observability::Metrics;
+use mars_ogc_maps::OgcMapsConfig;
 use mars_ogc_styles::OgcStylesConfig;
 use mars_ogc_tiles::OgcTilesConfig;
 use mars_render_port::{Canvas, EncodeError, Encoder, ImageFormat as RenderImageFormat, Pixmap, RenderError, Renderer};
@@ -129,6 +130,7 @@ fn router_with_cors(cors: Option<CorsConfig>) -> Router {
             wms: test_wms_cfg(),
             wmts: test_wmts_cfg(),
             ogc_tiles: test_ogc_tiles_cfg(),
+            ogc_maps: test_ogc_maps_cfg(),
             ogc_styles: test_ogc_styles_cfg(),
             cors,
             gfi_templates: GfiTemplates::default(),
@@ -175,6 +177,22 @@ fn test_ogc_styles_cfg() -> OgcStylesConfig {
     OgcStylesConfig {
         enabled: false,
         exposed_styles: std::collections::BTreeSet::new(),
+        metadata_cache_max_age_seconds: 300,
+    }
+}
+
+fn test_ogc_maps_cfg() -> OgcMapsConfig {
+    OgcMapsConfig {
+        enabled: false,
+        formats: vec![ImageFormat::Png],
+        default_format: None,
+        prefer_webp_when_accepted: false,
+        max_image_dimension: 8192,
+        max_pixels: 16_000_000,
+        max_bbox_coord: 1e9,
+        layer_policies: std::collections::BTreeMap::new(),
+        layer_styles: std::collections::BTreeMap::new(),
+        map_cache_max_age_seconds: 3600,
         metadata_cache_max_age_seconds: 300,
     }
 }
@@ -479,6 +497,7 @@ async fn readyz_200_after_swap_state() {
             wms: test_wms_cfg(),
             wmts: test_wmts_cfg(),
             ogc_tiles: test_ogc_tiles_cfg(),
+            ogc_maps: test_ogc_maps_cfg(),
             ogc_styles: test_ogc_styles_cfg(),
             cors: None,
             gfi_templates: GfiTemplates::default(),
@@ -558,6 +577,7 @@ async fn wms_capabilities_reflects_swap() {
             wms: test_wms_cfg(),
             wmts: test_wmts_cfg(),
             ogc_tiles: test_ogc_tiles_cfg(),
+            ogc_maps: test_ogc_maps_cfg(),
             ogc_styles: test_ogc_styles_cfg(),
             cors: None,
             gfi_templates: GfiTemplates::default(),
@@ -1026,6 +1046,7 @@ async fn wms_capabilities_reflects_swap_for_v111() {
             wms: test_wms_cfg(),
             wmts: test_wmts_cfg(),
             ogc_tiles: test_ogc_tiles_cfg(),
+            ogc_maps: test_ogc_maps_cfg(),
             ogc_styles: test_ogc_styles_cfg(),
             cors: None,
             gfi_templates: GfiTemplates::default(),
@@ -1098,6 +1119,7 @@ fn router_with_wms_cfg(wms_cfg: WmsConfig) -> Router {
             wms: wms_cfg,
             wmts: test_wmts_cfg(),
             ogc_tiles: test_ogc_tiles_cfg(),
+            ogc_maps: test_ogc_maps_cfg(),
             ogc_styles: test_ogc_styles_cfg(),
             cors: None,
             gfi_templates: GfiTemplates::default(),
@@ -1122,6 +1144,7 @@ fn router_with_wmts_cfg(wmts_cfg: WmtsConfig) -> Router {
             wms: test_wms_cfg(),
             wmts: wmts_cfg,
             ogc_tiles: test_ogc_tiles_cfg(),
+            ogc_maps: test_ogc_maps_cfg(),
             ogc_styles: test_ogc_styles_cfg(),
             cors: None,
             gfi_templates: GfiTemplates::default(),
