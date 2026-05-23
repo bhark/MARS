@@ -413,7 +413,16 @@ pub async fn handle_ogc_tiles_get_tile(
         let plan = resolved.plan;
         let fmt = plan.format;
         // etag is request-deterministic: short-circuit before paying for render.
-        let etag = tile_etag(&state, &collection_id, &tms_id, &z, row_u, col_u, fmt);
+        let etag = tile_etag(
+            &state,
+            &collection_id,
+            &tms_id,
+            &z,
+            row_u,
+            col_u,
+            fmt,
+            &plan.overrides.dimensions,
+        );
         let max_age = state.ogc_tiles_cfg.tile_cache_max_age_seconds;
         if if_none_match_hits(&headers, &etag) {
             return not_modified_response(&etag, max_age);

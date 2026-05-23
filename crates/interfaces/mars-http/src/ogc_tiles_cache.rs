@@ -5,11 +5,13 @@
 //! ETags hash the rendered JSON body directly (≤10 KB; blake3 is
 //! sub-microsecond at that size).
 
+use std::collections::BTreeMap;
+
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use mars_config::TileMatrixSet;
 use mars_ogc_tiles::OgcTilesConfig;
-use mars_types::ImageFormat;
+use mars_types::{DimensionName, DimensionValue, ImageFormat};
 
 use crate::state::AppState;
 
@@ -48,8 +50,12 @@ pub(crate) fn apply_validators(headers: &mut HeaderMap, etag: &str, max_age: u64
 
 /// Tile ETag formula. Combines the per-config seed (stable across requests
 /// for a given operator config) with the runtime's current manifest version
-/// (changes on every artifact swap) and the request coordinates. Truncated
-/// to 16 hex digits = 64 bits, collision-safe for the cache key space.
+/// (changes on every artifact swap), the request coordinates, and any
+/// dimension axes (`datetime` / `elevation` / custom) the caller resolved
+/// off the query string. `BTreeMap` iteration is deterministic so identical
+/// axis maps fold into identical bytes - two tiles at the same x/y/z that
+/// differ only in `datetime=` hash apart. Truncated to 16 hex digits =
+/// 64 bits, collision-safe for the cache key space.
 pub(crate) fn tile_etag(
     state: &AppState,
     collection: &str,
@@ -58,6 +64,7 @@ pub(crate) fn tile_etag(
     row: u32,
     col: u32,
     fmt: ImageFormat,
+    dimensions: &BTreeMap<DimensionName, DimensionValue>,
 ) -> String {
     let manifest_version = state.runtime.current_manifest_version().unwrap_or(0);
     let mut h = blake3::Hasher::new();
@@ -67,6 +74,13 @@ pub(crate) fn tile_etag(
     let col_s = col.to_string();
     for s in [collection, tms, z, row_s.as_str(), col_s.as_str(), fmt.mime()] {
         h.update(s.as_bytes());
+        h.update(b"|");
+    }
+    h.update(b"DIMS");
+    for (name, value) in dimensions {
+        h.update(name.wire_name().as_bytes());
+        h.update(b"=");
+        h.update(value.to_string().as_bytes());
         h.update(b"|");
     }
     format!("\"{}\"", &h.finalize().to_hex().as_str()[..16])
