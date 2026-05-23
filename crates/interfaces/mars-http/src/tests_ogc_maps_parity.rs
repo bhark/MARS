@@ -436,3 +436,32 @@ async fn wms_and_ogc_maps_produce_byte_identical_bodies() {
         assert!(!wms_body.is_empty(), "empty body for layer={} bbox={}", c.layer, c.bbox);
     }
 }
+
+/// cross-protocol byte-identity for the time-dimension surface: WMS `TIME=`
+/// and OGC API - Maps `datetime=` MUST funnel into the same RenderPlan and
+/// produce identical bytes. the `NoopEncoder` only echoes width/height so
+/// the assertion is strictly about plumbing - if either parser silently
+/// dropped the dimension or shaped it differently, the upstream
+/// `Runtime::render` would either fail or pick a different bucket, breaking
+/// byte identity at the encode-time placeholder.
+#[tokio::test]
+async fn parity_datetime_vs_wms_time() {
+    let app = parity_router();
+    let bbox = "0,0,512,512";
+    let crs = "EPSG:25832";
+    let (w, h) = (64u32, 64u32);
+    let instant = "2026-01-01T00:00:00Z";
+    let wms_uri = format!(
+        "/wms?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=demo&CRS={crs}&BBOX={bbox}\
+         &WIDTH={w}&HEIGHT={h}&FORMAT=image%2Fpng&STYLES=&TRANSPARENT=FALSE&TIME={instant}"
+    );
+    let maps_uri =
+        format!("/ogc/maps/collections/demo/map?bbox={bbox}&crs={crs}&width={w}&height={h}&f=png&datetime={instant}");
+    let wms_body = fetch_ok(&app, &wms_uri).await;
+    let maps_body = fetch_ok(&app, &maps_uri).await;
+    assert_eq!(
+        wms_body, maps_body,
+        "byte-identity broken for datetime={instant} vs TIME={instant}"
+    );
+    assert!(!wms_body.is_empty(), "empty body for datetime parity probe");
+}
