@@ -12,11 +12,11 @@ use std::sync::Arc;
 use bytes::Bytes;
 use mars_artifact::{
     ArtifactReader, AttrValue, FeatureGeom, GeometryPayload, SectionKind, SpatialIndex, decode_class_assignment,
-    decode_one_geom, decode_row, decode_style_refs,
+    decode_computed_fill, decode_one_geom, decode_row, decode_style_refs,
 };
 use mars_expr::{AttributeAccess, Literal};
 use mars_render_port::DrawOp;
-use mars_style::Stylesheet;
+use mars_style::{Colour, FillPaint, FillSpec, Stylesheet};
 use mars_types::{BindingMetadata, LayerId, PageEntry};
 
 use crate::{RenderPlan, RuntimeError};
@@ -81,6 +81,35 @@ impl ClassResolver {
     }
 }
 
+/// per-page computed-attr lookup: dense `Vec<Option<[u8; 4]>>` indexed by
+/// page-local slot. populated from the `ComputedAttrs` section the compiler
+/// emits when at least one class on the layer has a `FillSpec::Computed`
+/// style. absent slots fall back to the renderer's defensive stub
+/// (transparent solid) so a missing entry never crashes the pipeline.
+struct ComputedAttrs {
+    fill_by_slot: Vec<Option<[u8; 4]>>,
+}
+
+impl ComputedAttrs {
+    fn open(bytes: Bytes, page_feature_count: usize) -> Result<Self, RuntimeError> {
+        let reader = ArtifactReader::open(bytes).map_err(map_artifact_err)?;
+        let section = reader.section(SectionKind::ComputedAttrs).map_err(map_artifact_err)?;
+        let entries = decode_computed_fill(&section).map_err(map_artifact_err)?;
+        let mut fill_by_slot: Vec<Option<[u8; 4]>> = vec![None; page_feature_count];
+        for (slot, rgba) in entries {
+            let i = slot as usize;
+            if i < fill_by_slot.len() {
+                fill_by_slot[i] = Some(rgba);
+            }
+        }
+        Ok(Self { fill_by_slot })
+    }
+
+    fn fill_for(&self, slot: u32) -> Option<[u8; 4]> {
+        *self.fill_by_slot.get(slot as usize)?
+    }
+}
+
 /// minimal `AttributeAccess` over a decoded row. linear lookup; rows carry a
 /// handful of columns in practice so a hashmap would just churn memory.
 struct AttrRow {
@@ -103,6 +132,7 @@ impl AttributeAccess for AttrRow {
 pub(super) fn decode_page_to_ops(
     bytes: Bytes,
     class_bytes: Option<Bytes>,
+    computed_bytes: Option<Bytes>,
     page: &PageEntry,
     plan: &RenderPlan,
     binding: &BindingMetadata,
@@ -119,6 +149,10 @@ pub(super) fn decode_page_to_ops(
     let page_feature_count = idx.len() as usize;
     let class = match class_bytes {
         Some(b) => Some(ClassResolver::open(b, page_feature_count)?),
+        None => None,
+    };
+    let computed = match computed_bytes {
+        Some(b) => Some(ComputedAttrs::open(b, page_feature_count)?),
         None => None,
     };
     if idx.is_empty() {
@@ -297,10 +331,22 @@ pub(super) fn decode_page_to_ops(
                     continue;
                 }
             }
-            let resolved = match attr_row.as_ref() {
+            let mut resolved = match attr_row.as_ref() {
                 Some(row) => pass.resolve_with_attrs(denom, row),
                 None => pass.resolve(denom),
             };
+            // substitute computed fills before the resolved style crosses the
+            // render port. happy path: compiler baked an rgba per slot, swap
+            // in `FillPaint::Solid`. miss: leave the `Computed` arm in place;
+            // the renderer's defensive stub paints transparent so a stale or
+            // partial sidecar never crashes the pipeline.
+            if let Some(FillSpec::Computed(_)) = resolved.fill.as_ref()
+                && let Some(rgba) = computed.as_ref().and_then(|c| c.fill_for(slot))
+            {
+                resolved.fill = Some(FillSpec::Literal(FillPaint::Solid(Colour::rgba(
+                    rgba[0], rgba[1], rgba[2], rgba[3],
+                ))));
+            }
             let style = Arc::new(resolved);
             if let Some(op) = feature_to_drawop(&f.geom, plan.bbox, plan.width, plan.height, style) {
                 ops.push(op);

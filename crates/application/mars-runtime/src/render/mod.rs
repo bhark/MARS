@@ -476,37 +476,47 @@ async fn render_layer_pages(
                 .index
                 .label_sidecar(&state.manifest, layer_id, &entry.key)
                 .cloned();
-            (entry, class_entry, label_entry)
+            let computed_entry = state
+                .index
+                .computed_sidecar(&state.manifest, layer_id, &entry.key)
+                .cloned();
+            (entry, class_entry, label_entry, computed_entry)
         })
         .collect();
     let store = deps.store.clone();
     let cache = deps.cache.clone();
     let metrics = deps.metrics.clone();
-    let fetches = contexts.into_iter().map(move |(entry, class_entry, label_entry)| {
-        let store = store.clone();
-        let cache = cache.clone();
-        let metrics = metrics.clone();
-        let fetch_span = info_span!(
-            "render.layer.fetch",
-            name = %layer_id,
-            page = %entry.key.page_id,
-        );
-        async move {
-            let fetch_started = std::time::Instant::now();
-            let page_bytes = fetch_page(&cache, &store, &entry).await?;
-            let class_bytes = match &class_entry {
-                Some(e) => Some(fetch_sidecar(&cache, &store, e).await?),
-                None => None,
-            };
-            let label_bytes = match &label_entry {
-                Some(e) => Some(fetch_sidecar(&cache, &store, e).await?),
-                None => None,
-            };
-            metrics.observe_render_stage(mars_observability::render_stage::FETCH, fetch_started.elapsed());
-            Ok::<_, RuntimeError>((entry, page_bytes, class_bytes, label_bytes))
-        }
-        .instrument(fetch_span)
-    });
+    let fetches = contexts
+        .into_iter()
+        .map(move |(entry, class_entry, label_entry, computed_entry)| {
+            let store = store.clone();
+            let cache = cache.clone();
+            let metrics = metrics.clone();
+            let fetch_span = info_span!(
+                "render.layer.fetch",
+                name = %layer_id,
+                page = %entry.key.page_id,
+            );
+            async move {
+                let fetch_started = std::time::Instant::now();
+                let page_bytes = fetch_page(&cache, &store, &entry).await?;
+                let class_bytes = match &class_entry {
+                    Some(e) => Some(fetch_sidecar(&cache, &store, e).await?),
+                    None => None,
+                };
+                let label_bytes = match &label_entry {
+                    Some(e) => Some(fetch_sidecar(&cache, &store, e).await?),
+                    None => None,
+                };
+                let computed_bytes = match &computed_entry {
+                    Some(e) => Some(fetch_sidecar(&cache, &store, e).await?),
+                    None => None,
+                };
+                metrics.observe_render_stage(mars_observability::render_stage::FETCH, fetch_started.elapsed());
+                Ok::<_, RuntimeError>((entry, page_bytes, class_bytes, label_bytes, computed_bytes))
+            }
+            .instrument(fetch_span)
+        });
     let mut stream = futures_util::stream::iter(fetches).buffered(page_fetch_concurrency);
 
     let mut out = LayerOutput {
@@ -516,7 +526,7 @@ async fn render_layer_pages(
     };
     let same_crs = binding.native_crs.as_str() == plan.crs.as_str();
     while let Some(res) = stream.next().await {
-        let (entry, page_bytes, class_bytes, label_bytes) = res?;
+        let (entry, page_bytes, class_bytes, label_bytes, computed_bytes) = res?;
         let decode_span = info_span!(
             "render.layer.decode",
             name = %layer_id,
@@ -532,6 +542,7 @@ async fn render_layer_pages(
         } = decode_page_to_ops(
             page_bytes,
             class_bytes,
+            computed_bytes,
             &entry,
             plan,
             binding,

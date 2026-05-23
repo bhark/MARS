@@ -46,6 +46,10 @@ pub struct PageIndex {
     class_sidecar_index: HashMap<(LayerId, PageKey), usize>,
     /// per `(layer_id, page_key)`: index into `manifest.label_sidecars`.
     label_sidecar_index: HashMap<(LayerId, PageKey), usize>,
+    /// per `(layer_id, page_key)`: index into `manifest.computed_sidecars`.
+    /// sparse: only pages whose layer has at least one `FillSpec::Computed`
+    /// style produce an entry.
+    computed_sidecar_index: HashMap<(LayerId, PageKey), usize>,
     /// per-layer dimension metadata mirrored from `Manifest.dimension_metadata`
     /// in a shape the resolver consumes. `available_buckets` here is the same
     /// `BTreeMap` the manifest carries; we hold an owned clone so the resolver
@@ -109,12 +113,18 @@ impl PageIndex {
             build_sidecar_index(&manifest.class_sidecars, LayerSidecarKind::Class, &valid_page_keys)?;
         let label_sidecar_index =
             build_sidecar_index(&manifest.label_sidecars, LayerSidecarKind::Label, &valid_page_keys)?;
+        let computed_sidecar_index = build_sidecar_index(
+            &manifest.computed_sidecars,
+            LayerSidecarKind::ComputedAttrs,
+            &valid_page_keys,
+        )?;
 
         Ok(Self {
             page_slices,
             binding_index,
             class_sidecar_index,
             label_sidecar_index,
+            computed_sidecar_index,
             dimension_metadata: manifest.dimension_metadata.clone(),
         })
     }
@@ -185,6 +195,21 @@ impl PageIndex {
         self.label_sidecar_index
             .get(&(layer.clone(), page_key.clone()))
             .map(|&i| &manifest.label_sidecars[i])
+    }
+
+    /// borrow the computed-attrs sidecar entry covering `(layer, page_key)` if
+    /// present. sparse: absent when no class on the layer carries a
+    /// `FillSpec::Computed` style or when the page produced no computed rows.
+    #[must_use]
+    pub fn computed_sidecar<'m>(
+        &self,
+        manifest: &'m Manifest,
+        layer: &LayerId,
+        page_key: &PageKey,
+    ) -> Option<&'m LayerSidecarEntry> {
+        self.computed_sidecar_index
+            .get(&(layer.clone(), page_key.clone()))
+            .map(|&i| &manifest.computed_sidecars[i])
     }
 
     /// total pages across all (binding, level) slices.
