@@ -354,3 +354,31 @@ async fn wmts_rest_and_ogc_tiles_produce_byte_identical_bodies() {
         assert!(!wmts_body.is_empty(), "empty body at ({tms}, z={z}, {row}/{col})");
     }
 }
+
+/// dimension parity: WMS GetMap with TIME= and OGC API - Tiles with datetime=
+/// must funnel into the same `RenderPlan` and therefore the same rendered
+/// bytes. the Noop renderer/encoder does not consult dimensions, so this
+/// test asserts that the wire-level acceptance + plumbing are aligned (both
+/// requests succeed and both emit the canonical BLANK + (w, h) marker for
+/// the same canvas size). a real renderer would surface per-bucket pixel
+/// differences instead.
+#[tokio::test]
+async fn wms_time_and_ogc_tiles_datetime_render_identical_bodies() {
+    let app = parity_router();
+    // tile (z=0, row=0, col=0) on parity_25832 spans the full 1024x1024 base
+    // tile in EPSG:25832 with top_left at [0, 1024]. compute the matching
+    // bbox for the WMS GetMap call so both protocols target the same canvas.
+    let bbox = "0,0,1024,1024"; // minX,minY,maxX,maxY in EPSG:25832
+    let ts = "2026-01-01T00:00:00Z";
+    let ogc_uri = format!("/ogc/tiles/collections/demo/map/tiles/parity_25832/0/0/0?f=png&datetime={ts}");
+    let wms_uri = format!(
+        "/wms?service=WMS&version=1.3.0&request=GetMap&layers=demo&styles=&crs=EPSG:25832&bbox={bbox}&width=16&height=16&format=image/png&TIME={ts}",
+    );
+    let ogc_body = fetch_ok(&app, &ogc_uri).await;
+    let wms_body = fetch_ok(&app, &wms_uri).await;
+    assert_eq!(
+        ogc_body, wms_body,
+        "WMS TIME= and OGC Tiles datetime= must produce byte-identical bodies for the same tile",
+    );
+    assert!(!ogc_body.is_empty(), "empty body");
+}
