@@ -5,10 +5,12 @@
 mod collections;
 mod conformance;
 mod landing;
+mod tilesets;
 
 pub use collections::{build_collection_json, build_collections_json};
 pub use conformance::build_conformance_json;
 pub use landing::build_landing_json;
+pub use tilesets::{build_tileset_json, build_tilesets_json};
 
 #[cfg(test)]
 mod tests;

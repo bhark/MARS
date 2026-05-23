@@ -3,7 +3,10 @@
 use mars_types::Manifest;
 use serde_json::Value;
 
-use crate::build::{build_collection_json, build_collections_json, build_conformance_json, build_landing_json};
+use crate::build::{
+    build_collection_json, build_collections_json, build_conformance_json, build_landing_json, build_tileset_json,
+    build_tilesets_json,
+};
 use crate::dto::conformance::CONFORMANCE_URIS;
 
 fn cfg(title: &str, abstract_: &str) -> mars_config::Config {
@@ -172,4 +175,84 @@ fn collection_returns_none_for_denied_layer() {
 fn collection_returns_none_for_unknown_layer() {
     let c = cfg_two_layers();
     assert!(build_collection_json(&c, &empty_manifest(), "https://x/ogc/tiles", "ghost").is_none());
+}
+
+fn cfg_with_tms() -> mars_config::Config {
+    let yaml = r#"
+service: { name: t, title: "T", abstract: "", contact_email: "" }
+sources:
+  - { id: default, type: postgis, dsn: "postgres://x", native_crs: EPSG:25832 }
+artifacts:
+  store: { type: fs, path: /tmp }
+  cache: { path: /tmp/c, max_size: 1GiB }
+scales:
+  bands: [{ name: hi, max_denom_exclusive: 25000 }]
+interfaces: {}
+tile_matrix_sets:
+  WebMercatorQuad:
+    crs: EPSG:3857
+    top_left: [-20037508.342789244, 20037508.342789244]
+    tile_size: [256, 256]
+    levels:
+      - { id: 0, scale_denominator: 559082264.0287178, matrix_width: 1, matrix_height: 1 }
+reprojection:
+  allowlist: [EPSG:3857]
+layers:
+  - name: roads
+    title: "Roads"
+    type: polygon
+    sources:
+      - { kind: postgis_table, from: t, geometry_column: g }
+"#;
+    serde_yaml_ng::from_str(yaml).unwrap()
+}
+
+#[test]
+fn tilesets_lists_each_exposed_tms() {
+    let c = cfg_with_tms();
+    let v = build_tilesets_json(&c, "https://x/ogc/tiles", "roads").unwrap();
+    let tilesets = v["tilesets"].as_array().unwrap();
+    assert_eq!(tilesets.len(), 1);
+    assert_eq!(tilesets[0]["crs"], "EPSG:3857");
+    assert_eq!(tilesets[0]["dataType"], "map");
+    assert!(tilesets[0].get("tileMatrixSetURI").is_some());
+}
+
+#[test]
+fn tilesets_none_for_unknown_collection() {
+    let c = cfg_with_tms();
+    assert!(build_tilesets_json(&c, "https://x/ogc/tiles", "ghost").is_none());
+}
+
+#[test]
+fn tileset_returns_doc_with_item_template_link() {
+    let c = cfg_with_tms();
+    let v = build_tileset_json(&c, "https://x/ogc/tiles", "roads", "WebMercatorQuad").unwrap();
+    assert_eq!(v["crs"], "EPSG:3857");
+    let rels: Vec<&str> = v["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|l| l["rel"].as_str())
+        .collect();
+    assert!(rels.contains(&"self"));
+    assert!(rels.iter().any(|r| r.ends_with("tiling-scheme")));
+    assert!(rels.contains(&"item"));
+    // template carries the spec placeholders verbatim
+    let item = v["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["rel"] == "item")
+        .unwrap();
+    let href = item["href"].as_str().unwrap();
+    assert!(href.contains("{tileMatrix}"));
+    assert!(href.contains("{tileRow}"));
+    assert!(href.contains("{tileCol}"));
+}
+
+#[test]
+fn tileset_none_for_unknown_tms() {
+    let c = cfg_with_tms();
+    assert!(build_tileset_json(&c, "https://x/ogc/tiles", "roads", "ghost").is_none());
 }
