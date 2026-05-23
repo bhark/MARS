@@ -21,6 +21,7 @@ fn bare_layer() -> Layer {
         wms: LayerWms::default(),
         ows: LayerOws::default(),
         template: None,
+        dimensions: Vec::new(),
     }
 }
 

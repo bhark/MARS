@@ -94,6 +94,7 @@ fn collect_from_inline_styles_is_sorted_and_dedup() {
         wms: Default::default(),
         ows: Default::default(),
         template: None,
+        dimensions: Vec::new(),
     };
 
     let refs = collect_from_layers_and_styles(&[layer], &std::collections::BTreeMap::new());

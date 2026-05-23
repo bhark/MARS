@@ -4,11 +4,13 @@ use serde::{Deserialize, Serialize};
 
 mod binding;
 mod class;
+mod dimension;
 mod label;
 mod raster;
 
 pub use binding::*;
 pub use class::*;
+pub use dimension::*;
 pub use label::*;
 pub use raster::*;
 
@@ -75,6 +77,14 @@ pub struct Layer {
     /// label-text template parser ([`mars_expr::parse_template`]).
     #[serde(default)]
     pub template: Option<String>,
+    /// Optional dimension declarations (TIME / ELEVATION / DIM_*). Each
+    /// entry partitions the layer's pages along one axis and surfaces a
+    /// matching `<Dimension>` element in WMS capabilities plus a KVP
+    /// parameter on requests. Dimension-free layers leave this empty and
+    /// behave exactly as before; emission is suppressed so existing
+    /// (dimension-free) layer JSON stays byte-identical.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dimensions: LayerDimensions,
 }
 
 impl Layer {

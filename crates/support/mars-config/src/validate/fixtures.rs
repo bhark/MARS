@@ -101,6 +101,7 @@ pub(crate) fn layer(name: &str) -> Layer {
         wms: Default::default(),
         ows: Default::default(),
         template: None,
+        dimensions: Vec::new(),
     }
 }
 
@@ -181,5 +182,6 @@ pub(crate) fn tiered_layer(sources: Vec<SourceBinding>) -> Layer {
         wms: Default::default(),
         ows: Default::default(),
         template: None,
+        dimensions: Vec::new(),
     }
 }

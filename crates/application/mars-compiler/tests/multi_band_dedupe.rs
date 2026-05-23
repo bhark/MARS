@@ -212,6 +212,7 @@ fn build_two_band_config() -> Config {
             wms: Default::default(),
             ows: Default::default(),
             template: None,
+            dimensions: Vec::new(),
         }],
         observability: Observability::default(),
         render: Render::default(),

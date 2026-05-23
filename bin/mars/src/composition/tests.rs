@@ -114,6 +114,7 @@ fn layer(name: &str, bindings: Vec<(&str, &str)>) -> Layer {
         wms: Default::default(),
         ows: Default::default(),
         template: None,
+        dimensions: Vec::new(),
     }
 }
 
@@ -271,6 +272,7 @@ fn build_replication_topology_three_tier_layer_yields_three_collections() {
         wms: Default::default(),
         ows: Default::default(),
         template: None,
+        dimensions: Vec::new(),
     }]);
     let topo = build_replication_topology(&cfg).unwrap();
     assert_eq!(topo.collections.len(), 3);
@@ -352,6 +354,7 @@ fn raster_layer(name: &str, collection: &str) -> Layer {
         wms: Default::default(),
         ows: Default::default(),
         template: None,
+        dimensions: Vec::new(),
     }
 }
 

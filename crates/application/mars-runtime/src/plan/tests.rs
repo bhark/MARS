@@ -94,6 +94,7 @@ fn cfg_layer(name: &str, sources: Vec<SourceBinding>) -> Layer {
         wms: Default::default(),
         ows: Default::default(),
         template: None,
+        dimensions: Vec::new(),
     }
 }
 

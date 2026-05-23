@@ -352,6 +352,7 @@ fn build_layer(
         wms: build_layer_wms(&layer.wms),
         ows: build_layer_ows(&layer.ows),
         template: layer.template.clone(),
+        dimensions: Vec::new(),
     }
 }
 

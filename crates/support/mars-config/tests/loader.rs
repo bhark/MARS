@@ -561,6 +561,7 @@ fn render_definition_validate_ignores_deployment_source_catalog() {
             wms: Default::default(),
             ows: Default::default(),
             template: None,
+            dimensions: Vec::new(),
         }],
     };
     def.validate().expect("definition validates without source catalog");

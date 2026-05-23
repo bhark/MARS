@@ -163,6 +163,7 @@ impl LayerAccumulator {
             wms: Default::default(),
             ows: Default::default(),
             template: None,
+            dimensions: Vec::new(),
         }
     }
 }

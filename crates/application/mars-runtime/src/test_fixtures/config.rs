@@ -35,6 +35,7 @@ pub fn build_minimal_config(layer_id: &LayerId, binding_id: &BindingId, label_su
         },
         ows: Default::default(),
         template: None,
+        dimensions: Vec::new(),
     }];
     config
 }

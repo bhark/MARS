@@ -35,7 +35,45 @@ package mars_schema
 	// gfi template body. identifier syntax `{attr}` matching mars_expr
 	// template parser; validated in rust.
 	template?: string
+	// optional dimension declarations (TIME / ELEVATION / DIM_*). each
+	// entry partitions the layer's pages along one axis. empty / absent
+	// means dimension-free; layers with one or more entries surface
+	// matching `<Dimension>` capabilities elements + WMS kvp parsing.
+	dimensions?: [...#LayerDimension]
 }
+
+// per-layer dimension declaration. tagged on `name.kind`. `field` is the
+// source-side attribute the compiler buckets rows on; must appear in the
+// binding's `attributes` list (or be an alias the source can project).
+#LayerDimension: {
+	name:   #LayerDimensionName
+	field:  string
+	unit?:  string
+	default: #LayerDimensionValue
+	bucket: #BucketSpec
+	resolve?: "exact" | "floor" | "nearest" | *"floor"
+}
+
+// dimension name tag.
+#LayerDimensionName:
+	{kind: "time"} |
+	{kind: "elevation"} |
+	{kind:        "custom", name: string}
+
+// dimension value tag. `instant` carries an iso8601 utc timestamp string;
+// `number` carries a finite f64; `text` carries an opaque token.
+#LayerDimensionValue:
+	{kind: "instant", value: string} |
+	{kind: "number",  value: float} |
+	{kind: "text",    value: string}
+
+// bucket policy. `none` is unbucketed (categorical, low-cardinality only);
+// `iso8601` is a duration on time dimensions; `step` is a numeric step on
+// numeric dimensions.
+#BucketSpec:
+	{kind: "none"} |
+	{kind: "iso8601", duration: string} |
+	{kind:    "step", step: float & >0}
 
 // half-open scale window with denominator bounds.
 #ScaleWindow: {

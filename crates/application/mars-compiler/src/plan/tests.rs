@@ -114,6 +114,7 @@ fn layer(name: &str, sources: Vec<SourceBinding>) -> mars_config::Layer {
         wms: Default::default(),
         ows: Default::default(),
         template: None,
+        dimensions: Vec::new(),
     }
 }
 
@@ -257,6 +258,7 @@ fn layer_plan_parses_when_clauses_and_resolves_inline_style_ref() {
         wms: Default::default(),
         ows: Default::default(),
         template: None,
+        dimensions: Vec::new(),
     };
     let cfg = config_with(vec![l]);
     let plan = build_bootstrap_plan(&cfg).unwrap();
@@ -576,6 +578,7 @@ fn class_label_lands_on_class_plan_with_scoped_style_ref() {
         wms: Default::default(),
         ows: Default::default(),
         template: None,
+        dimensions: Vec::new(),
     };
     let cfg = config_with(vec![l]);
     let plan = build_bootstrap_plan(&cfg).unwrap();

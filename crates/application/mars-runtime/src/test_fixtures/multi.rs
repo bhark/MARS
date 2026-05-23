@@ -266,6 +266,7 @@ pub fn build_multi_layer_config(layer_ids: &[LayerId], binding_ids: &[BindingId]
             wms: Default::default(),
             ows: Default::default(),
             template: None,
+            dimensions: Vec::new(),
         })
         .collect();
     let mut config = base_config("test-multi");
