@@ -7,5 +7,5 @@ pub mod build;
 pub mod dto;
 mod error;
 
-pub use build::{build_conformance_json, build_landing_json};
+pub use build::{build_collection_json, build_collections_json, build_conformance_json, build_landing_json};
 pub use error::OgcTilesError;

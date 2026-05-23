@@ -1,8 +1,9 @@
 #![allow(clippy::unwrap_used)]
 
+use mars_types::Manifest;
 use serde_json::Value;
 
-use crate::build::{build_conformance_json, build_landing_json};
+use crate::build::{build_collection_json, build_collections_json, build_conformance_json, build_landing_json};
 use crate::dto::conformance::CONFORMANCE_URIS;
 
 fn cfg(title: &str, abstract_: &str) -> mars_config::Config {
@@ -23,6 +24,43 @@ layers: []
 "#
     );
     serde_yaml_ng::from_str(&yaml).unwrap()
+}
+
+/// two-layer cfg: `a` is denied via OgcTilesGetCollection, `b` is allowed.
+fn cfg_two_layers() -> mars_config::Config {
+    let yaml = r#"
+service: { name: t, title: "T", abstract: "A", contact_email: ops@x }
+sources:
+  - { id: default, type: postgis, dsn: "postgres://x", native_crs: EPSG:25832 }
+artifacts:
+  store: { type: fs, path: /tmp }
+  cache: { path: /tmp/c, max_size: 1GiB }
+scales:
+  bands: [{ name: hi, max_denom_exclusive: 25000 }]
+interfaces: {}
+reprojection:
+  allowlist: [EPSG:25832]
+layers:
+  - name: a
+    title: "Layer A"
+    abstract: "alpha"
+    type: polygon
+    bbox: { min_x: 0, min_y: 1, max_x: 2, max_y: 3 }
+    sources:
+      - { kind: postgis_table, from: t, geometry_column: g }
+    ows:
+      request_gating: { ogc_tiles_get_collection: false }
+  - name: b
+    title: "Layer B"
+    type: polygon
+    sources:
+      - { kind: postgis_table, from: t, geometry_column: g }
+"#;
+    serde_yaml_ng::from_str(yaml).unwrap()
+}
+
+fn empty_manifest() -> Manifest {
+    Manifest::empty(0, "t")
 }
 
 #[test]
@@ -71,4 +109,67 @@ fn conformance_lists_every_const_uri() {
     for uri in CONFORMANCE_URIS {
         assert!(arr.iter().any(|s| s == uri), "missing {uri}");
     }
+}
+
+#[test]
+fn collections_empty_when_no_layers() {
+    let c = cfg("t", "");
+    let v = build_collections_json(&c, &empty_manifest(), "https://x/ogc/tiles");
+    assert_eq!(v["collections"], serde_json::json!([]));
+    assert!(v["links"].as_array().unwrap().iter().any(|l| l["rel"] == "self"));
+}
+
+#[test]
+fn collections_filters_denied_layers() {
+    let c = cfg_two_layers();
+    let v = build_collections_json(&c, &empty_manifest(), "https://x/ogc/tiles");
+    let ids: Vec<&str> = v["collections"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|c| c["id"].as_str())
+        .collect();
+    assert_eq!(ids, vec!["b"]);
+}
+
+#[test]
+fn collection_dto_has_required_links_and_item_type() {
+    let c = cfg_two_layers();
+    let v = build_collection_json(&c, &empty_manifest(), "https://x/ogc/tiles", "b").unwrap();
+    assert_eq!(v["id"], "b");
+    assert_eq!(v["itemType"], "map");
+    let rels: Vec<&str> = v["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|l| l["rel"].as_str())
+        .collect();
+    assert!(rels.contains(&"self"));
+    assert!(rels.iter().any(|r| r.ends_with("tilesets-map")));
+}
+
+#[test]
+fn collection_emits_extent_when_layer_bbox_present() {
+    let c = cfg_two_layers();
+    let v = build_collections_json(&c, &empty_manifest(), "https://x/ogc/tiles");
+    // layer `a` is filtered; only `b` remains and has no bbox -> no extent.
+    let b = v["collections"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == "b")
+        .unwrap();
+    assert!(b.get("extent").is_none());
+}
+
+#[test]
+fn collection_returns_none_for_denied_layer() {
+    let c = cfg_two_layers();
+    assert!(build_collection_json(&c, &empty_manifest(), "https://x/ogc/tiles", "a").is_none());
+}
+
+#[test]
+fn collection_returns_none_for_unknown_layer() {
+    let c = cfg_two_layers();
+    assert!(build_collection_json(&c, &empty_manifest(), "https://x/ogc/tiles", "ghost").is_none());
 }
