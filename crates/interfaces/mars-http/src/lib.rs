@@ -85,6 +85,8 @@ mod tests_ogc_maps;
 #[cfg(test)]
 mod tests_ogc_maps_parity;
 #[cfg(test)]
+mod tests_ogc_maps_styled_parity;
+#[cfg(test)]
 mod tests_ogc_styles;
 #[cfg(test)]
 mod tests_ogc_tiles;
