@@ -195,6 +195,18 @@ pub struct RenderPlan {
     /// it to the OGC reference [`OGC_STANDARDIZED_PIXEL_SIZE_M`] because
     /// TileMatrixSet scale denominators are spec-fixed at that value.
     pub scale_pixel_size_m: f64,
+    /// Per-request KVP overrides (BGCOLOR/TRANSPARENT, BUFFER, FILTER,
+    /// STYLES, TIME/ELEVATION/DIM_*). Grouped so interfaces that don't
+    /// carry any of these (e.g. WMTS) can pass `Default::default()`.
+    pub overrides: PerRequestOverrides,
+}
+
+/// Per-request KVP overrides extracted from the interface adapter
+/// (WMS GetMap / OGC API Maps GetMap / WMS GetFeatureInfo / etc.).
+/// Grouped on `RenderPlan` so call sites that don't carry any of these
+/// fields can construct via `PerRequestOverrides::default()`.
+#[derive(Debug, Clone, Default)]
+pub struct PerRequestOverrides {
     /// Canvas background fill. `Some(c)` paints a solid background before
     /// any draw op; `None` leaves the canvas fully transparent. WMS adapters
     /// resolve this from `BGCOLOR` + `TRANSPARENT` per the 1.3.0 spec.
@@ -211,10 +223,10 @@ pub struct RenderPlan {
     /// the predicate are dropped. `None` skips the pass entirely.
     pub filter: Option<mars_expr::Expr>,
     /// WMS `STYLES=` per-layer chosen style names, aligned 1:1 with
-    /// `layers`. `Some(name)` restricts the layer's class chain to that
-    /// single named class; `None` falls through to default (all advertised
-    /// classes participate per their scale windows). Empty vec defaults to
-    /// all-None for callers that don't carry STYLES (e.g. WMTS).
+    /// `RenderPlan::layers`. `Some(name)` restricts the layer's class chain
+    /// to that single named class; `None` falls through to default (all
+    /// advertised classes participate per their scale windows). Empty vec
+    /// defaults to all-None for callers that don't carry STYLES (e.g. WMTS).
     pub styles: Vec<Option<String>>,
     /// per-request dimension picks parsed from `TIME=` / `ELEVATION=` /
     /// `DIM_<name>=`. each entry is matched against the layer's available

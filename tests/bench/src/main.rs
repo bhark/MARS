@@ -35,7 +35,7 @@ use mars_compiler::{Compiler, Deps as CompilerDeps, SourceRegistry};
 use mars_config::{Config, config_dir};
 use mars_render::{TinySkiaEncoder, TinySkiaRenderer};
 use mars_render_port::{Canvas, DrawOp};
-use mars_runtime::{Deps as RuntimeDeps, RasterSourceRegistry, RenderPlan, Runtime, RuntimeState};
+use mars_runtime::{Deps as RuntimeDeps, PerRequestOverrides, RasterSourceRegistry, RenderPlan, Runtime, RuntimeState};
 use mars_source_postgres::{PgConfig, PgSource};
 use mars_store::ManifestStore;
 use mars_store_fs::{FsCache, FsPublisher, FsStore};
@@ -142,8 +142,7 @@ fn cases() -> Vec<Case> {
                 crs: crs_3857(),
                 format: ImageFormat::Png,
                 scale_pixel_size_m: scale_m,
-                background: None,
-                filter: None,
+                overrides: PerRequestOverrides::default(),
             },
         },
         // overview all-layers. closest analogue to continental-dk: wide bbox,
@@ -158,8 +157,7 @@ fn cases() -> Vec<Case> {
                 crs: crs_3857(),
                 format: ImageFormat::Png,
                 scale_pixel_size_m: scale_m,
-                background: None,
-                filter: None,
+                overrides: PerRequestOverrides::default(),
             },
         },
         // single-layer detail. isolates layers with heavy line geometry.
@@ -173,8 +171,7 @@ fn cases() -> Vec<Case> {
                 crs: crs_3857(),
                 format: ImageFormat::Png,
                 scale_pixel_size_m: scale_m,
-                background: None,
-                filter: None,
+                overrides: PerRequestOverrides::default(),
             },
         },
     ]

@@ -63,11 +63,7 @@ fn render_plan_for(bbox: Bbox) -> crate::RenderPlan {
         crs: CrsCode::new("EPSG:25832"),
         format: ImageFormat::Png,
         scale_pixel_size_m: crate::OGC_STANDARDIZED_PIXEL_SIZE_M,
-        background: None,
-        filter: None,
-        buffer_px: 0,
-        styles: Vec::new(),
-        dimensions: std::collections::BTreeMap::new(),
+        overrides: crate::PerRequestOverrides::default(),
     }
 }
 
@@ -272,7 +268,7 @@ fn decode_with_filter(filter: Option<mars_expr::Expr>, n: u32) -> DecodedPage {
     let mut ss = Stylesheet::default();
     ss.geometry.insert("f".into(), Arc::from(vec![solid(0x10, 0x20, 0x30)]));
     let mut plan = render_plan_for(bbox);
-    plan.filter = filter;
+    plan.overrides.filter = filter;
     let meta = binding_meta(bbox);
     let pe = page_entry(bbox, &page_bytes);
     decode_page_to_ops(

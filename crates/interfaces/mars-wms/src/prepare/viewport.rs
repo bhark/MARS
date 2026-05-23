@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 use mars_expr::Expr;
 use mars_ows_common::viewport::parse_bbox_4tuple;
 use mars_proj::{AxisOrder, axis_order};
-use mars_runtime::RenderPlan;
+use mars_runtime::{PerRequestOverrides, RenderPlan};
 use mars_style::Colour;
 use mars_types::{Bbox, CrsCode, DimensionName, DimensionValue, ImageFormat, LayerId};
 
@@ -162,11 +162,13 @@ pub(crate) fn resolve_viewport(
         crs,
         format,
         scale_pixel_size_m,
-        background,
-        filter: p.filter.clone(),
-        buffer_px: p.buffer_px,
-        styles,
-        dimensions: p.dimensions.clone(),
+        overrides: PerRequestOverrides {
+            background,
+            buffer_px: p.buffer_px,
+            filter: p.filter.clone(),
+            styles,
+            dimensions: p.dimensions.clone(),
+        },
     })
 }
 

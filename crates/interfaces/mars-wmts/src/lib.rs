@@ -147,6 +147,9 @@ impl WmtsConfig {
 }
 
 /// Top-level WMTS request taxonomy.
+// matched immediately in dispatch; boxing GetTile trades stack growth for
+// an allocation on every request that we don't need.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug)]
 pub enum WmtsRequest {
     /// `request=GetTile` with a fully-resolved render plan.

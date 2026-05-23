@@ -20,7 +20,7 @@ use std::hint::black_box;
 
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
 use mars_runtime::test_fixtures::{FixtureOptions, REQUEST_CRS, build_fixture_with, build_multi_layer_fixture};
-use mars_runtime::{OGC_STANDARDIZED_PIXEL_SIZE_M, RenderPlan};
+use mars_runtime::{OGC_STANDARDIZED_PIXEL_SIZE_M, PerRequestOverrides, RenderPlan};
 use mars_style::LabelSurvival;
 use mars_types::{Bbox, CrsCode, ImageFormat};
 
@@ -85,11 +85,7 @@ fn bench_feature_density(c: &mut Criterion) {
             crs: CrsCode::new(REQUEST_CRS),
             format: ImageFormat::Png,
             scale_pixel_size_m: OGC_STANDARDIZED_PIXEL_SIZE_M,
-            background: None,
-            filter: None,
-            buffer_px: 0,
-            styles: Vec::new(),
-            dimensions: std::collections::BTreeMap::new(),
+            overrides: PerRequestOverrides::default(),
         };
 
         let id = BenchmarkId::from_parameter(format!("features_{feature_count}"));
@@ -123,11 +119,7 @@ fn bench_crs(c: &mut Criterion) {
         crs: CrsCode::new(REQUEST_CRS),
         format: ImageFormat::Png,
         scale_pixel_size_m: OGC_STANDARDIZED_PIXEL_SIZE_M,
-        background: None,
-        filter: None,
-        buffer_px: 0,
-        styles: Vec::new(),
-        dimensions: std::collections::BTreeMap::new(),
+        overrides: PerRequestOverrides::default(),
     };
 
     // cross-crs: request EPSG:3857; binding still EPSG:25832. forces a
@@ -152,11 +144,7 @@ fn bench_crs(c: &mut Criterion) {
         crs: CrsCode::new("EPSG:3857"),
         format: ImageFormat::Png,
         scale_pixel_size_m: OGC_STANDARDIZED_PIXEL_SIZE_M,
-        background: None,
-        filter: None,
-        buffer_px: 0,
-        styles: Vec::new(),
-        dimensions: std::collections::BTreeMap::new(),
+        overrides: PerRequestOverrides::default(),
     };
 
     for (label, plan) in [("same_crs", plan_same), ("cross_crs", plan_cross)] {

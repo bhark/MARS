@@ -8,7 +8,6 @@
 #![cfg(feature = "integration")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -17,7 +16,9 @@ use mars_bin_shared::build_stylesheet;
 use mars_compiler::{Compiler, Deps as CompilerDeps, SourceRegistry};
 use mars_config::{Config, SourceId, config_dir};
 use mars_render::{TinySkiaEncoder, TinySkiaRenderer};
-use mars_runtime::{Deps as RuntimeDeps, Fonts, RasterSourceRegistry, RenderPlan, Runtime, RuntimeState};
+use mars_runtime::{
+    Deps as RuntimeDeps, Fonts, PerRequestOverrides, RasterSourceRegistry, RenderPlan, Runtime, RuntimeState,
+};
 use mars_source::{LeaderLock, LeaderLockGuard, SourceError};
 use mars_source_postgres::{PgConfig, PgSource};
 use mars_store::ManifestStore;
@@ -185,11 +186,7 @@ async fn render(runtime: &Runtime, cfg: &Config, bbox: Bbox) -> Result<Vec<u8>> 
         crs: CrsCode::new("EPSG:25832"),
         format: ImageFormat::Png,
         scale_pixel_size_m: cfg.service.scale_pixel_size_m(),
-        background: None,
-        filter: None,
-        buffer_px: 0,
-        styles: Vec::new(),
-        dimensions: BTreeMap::new(),
+        overrides: PerRequestOverrides::default(),
     };
     let bytes = runtime.render(&plan).await.context("runtime render")?;
     let decoder = png::Decoder::new(std::io::Cursor::new(&bytes));

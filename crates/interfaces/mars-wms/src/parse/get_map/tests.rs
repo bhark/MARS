@@ -315,7 +315,7 @@ fn base_query() -> String {
 #[test]
 fn default_background_is_opaque_white() {
     let plan = parse_get_map(&base_query(), &cfg()).unwrap();
-    let bg = plan.background.unwrap();
+    let bg = plan.overrides.background.unwrap();
     assert_eq!((bg.r, bg.g, bg.b, bg.a), (0xff, 0xff, 0xff, 0xff));
 }
 
@@ -324,7 +324,7 @@ fn bgcolor_lowercase_and_uppercase_prefix_accepted() {
     for raw in ["0xCC8844", "0xCcF844", "0Xcc8844"] {
         let q = format!("{}&bgcolor={raw}", base_query());
         let plan = parse_get_map(&q, &cfg()).unwrap();
-        let bg = plan.background.unwrap();
+        let bg = plan.overrides.background.unwrap();
         assert_eq!(bg.a, 0xff, "{raw}");
     }
 }
@@ -333,7 +333,7 @@ fn bgcolor_lowercase_and_uppercase_prefix_accepted() {
 fn bgcolor_exact_components_parsed() {
     let q = format!("{}&bgcolor=0xCC8844", base_query());
     let plan = parse_get_map(&q, &cfg()).unwrap();
-    let bg = plan.background.unwrap();
+    let bg = plan.overrides.background.unwrap();
     assert_eq!((bg.r, bg.g, bg.b, bg.a), (0xcc, 0x88, 0x44, 0xff));
 }
 
@@ -355,7 +355,7 @@ fn transparent_accepted_case_insensitive() {
     for (raw, expect_some) in [("TRUE", false), ("true", false), ("False", true), ("FALSE", true)] {
         let q = format!("{}&transparent={raw}", base_query());
         let plan = parse_get_map(&q, &cfg()).unwrap();
-        assert_eq!(plan.background.is_some(), expect_some, "{raw}");
+        assert_eq!(plan.overrides.background.is_some(), expect_some, "{raw}");
     }
 }
 
@@ -376,7 +376,7 @@ fn transparent_invalid_rejected() {
 fn bgcolor_wins_over_transparent() {
     let q = format!("{}&transparent=TRUE&bgcolor=0xff0000", base_query());
     let plan = parse_get_map(&q, &cfg()).unwrap();
-    let bg = plan.background.unwrap();
+    let bg = plan.overrides.background.unwrap();
     assert_eq!((bg.r, bg.g, bg.b), (0xff, 0x00, 0x00));
 }
 
@@ -384,20 +384,20 @@ fn bgcolor_wins_over_transparent() {
 fn transparent_without_bgcolor_yields_none() {
     let q = format!("{}&transparent=TRUE", base_query());
     let plan = parse_get_map(&q, &cfg()).unwrap();
-    assert!(plan.background.is_none());
+    assert!(plan.overrides.background.is_none());
 }
 
 #[test]
 fn filter_absent_yields_none() {
     let plan = parse_get_map(&base_query(), &cfg()).unwrap();
-    assert!(plan.filter.is_none());
+    assert!(plan.overrides.filter.is_none());
 }
 
 #[test]
 fn filter_simple_eq_parses() {
     let q = format!("{}&filter=x%20%3D%205", base_query());
     let plan = parse_get_map(&q, &cfg()).unwrap();
-    let expr = plan.filter.unwrap();
+    let expr = plan.overrides.filter.unwrap();
     // round-trip via Display: lock the parsed shape without leaking ast.
     assert_eq!(format!("{expr}"), "x = 5");
 }
@@ -407,7 +407,7 @@ fn filter_logical_combination_parses() {
     // x = 5 AND name LIKE 'foo%'
     let q = format!("{}&filter=x%20%3D%205%20AND%20name%20LIKE%20%27foo%25%27", base_query());
     let plan = parse_get_map(&q, &cfg()).unwrap();
-    let expr = plan.filter.unwrap();
+    let expr = plan.overrides.filter.unwrap();
     assert_eq!(format!("{expr}"), "x = 5 AND name LIKE 'foo%'");
 }
 
@@ -415,7 +415,7 @@ fn filter_logical_combination_parses() {
 fn cql_filter_alias_accepted() {
     let q = format!("{}&cql_filter=x%20%3D%201", base_query());
     let plan = parse_get_map(&q, &cfg()).unwrap();
-    let expr = plan.filter.unwrap();
+    let expr = plan.overrides.filter.unwrap();
     assert_eq!(format!("{expr}"), "x = 1");
 }
 
@@ -425,7 +425,7 @@ fn filter_wins_over_cql_filter_when_both_present() {
     // mapping is unambiguous for WMS-aware clients.
     let q = format!("{}&filter=x%20%3D%201&cql_filter=x%20%3D%202", base_query());
     let plan = parse_get_map(&q, &cfg()).unwrap();
-    assert_eq!(format!("{}", plan.filter.unwrap()), "x = 1");
+    assert_eq!(format!("{}", plan.overrides.filter.unwrap()), "x = 1");
 }
 
 #[test]
@@ -440,13 +440,13 @@ fn filter_invalid_syntax_rejected() {
 fn filter_empty_yields_none() {
     let q = format!("{}&filter=", base_query());
     let plan = parse_get_map(&q, &cfg()).unwrap();
-    assert!(plan.filter.is_none());
+    assert!(plan.overrides.filter.is_none());
 }
 
 #[test]
 fn buffer_default_zero() {
     let plan = parse_get_map(&base_query(), &cfg()).unwrap();
-    assert_eq!(plan.buffer_px, 0);
+    assert_eq!(plan.overrides.buffer_px, 0);
     assert_eq!(plan.width, 1);
     assert_eq!(plan.height, 1);
 }
@@ -456,7 +456,7 @@ fn buffer_inflates_render_dims_and_bbox() {
     let q = "request=GetMap&version=1.3.0&layers=a&crs=EPSG:25832&\
                  bbox=0,0,256,256&width=256&height=256&format=image/png&buffer=64";
     let plan = parse_get_map(q, &cfg()).unwrap();
-    assert_eq!(plan.buffer_px, 64);
+    assert_eq!(plan.overrides.buffer_px, 64);
     // inflated render canvas: requested + 2*buffer on each axis.
     assert_eq!(plan.width, 256 + 128);
     assert_eq!(plan.height, 256 + 128);
@@ -506,7 +506,7 @@ fn styles_absent_yields_all_none() {
     let mut c = cfg();
     c.allowlist_crs = vec![CrsCode::new("EPSG:25832")];
     let plan = parse_get_map(q, &c).unwrap();
-    assert_eq!(plan.styles, vec![None, None, None]);
+    assert_eq!(plan.overrides.styles, vec![None, None, None]);
 }
 
 #[test]
@@ -515,7 +515,7 @@ fn styles_empty_value_yields_all_none() {
     let q = "request=GetMap&version=1.3.0&layers=a,b,c&styles=&crs=EPSG:25832&\
                  bbox=0,0,1,1&width=1&height=1&format=image/png";
     let plan = parse_get_map(q, &cfg()).unwrap();
-    assert_eq!(plan.styles, vec![None, None, None]);
+    assert_eq!(plan.overrides.styles, vec![None, None, None]);
 }
 
 #[test]
@@ -524,7 +524,7 @@ fn styles_mixed_empties_split_per_layer() {
                  crs=EPSG:25832&bbox=0,0,1,1&width=1&height=1&format=image/png";
     let c = cfg_with_styles("b", &["b_style"]);
     let plan = parse_get_map(q, &c).unwrap();
-    assert_eq!(plan.styles, vec![None, Some("b_style".to_owned()), None]);
+    assert_eq!(plan.overrides.styles, vec![None, Some("b_style".to_owned()), None]);
 }
 
 #[test]
@@ -554,16 +554,16 @@ fn styles_length_must_match_layers() {
 #[test]
 fn dimensions_absent_yields_empty_map() {
     let plan = parse_get_map(&base_query(), &cfg()).unwrap();
-    assert!(plan.dimensions.is_empty());
+    assert!(plan.overrides.dimensions.is_empty());
 }
 
 #[test]
 fn dimension_time_iso8601_parsed_to_instant() {
     let q = format!("{}&time=2026-05-23T14:00:00Z", base_query());
     let plan = parse_get_map(&q, &cfg()).unwrap();
-    assert_eq!(plan.dimensions.len(), 1);
+    assert_eq!(plan.overrides.dimensions.len(), 1);
     assert_eq!(
-        plan.dimensions.get(&mars_types::DimensionName::Time),
+        plan.overrides.dimensions.get(&mars_types::DimensionName::Time),
         Some(&mars_types::DimensionValue::Instant(1_779_544_800_000))
     );
 }
@@ -586,7 +586,7 @@ fn dimension_elevation_number_parsed() {
     let q = format!("{}&elevation=100", base_query());
     let plan = parse_get_map(&q, &cfg()).unwrap();
     assert_eq!(
-        plan.dimensions.get(&mars_types::DimensionName::Elevation),
+        plan.overrides.dimensions.get(&mars_types::DimensionName::Elevation),
         Some(&mars_types::DimensionValue::number(100.0).unwrap())
     );
 }
@@ -616,7 +616,9 @@ fn dimension_custom_dim_underscore_text() {
     let q = format!("{}&dim_band=red", base_query());
     let plan = parse_get_map(&q, &cfg()).unwrap();
     assert_eq!(
-        plan.dimensions.get(&mars_types::DimensionName::Custom("band".into())),
+        plan.overrides
+            .dimensions
+            .get(&mars_types::DimensionName::Custom("band".into())),
         Some(&mars_types::DimensionValue::Text("red".into()))
     );
 }
@@ -627,10 +629,11 @@ fn dimension_mixed_case_keys_normalised() {
     // resolve via the same lowercased key surface.
     let q = format!("{}&Time=2026-05-23T14:00:00Z&dim_BAND=blue", base_query());
     let plan = parse_get_map(&q, &cfg()).unwrap();
-    assert_eq!(plan.dimensions.len(), 2);
-    assert!(plan.dimensions.contains_key(&mars_types::DimensionName::Time));
+    assert_eq!(plan.overrides.dimensions.len(), 2);
+    assert!(plan.overrides.dimensions.contains_key(&mars_types::DimensionName::Time));
     assert!(
-        plan.dimensions
+        plan.overrides
+            .dimensions
             .contains_key(&mars_types::DimensionName::Custom("band".into()))
     );
 }
@@ -639,7 +642,7 @@ fn dimension_mixed_case_keys_normalised() {
 fn dimension_empty_value_skipped() {
     let q = format!("{}&time=", base_query());
     let plan = parse_get_map(&q, &cfg()).unwrap();
-    assert!(plan.dimensions.is_empty());
+    assert!(plan.overrides.dimensions.is_empty());
 }
 
 #[test]

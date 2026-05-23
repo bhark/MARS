@@ -46,7 +46,7 @@ pub(crate) async fn render_plan(state: &RuntimeState, deps: &Deps, plan: &Render
     async move {
         deps.metrics.observe_render_layers_per_request(plan.layers.len());
         let (canvas, all_ops) = assemble_all_ops(state, deps, plan).await?;
-        let bytes = paint_and_encode_on_pool(deps, canvas, all_ops, plan.format, plan.buffer_px).await?;
+        let bytes = paint_and_encode_on_pool(deps, canvas, all_ops, plan.format, plan.overrides.buffer_px).await?;
         deps.metrics
             .observe_render_response_bytes(plan.format.metric_label(), bytes.len());
         Ok(bytes)
@@ -156,7 +156,7 @@ async fn assemble_all_ops(
     let canvas = Canvas {
         width: plan.width,
         height: plan.height,
-        background: plan.background,
+        background: plan.overrides.background,
     };
     // ζ.1: overlap per-layer work via FuturesUnordered, then reassemble in
     // plan order so z-stacking and label collision priority stay
@@ -330,7 +330,7 @@ async fn render_one_layer(
         // once per layer; the page loop reuses the mask via class_idx. when
         // STYLES picks a specific class by name, the mask collapses to that
         // single class.
-        let chosen_style = plan.styles.get(idx).and_then(|s| s.as_deref());
+        let chosen_style = plan.overrides.styles.get(idx).and_then(|s| s.as_deref());
         let class_active = class_active_mask(layer_cfg, denom, chosen_style);
         let binding =
             state
@@ -343,7 +343,7 @@ async fn render_one_layer(
                     ),
                 })?;
         let native_viewport = planning::reproject_viewport(plan.bbox, &plan.crs, &binding.native_crs)?;
-        let dim_tuple = planning::resolve_dim_tuple_for_layer(state, layer_id, &plan.dimensions)?;
+        let dim_tuple = planning::resolve_dim_tuple_for_layer(state, layer_id, &plan.overrides.dimensions)?;
         let pages = planning::resolve_pages(state, &binding_id, level, dim_tuple.hash(), native_viewport);
         if pages.is_empty() {
             return Ok((idx, None));

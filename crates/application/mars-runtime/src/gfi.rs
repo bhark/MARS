@@ -73,7 +73,7 @@ pub(crate) async fn get_feature_info(
                     reason: format!("gfi: binding `{binding_id}` not in manifest"),
                 })?;
         let native_bbox = planning::reproject_viewport(request_bbox, &plan.crs, &binding.native_crs)?;
-        let dim_tuple = planning::resolve_dim_tuple_for_layer(state, layer_id, &plan.dimensions)?;
+        let dim_tuple = planning::resolve_dim_tuple_for_layer(state, layer_id, &plan.overrides.dimensions)?;
         let pages = planning::resolve_pages(state, &binding_id, level, dim_tuple.hash(), native_bbox);
         if pages.is_empty() {
             continue;

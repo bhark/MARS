@@ -53,11 +53,7 @@ impl Fixture {
             crs: CrsCode::new(REQUEST_CRS),
             format: TImageFormat::Png,
             scale_pixel_size_m: crate::OGC_STANDARDIZED_PIXEL_SIZE_M,
-            background: None,
-            filter: None,
-            buffer_px: 0,
-            styles: Vec::new(),
-            dimensions: std::collections::BTreeMap::new(),
+            overrides: crate::PerRequestOverrides::default(),
         }
     }
 }

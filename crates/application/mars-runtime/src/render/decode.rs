@@ -221,7 +221,7 @@ pub(super) fn decode_page_to_ops(
         .geometry
         .values()
         .any(|passes| passes.iter().any(mars_style::Style::needs_attributes));
-    let needs_attrs = needs_attrs_style || plan.filter.is_some();
+    let needs_attrs = needs_attrs_style || plan.overrides.filter.is_some();
     // Bytes -> &[u8] re-open: ArtifactReader is cheap and the bytes are mmap.
     let attrs_reader = if needs_attrs {
         Some(reader)
@@ -234,7 +234,7 @@ pub(super) fn decode_page_to_ops(
     // the predicate. runs pre-projection so we never pay reproj for features
     // we're about to discard. branch outside the loop on filter presence so
     // the static-style hot path pays nothing.
-    if let Some(expr) = plan.filter.as_ref() {
+    if let Some(expr) = plan.overrides.filter.as_ref() {
         let reader_ref = attrs_reader.as_ref();
         paired.retain(|(slot, _)| {
             let pairs = match reader_ref.and_then(|r| r.attributes_by_slot(*slot).ok().flatten()) {
