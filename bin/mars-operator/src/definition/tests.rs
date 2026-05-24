@@ -631,7 +631,7 @@ fn http_dispatch_with_basic_bundle() {
 #[test]
 fn azure_dispatch_with_access_key_bundle() {
     let spec = spec_azure(Some("az-creds"));
-    let bundle = make_bundle("az-creds", &[("accessKey", "abc")]);
+    let bundle = make_bundle("az-creds", &[("accessKey", "dGVzdA==")]);
     ok_of(resolve_from_resolved(&spec, Some(bundle)));
 }
 
