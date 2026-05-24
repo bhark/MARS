@@ -6,10 +6,10 @@
 //! `StyleEntry` itself.
 
 use mars_config::{Config, StyleEntry};
+use mars_ogc_common::ProtocolBase;
 use mars_ogc_common::dto::links::Link;
 use mars_ogc_common::media::{MEDIA_GEOJSON, MEDIA_GML32, MEDIA_JSON};
 use mars_ogc_common::rels::{REL_ALTERNATE, REL_DATA, REL_ITEMS, REL_MAP, REL_SELF, REL_STYLESHEET};
-use mars_ogc_common::{ProtocolBase, PublicRoot};
 use serde_json::Value;
 
 use crate::dto::style_metadata::{StyleLayerRef, StyleMetadata};
@@ -28,7 +28,7 @@ pub fn build_style_metadata_json(cfg: &Config, style_id: &str, base_url: &str) -
     let description = describe_variant(entry);
     let used_by = layers_using_style(cfg, style_id);
 
-    let base = ProtocolBase::new(base_url);
+    let base = ProtocolBase::new(base_url, "/ogc/styles");
     let metadata_href = base.join(&format!("/styles/{style_id}/metadata"));
     let style_href = base.join(&format!("/styles/{style_id}"));
     let mut links = vec![
@@ -40,7 +40,6 @@ pub fn build_style_metadata_json(cfg: &Config, style_id: &str, base_url: &str) -
             .with_title("Style document"),
     ];
     // cross-protocol back-links per layer, only when the target is enabled.
-    let root = PublicRoot::from_protocol_base(base_url, "/ogc/styles");
     let tiles_enabled = cfg.interfaces.ogc_tiles.as_ref().is_some_and(|c| c.enabled);
     let maps_enabled = cfg.interfaces.ogc_maps.as_ref().is_some_and(|c| c.enabled);
     let features_enabled = cfg.interfaces.ogc_features.enabled;
@@ -48,14 +47,14 @@ pub fn build_style_metadata_json(cfg: &Config, style_id: &str, base_url: &str) -
     for layer in &used_by {
         if tiles_enabled {
             links.push(
-                Link::new(format!("{}/collections/{layer}", root.tiles()), REL_DATA)
+                Link::new(format!("{}/collections/{layer}", base.tiles()), REL_DATA)
                     .with_type(MEDIA_JSON)
                     .with_title(format!("Tiled layer using this style: {layer}")),
             );
         }
         if maps_enabled {
             links.push(
-                Link::new(format!("{}/collections/{layer}/map", root.maps()), REL_MAP)
+                Link::new(format!("{}/collections/{layer}/map", base.maps()), REL_MAP)
                     .with_type(MIME_PNG)
                     .with_title(format!("Rendered map for layer: {layer}")),
             );
@@ -63,7 +62,7 @@ pub fn build_style_metadata_json(cfg: &Config, style_id: &str, base_url: &str) -
         if features_enabled {
             links.push(
                 Link::new(
-                    format!("{}/ogc/features/collections/{layer}/items", root.as_str()),
+                    format!("{}/ogc/features/collections/{layer}/items", base.cross_root()),
                     REL_ITEMS,
                 )
                 .with_type(MEDIA_GEOJSON)
@@ -75,7 +74,7 @@ pub fn build_style_metadata_json(cfg: &Config, style_id: &str, base_url: &str) -
                 Link::new(
                     format!(
                         "{}/wfs?service=WFS&version=2.0.0&request=GetFeature&typeNames={layer}&outputFormat={WFS_GML32_OUTPUT_FORMAT}",
-                        root.as_str()
+                        base.cross_root()
                     ),
                     REL_ALTERNATE,
                 )

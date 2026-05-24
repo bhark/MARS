@@ -15,7 +15,7 @@ use serde_json::Value;
 /// (e.g. `https://host/ogc/styles`) used to construct absolute hrefs.
 #[must_use]
 pub fn build_landing_json(cfg: &Config, base_url: &str) -> Value {
-    let base = ProtocolBase::new(base_url);
+    let base = ProtocolBase::new(base_url, "/ogc/styles");
     let lp = LandingPage {
         title: cfg.service.title.clone(),
         description: opt_nonempty(&cfg.service.abstract_),

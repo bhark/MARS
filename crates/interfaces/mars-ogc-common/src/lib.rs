@@ -10,8 +10,6 @@ pub mod dto;
 pub mod media;
 pub mod problem;
 pub mod protocol_base;
-pub mod public_root;
 pub mod rels;
 
 pub use protocol_base::ProtocolBase;
-pub use public_root::PublicRoot;

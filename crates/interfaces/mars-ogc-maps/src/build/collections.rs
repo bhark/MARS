@@ -11,7 +11,7 @@
 //! and `rel="prev"` links surface when additional pages exist.
 
 use mars_config::{Config, Layer, ServiceOp};
-use mars_ogc_common::PublicRoot;
+use mars_ogc_common::ProtocolBase;
 use mars_ogc_common::build::{
     clamp_limit, collections_self_href, derive_custom_extents, derive_temporal_extent, opt_nonempty, styles_for_layer,
 };
@@ -153,7 +153,7 @@ fn build_collection_dto(
         }
     }
     // cross-protocol links, gated on the target endpoint being enabled
-    let root = PublicRoot::from_protocol_base(base_url, "/ogc/maps");
+    let root = ProtocolBase::new(base_url, "/ogc/maps");
     if cfg.interfaces.ogc_tiles.as_ref().is_some_and(|c| c.enabled) {
         links.push(
             Link::new(format!("{}/collections/{id}/map/tiles", root.tiles()), REL_TILESETS_MAP)
@@ -173,7 +173,7 @@ fn build_collection_dto(
     if cfg.interfaces.ogc_features.enabled {
         links.push(
             Link::new(
-                format!("{}/ogc/features/collections/{id}/items", root.as_str()),
+                format!("{}/ogc/features/collections/{id}/items", root.cross_root()),
                 REL_ITEMS,
             )
             .with_type(MEDIA_GEOJSON)
@@ -185,7 +185,7 @@ fn build_collection_dto(
             Link::new(
                 format!(
                     "{}/wfs?service=WFS&version=2.0.0&request=GetFeature&typeNames={id}&outputFormat={WFS_GML32_OUTPUT_FORMAT}",
-                    root.as_str()
+                    root.cross_root()
                 ),
                 REL_ALTERNATE,
             )
