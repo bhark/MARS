@@ -5,10 +5,11 @@ use tracing::{Span, info_span};
 
 use crate::{Deps, RuntimeError};
 
-/// dispatch paint+encode to the rayon render pool and await the result via a
-/// oneshot. moves `ops` (owned) into the rayon task so no borrow escapes the
-/// tokio future. the tokio task is suspended while paint runs; tokio workers
-/// are free for other requests, which is the entire point of T2.1.
+/// dispatch paint to the rayon render pool, then encode to a dedicated
+/// encode pool, awaiting each via a oneshot. moves `ops` (owned) into the
+/// rayon task so no borrow escapes the tokio future. partitioning paint and
+/// encode prevents a slow PNG/WebP encode from starving paint workers under
+/// load.
 pub(crate) async fn paint_and_encode_on_pool(
     deps: &Deps,
     canvas: Canvas,
@@ -19,7 +20,8 @@ pub(crate) async fn paint_and_encode_on_pool(
     let renderer = deps.renderer.clone();
     let encoder = deps.encoder.clone();
     let metrics = deps.metrics.clone();
-    let pool = deps.render_pool.clone();
+    let paint_pool = deps.render_pool.clone();
+    let encode_pool = deps.encode_pool.clone();
     // forward the current tracing context. capture the parent span AND the
     // active dispatcher so render.paint / render.encode events emitted from a
     // rayon worker still nest under the originating render.plan and reach
@@ -32,28 +34,47 @@ pub(crate) async fn paint_and_encode_on_pool(
     // no-op (None) under the production feature set.
     #[cfg(feature = "bench-internals")]
     let bench_case = mars_observability::bench_case::current();
-    let (tx, rx) = tokio::sync::oneshot::channel();
-    pool.spawn(move || {
+
+    // paint
+    let (paint_tx, paint_rx) = tokio::sync::oneshot::channel();
+    {
+        let parent = parent.clone();
+        let dispatch = dispatch.clone();
+        let metrics = metrics.clone();
+        #[cfg(feature = "bench-internals")]
+        let bench_case = bench_case.clone();
+        paint_pool.spawn(move || {
+            let _g_dispatch = tracing::dispatcher::set_default(&dispatch);
+            let _g_span = parent.enter();
+            #[cfg(feature = "bench-internals")]
+            mars_observability::bench_case::set_thread_local(bench_case.clone());
+            let result = paint_only(renderer.as_ref(), &metrics, canvas, &ops, buffer_px);
+            #[cfg(feature = "bench-internals")]
+            mars_observability::bench_case::set_thread_local(None);
+            let _ = paint_tx.send(result);
+        });
+    }
+    let pixmap = paint_rx.await.map_err(|_| {
+        RuntimeError::Render(RenderError::Backend(
+            "render pool dropped paint task before completion".into(),
+        ))
+    })??;
+
+    // encode
+    let (encode_tx, encode_rx) = tokio::sync::oneshot::channel();
+    encode_pool.spawn(move || {
         let _g_dispatch = tracing::dispatcher::set_default(&dispatch);
         let _g_span = parent.enter();
         #[cfg(feature = "bench-internals")]
         mars_observability::bench_case::set_thread_local(bench_case.clone());
-        let result = paint_and_encode_inner(
-            renderer.as_ref(),
-            encoder.as_ref(),
-            &metrics,
-            canvas,
-            &ops,
-            format,
-            buffer_px,
-        );
+        let result = encode_only(encoder.as_ref(), &metrics, &pixmap, format);
         #[cfg(feature = "bench-internals")]
         mars_observability::bench_case::set_thread_local(None);
-        let _ = tx.send(result);
+        let _ = encode_tx.send(result);
     });
-    rx.await.map_err(|_| {
+    encode_rx.await.map_err(|_| {
         RuntimeError::Render(RenderError::Backend(
-            "render pool dropped paint task before completion".into(),
+            "encode pool dropped encode task before completion".into(),
         ))
     })?
 }
@@ -61,7 +82,7 @@ pub(crate) async fn paint_and_encode_on_pool(
 /// paint `ops` onto `canvas` and encode the result. observes PAINT + ENCODE
 /// on `deps.metrics`. used by the bench harness in renderer-only mode and by
 /// the capture path; production [`render_plan`] dispatches through the
-/// rayon pool via [`paint_and_encode_on_pool`].
+/// rayon pools via [`paint_and_encode_on_pool`].
 #[cfg(feature = "bench-internals")]
 pub(crate) fn paint_and_encode(
     deps: &Deps,
@@ -69,35 +90,35 @@ pub(crate) fn paint_and_encode(
     ops: &[DrawOp],
     format: ImageFormat,
 ) -> Result<Vec<u8>, RuntimeError> {
-    paint_and_encode_inner(
-        deps.renderer.as_ref(),
-        deps.encoder.as_ref(),
-        &deps.metrics,
-        canvas,
-        ops,
-        format,
-        0,
-    )
+    let pixmap = paint_only(deps.renderer.as_ref(), &deps.metrics, canvas, ops, 0)?;
+    encode_only(deps.encoder.as_ref(), &deps.metrics, &pixmap, format)
 }
 
-/// stage-instrumented paint+encode core. takes the deps unpacked so the
-/// rayon path can `move` cheaply-cloneable handles into the spawned closure
-/// without dragging the full `Deps` struct across the thread boundary.
-fn paint_and_encode_inner(
+/// stage-instrumented paint half. crop runs in the paint worker so the
+/// pixmap that crosses into the encode pool is already trimmed.
+fn paint_only(
     renderer: &dyn Renderer,
-    encoder: &dyn Encoder,
     metrics: &Metrics,
     canvas: Canvas,
     ops: &[DrawOp],
-    format: ImageFormat,
     buffer_px: u32,
-) -> Result<Vec<u8>, RuntimeError> {
+) -> Result<Pixmap, RuntimeError> {
     let paint_started = std::time::Instant::now();
     let pixmap = info_span!("render.paint", ops = ops.len()).in_scope(|| renderer.render(canvas, ops))?;
     metrics.observe_render_stage(mars_observability::render_stage::PAINT, paint_started.elapsed());
-    let pixmap = crop_buffer(pixmap, buffer_px);
+    Ok(crop_buffer(pixmap, buffer_px))
+}
+
+/// stage-instrumented encode half. runs on the encode-only rayon pool when
+/// dispatched from [`paint_and_encode_on_pool`].
+fn encode_only(
+    encoder: &dyn Encoder,
+    metrics: &Metrics,
+    pixmap: &Pixmap,
+    format: ImageFormat,
+) -> Result<Vec<u8>, RuntimeError> {
     let encode_started = std::time::Instant::now();
-    let bytes = info_span!("render.encode", format = ?format).in_scope(|| encoder.encode(&pixmap, format))?;
+    let bytes = info_span!("render.encode", format = ?format).in_scope(|| encoder.encode(pixmap, format))?;
     metrics.observe_render_encode(format.metric_label(), encode_started.elapsed());
     Ok(bytes)
 }

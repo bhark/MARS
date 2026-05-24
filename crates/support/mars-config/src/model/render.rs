@@ -51,12 +51,17 @@ pub struct Render {
     /// cache pressure without affecting determinism. Must be `>= 1`.
     #[serde(default = "default_page_fetch_concurrency")]
     pub page_fetch_concurrency: usize,
-    /// CPU thread pool size for paint + encode. Paint and encode run on a
-    /// dedicated rayon pool so the tokio async workers stay free for I/O
-    /// while the rasteriser is busy. `0` (the default) self-sizes to the
-    /// number of physical cores via `std::thread::available_parallelism()`.
+    /// CPU thread pool size for paint. Runs on a dedicated rayon pool so the
+    /// tokio async workers stay free for I/O while the rasteriser is busy.
+    /// `0` (the default) self-sizes via `std::thread::available_parallelism()`.
     #[serde(default)]
     pub render_pool_size: usize,
+    /// CPU thread pool size for encode. Partitioned from `render_pool_size`
+    /// so a slow PNG / WebP encode does not starve paint workers under load.
+    /// `0` (the default) auto-sizes to `max(1, available_parallelism() / 2)`
+    /// clamped to 4 threads.
+    #[serde(default)]
+    pub encode_pool_size: usize,
     /// HTTP client knobs for XYZ raster sources. One client is shared across
     /// every XYZ-backed raster collection in the process.
     #[serde(default)]
@@ -113,6 +118,7 @@ impl Default for Render {
             compression: Compression::default(),
             page_fetch_concurrency: default_page_fetch_concurrency(),
             render_pool_size: 0,
+            encode_pool_size: 0,
             xyz_client: XyzClient::default(),
         }
     }

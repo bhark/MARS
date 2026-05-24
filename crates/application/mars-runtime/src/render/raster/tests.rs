@@ -143,6 +143,13 @@ impl mars_render_port::Renderer for UnusedRenderer {
     fn render(&self, _canvas: Canvas, _ops: &[DrawOp]) -> Result<mars_render_port::Pixmap, RenderError> {
         Err(RenderError::NotImplemented { what: "test" })
     }
+    fn composite(
+        &self,
+        _canvas: Canvas,
+        _layers: &[&mars_render_port::Pixmap],
+    ) -> Result<mars_render_port::Pixmap, RenderError> {
+        Err(RenderError::NotImplemented { what: "test" })
+    }
     fn measure_text(
         &self,
         _text: &str,
@@ -175,6 +182,7 @@ fn fake_deps(raster_sources: RasterSourceRegistry) -> Deps {
         images: Arc::new(MutableImageRegistry::new()),
         raster_sources,
         render_pool: crate::new_render_pool(1).expect("test render pool"),
+        encode_pool: crate::new_encode_pool(1).expect("test encode pool"),
     }
 }
 

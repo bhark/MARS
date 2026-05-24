@@ -150,17 +150,21 @@ pub struct Deps {
     /// `RasterLayerEntry` to dispatch tile fetches. Empty when no raster
     /// layers are declared.
     pub raster_sources: RasterSourceRegistry,
-    /// CPU-bound paint+encode pool. `render_plan` dispatches the rasterise
-    /// and encode stages onto this pool via a oneshot, so the tokio worker
-    /// that owns the request future stays free for other I/O while the
-    /// rasteriser runs. Sized by the bin (typically to physical-cores).
-    /// See [`new_render_pool`].
+    /// CPU-bound paint pool. `render_plan` dispatches the rasterise stage
+    /// onto this pool via a oneshot, so the tokio worker that owns the
+    /// request future stays free for other I/O while the rasteriser runs.
+    /// Sized by the bin (typically to physical-cores). See
+    /// [`new_render_pool`].
     pub render_pool: Arc<rayon::ThreadPool>,
+    /// CPU-bound encode pool, partitioned from `render_pool` so a slow PNG /
+    /// WebP encode never holds back a paint worker. Sized smaller than the
+    /// paint pool (encode is not the dominant stage); see [`new_encode_pool`].
+    pub encode_pool: Arc<rayon::ThreadPool>,
 }
 
-/// Build a sensibly-sized rayon thread pool for paint+encode work. Threads
-/// are named so they show up in samply / pprof traces as `mars-render-{n}`.
-/// `pool_size = 0` falls back to `num_cpus::get_physical()`.
+/// Build a sensibly-sized rayon thread pool for paint work. Threads are
+/// named so they show up in samply / pprof traces as `mars-render-{n}`.
+/// `pool_size = 0` falls back to `available_parallelism()`.
 pub fn new_render_pool(pool_size: usize) -> Result<Arc<rayon::ThreadPool>, rayon::ThreadPoolBuildError> {
     let n = if pool_size == 0 {
         std::thread::available_parallelism().map(usize::from).unwrap_or(1)
@@ -170,6 +174,25 @@ pub fn new_render_pool(pool_size: usize) -> Result<Arc<rayon::ThreadPool>, rayon
     rayon::ThreadPoolBuilder::new()
         .num_threads(n)
         .thread_name(|i| format!("mars-render-{i}"))
+        .build()
+        .map(Arc::new)
+}
+
+/// Build the dedicated encode rayon pool. Smaller than `render_pool` because
+/// encode is not the dominant CPU stage; the partition's purpose is to keep
+/// a slow encode from starving paint workers under load. `pool_size = 0`
+/// auto-sizes to `max(1, available_parallelism() / 2)` capped at 4 threads.
+/// Worker names show up in profiles as `mars-encode-{n}`.
+pub fn new_encode_pool(pool_size: usize) -> Result<Arc<rayon::ThreadPool>, rayon::ThreadPoolBuildError> {
+    let n = if pool_size == 0 {
+        let par = std::thread::available_parallelism().map(usize::from).unwrap_or(1);
+        (par / 2).clamp(1, 4)
+    } else {
+        pool_size
+    };
+    rayon::ThreadPoolBuilder::new()
+        .num_threads(n)
+        .thread_name(|i| format!("mars-encode-{i}"))
         .build()
         .map(Arc::new)
 }

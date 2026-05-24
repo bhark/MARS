@@ -54,6 +54,10 @@ impl Renderer for NoopRenderer {
         Ok(Pixmap::new_owned(canvas.width, canvas.height, Vec::new()))
     }
 
+    fn composite(&self, canvas: Canvas, _layers: &[&Pixmap]) -> Result<Pixmap, RenderError> {
+        Ok(Pixmap::new_owned(canvas.width, canvas.height, Vec::new()))
+    }
+
     fn measure_text(
         &self,
         text: &str,
@@ -119,6 +123,7 @@ pub(crate) fn empty_runtime(metrics: &Metrics) -> Arc<Runtime> {
         images: Arc::new(mars_runtime::images::MutableImageRegistry::new()),
         raster_sources: mars_runtime::RasterSourceRegistry::new(),
         render_pool: mars_runtime::new_render_pool(1).unwrap(),
+        encode_pool: mars_runtime::new_encode_pool(1).unwrap(),
     }))
 }
 

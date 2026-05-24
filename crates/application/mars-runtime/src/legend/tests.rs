@@ -21,6 +21,13 @@ impl Renderer for CountingRenderer {
             vec![0; (canvas.width as usize) * (canvas.height as usize) * 4],
         ))
     }
+    fn composite(&self, canvas: Canvas, _layers: &[&Pixmap]) -> Result<Pixmap, RenderError> {
+        Ok(Pixmap::new_owned(
+            canvas.width,
+            canvas.height,
+            vec![0; (canvas.width as usize) * (canvas.height as usize) * 4],
+        ))
+    }
     fn measure_text(&self, text: &str, style: &ResolvedLabelStyle) -> Result<TextMetrics, RenderError> {
         Ok(TextMetrics {
             advance_x: (text.chars().count() as f32) * style.font_size * 0.55,
@@ -54,6 +61,7 @@ fn deps_with(renderer: Arc<CountingRenderer>) -> Deps {
         images: Arc::new(crate::images::MutableImageRegistry::new()),
         raster_sources: crate::RasterSourceRegistry::new(),
         render_pool: crate::new_render_pool(1).unwrap(),
+        encode_pool: crate::new_encode_pool(1).unwrap(),
     }
 }
 

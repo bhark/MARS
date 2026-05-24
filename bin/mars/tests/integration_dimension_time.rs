@@ -134,6 +134,7 @@ async fn time_dimension_distinct_hours_render_distinctly() -> Result<()> {
         images,
         raster_sources: RasterSourceRegistry::new(),
         render_pool: mars_runtime::new_render_pool(0).context("render pool")?,
+        encode_pool: mars_runtime::new_encode_pool(0).context("encode pool")?,
     }));
     let stylesheet = build_stylesheet(&cfg);
     let state = RuntimeState::from_config_and_manifest(&cfg, stylesheet, manifest).context("build runtime state")?;

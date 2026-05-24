@@ -237,6 +237,7 @@ where
         images: Arc::new(crate::images::MutableImageRegistry::new()),
         raster_sources: crate::RasterSourceRegistry::new(),
         render_pool: crate::new_render_pool(1).expect("test render pool"),
+        encode_pool: crate::new_encode_pool(1).expect("test encode pool"),
     };
     let runtime = Arc::new(Runtime::from_state(Arc::new(state), deps));
 
