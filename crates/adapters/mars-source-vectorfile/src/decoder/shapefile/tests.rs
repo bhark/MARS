@@ -64,7 +64,7 @@ fn decodes_known_shapefile_zip() {
 
     let mut got: Vec<DecodedFeature> = Vec::new();
     ShapefileDecoder
-        .decode(&Bytes::from(zip), &mut |f| {
+        .decode(&Bytes::from(zip), None, &mut |f| {
             got.push(f);
             true
         })
@@ -105,7 +105,9 @@ fn rejects_zip_missing_shx() {
         zw.write_all(b"x").unwrap();
         zw.finish().unwrap();
     }
-    let err = ShapefileDecoder.decode(&Bytes::from(buf), &mut |_| true).unwrap_err();
+    let err = ShapefileDecoder
+        .decode(&Bytes::from(buf), None, &mut |_| true)
+        .unwrap_err();
     assert!(
         matches!(err, DecoderError::Schema(ref s) if s.contains(".shx")),
         "got {err:?}"
@@ -128,7 +130,9 @@ fn rejects_zip_with_basename_mismatch() {
         zw.write_all(b"x").unwrap();
         zw.finish().unwrap();
     }
-    let err = ShapefileDecoder.decode(&Bytes::from(buf), &mut |_| true).unwrap_err();
+    let err = ShapefileDecoder
+        .decode(&Bytes::from(buf), None, &mut |_| true)
+        .unwrap_err();
     assert!(
         matches!(err, DecoderError::Schema(ref s) if s.contains("does not match")),
         "got {err:?}"

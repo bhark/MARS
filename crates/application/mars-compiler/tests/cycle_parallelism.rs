@@ -104,6 +104,7 @@ impl Source for ConfigurableFakeSource {
     async fn stream_rows<'a>(
         &'a self,
         binding: &'a PortBinding,
+        _bbox: Option<mars_types::Bbox>,
     ) -> Result<BoxStream<'a, Result<RowBytes, SourceError>>, SourceError> {
         let key = binding.collection.as_str().to_string();
         let (rows, fail) = {

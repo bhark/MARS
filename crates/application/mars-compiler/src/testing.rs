@@ -44,13 +44,13 @@ impl<'a> CompileSession for FullScanCompileSession<'a> {
     async fn stream_geometry_summary<'b>(
         &'b mut self,
     ) -> Result<BoxStream<'b, Result<RowSummary, SourceError>>, SourceError> {
-        let stream = self.source.stream_rows(self.binding).await?;
+        let stream = self.source.stream_rows(self.binding, None).await?;
         let mapped = stream.map(|item| item.and_then(summary_from_row_bytes));
         Ok(Box::pin(mapped))
     }
 
     async fn stream_rows<'b>(&'b mut self) -> Result<BoxStream<'b, Result<RowBytes, SourceError>>, SourceError> {
-        let stream = self.source.stream_rows(self.binding).await?;
+        let stream = self.source.stream_rows(self.binding, None).await?;
         // synthesise row_key identically to summary_from_row_bytes so pass-1
         // and pass-2 keys join.
         let mapped = stream.map(|item| {

@@ -90,7 +90,7 @@ fn decodes_two_features_with_attributes() {
 
     let mut got: Vec<DecodedFeature> = Vec::new();
     GeoPackageDecoder
-        .decode(&Bytes::from(bytes), &mut |f| {
+        .decode(&Bytes::from(bytes), None, &mut |f| {
             got.push(f);
             true
         })

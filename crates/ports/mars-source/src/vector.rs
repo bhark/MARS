@@ -4,7 +4,7 @@
 use async_trait::async_trait;
 use bytes::Bytes;
 use futures_core::stream::BoxStream;
-use mars_types::{AttrSchema, DimensionTuple, FeatureId, FeatureIdKind};
+use mars_types::{AttrSchema, Bbox, DimensionTuple, FeatureId, FeatureIdKind};
 
 use crate::{BindingHealth, SourceBinding, SourceCollectionId, SourceError};
 
@@ -45,9 +45,16 @@ pub trait Source: Send + Sync + 'static {
     /// Streamed under the hood so the compiler can sort externally without
     /// pulling the full result set into RAM. Adapters that have not yet
     /// implemented this surface return `SourceError::NotImplemented`.
+    ///
+    /// `bbox` is an optional spatial push-down hint in the binding's source
+    /// CRS. Adapters that can prune reads (e.g. geoparquet row-group prune)
+    /// are free to use it; adapters that cannot ignore it without affecting
+    /// correctness, since rows outside the bbox would still be valid output.
+    /// `None` is the historical full-scan contract.
     async fn stream_rows<'a>(
         &'a self,
         binding: &'a SourceBinding,
+        bbox: Option<Bbox>,
     ) -> Result<BoxStream<'a, Result<RowBytes, SourceError>>, SourceError>;
 
     /// stream rows matching feature ids.

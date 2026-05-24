@@ -17,7 +17,7 @@ use bytes::Bytes;
 use futures_core::stream::BoxStream;
 use mars_config::VectorFileFormat;
 use mars_source::{AttrValue, FeatureId, RowBytes, SourceBinding, SourceError, SourceRowKey};
-use mars_types::CrsCode;
+use mars_types::{Bbox, CrsCode};
 
 pub(crate) mod flatgeobuf;
 pub(crate) mod geojson;
@@ -44,6 +44,10 @@ pub(crate) struct DecodedFeature {
 /// Decoder seam. Implementations parse bytes for one [`VectorFileFormat`]
 /// and emit a [`DecodedFeature`] stream synchronously through the supplied
 /// sink. Returning early from `decode` (cancel) is up to the caller.
+///
+/// `bbox` is an optional spatial push-down hint in the binding's source CRS;
+/// decoders that can prune reads (geoparquet row-group prune today) use it,
+/// others ignore it.
 pub(crate) trait Decoder: Send + Sync {
     /// Identifier for diagnostics / metric labels.
     fn name(&self) -> &'static str;
@@ -54,7 +58,12 @@ pub(crate) trait Decoder: Send + Sync {
     /// Decode `bytes` and emit features through `sink`. Synchronous;
     /// called from a `spawn_blocking` worker. `sink` returns `false` when
     /// the consumer dropped, and the decoder should stop promptly.
-    fn decode(&self, bytes: &Bytes, sink: &mut dyn FnMut(DecodedFeature) -> bool) -> Result<(), DecoderError>;
+    fn decode(
+        &self,
+        bytes: &Bytes,
+        bbox: Option<Bbox>,
+        sink: &mut dyn FnMut(DecodedFeature) -> bool,
+    ) -> Result<(), DecoderError>;
 }
 
 /// Registry. Holds decoders in registration order; first match wins.
@@ -110,6 +119,7 @@ pub(crate) async fn stream_rows(
     plan: BindingPlan,
     native_crs: CrsCode,
     id_filter: Option<HashSet<i64>>,
+    bbox: Option<Bbox>,
 ) -> Result<BoxStream<'static, Result<RowBytes, SourceError>>, SourceError> {
     let (tx, rx) = tokio::sync::mpsc::channel::<Result<RowBytes, SourceError>>(64);
     let format = plan.format;
@@ -133,7 +143,7 @@ pub(crate) async fn stream_rows(
             }
         };
         let mut row_idx: u64 = 0;
-        let result = decoder.decode(&bytes, &mut |feat| {
+        let result = decoder.decode(&bytes, bbox, &mut |feat| {
             let DecodedFeature {
                 feature_id,
                 geometry_wkb,
@@ -191,7 +201,7 @@ pub(crate) async fn stream_feature_ids(
             }
         };
         let mut row_idx: u64 = 0;
-        let _ = decoder.decode(&bytes, &mut |feat| {
+        let _ = decoder.decode(&bytes, None, &mut |feat| {
             let effective_id = if feat.feature_id == 0 { row_idx } else { feat.feature_id };
             row_idx = row_idx.saturating_add(1);
             #[allow(clippy::cast_possible_wrap)]

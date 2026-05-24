@@ -88,7 +88,7 @@ async fn uuid_id_column_resolves_uuid_kind_end_to_end() {
     let binding = binding.with_feature_id_kind(kind);
 
     let mut ids: Vec<uuid::Uuid> = Vec::new();
-    let mut stream = src.stream_rows(&binding).await.unwrap();
+    let mut stream = src.stream_rows(&binding, None).await.unwrap();
     while let Some(item) = stream.next().await {
         let row = item.unwrap();
         match row.feature_id {
@@ -168,7 +168,7 @@ async fn text_id_column_resolves_string_kind_end_to_end() {
     let binding = binding.with_feature_id_kind(kind);
 
     let mut seen: BTreeSet<String> = BTreeSet::new();
-    let mut stream = src.stream_rows(&binding).await.unwrap();
+    let mut stream = src.stream_rows(&binding, None).await.unwrap();
     while let Some(item) = stream.next().await {
         let row = item.unwrap();
         match row.feature_id {

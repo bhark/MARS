@@ -28,7 +28,12 @@ impl Decoder for FlatGeobufDecoder {
         matches!(format, VectorFileFormat::FlatGeobuf)
     }
 
-    fn decode(&self, bytes: &Bytes, sink: &mut dyn FnMut(DecodedFeature) -> bool) -> Result<(), DecoderError> {
+    fn decode(
+        &self,
+        bytes: &Bytes,
+        _bbox: Option<mars_types::Bbox>,
+        sink: &mut dyn FnMut(DecodedFeature) -> bool,
+    ) -> Result<(), DecoderError> {
         let cursor = Cursor::new(bytes.clone());
         let reader = FgbReader::open(cursor).map_err(parse_err)?;
         let header_has_z = reader.header().has_z();

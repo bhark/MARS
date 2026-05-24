@@ -45,7 +45,12 @@ impl Decoder for ShapefileDecoder {
         matches!(format, VectorFileFormat::Shapefile)
     }
 
-    fn decode(&self, bytes: &Bytes, sink: &mut dyn FnMut(DecodedFeature) -> bool) -> Result<(), DecoderError> {
+    fn decode(
+        &self,
+        bytes: &Bytes,
+        _bbox: Option<mars_types::Bbox>,
+        sink: &mut dyn FnMut(DecodedFeature) -> bool,
+    ) -> Result<(), DecoderError> {
         // policy notice: once per process, debug-level. operators investigating
         // crs questions see it; normal logs stay quiet.
         static PRJ_POLICY_LOGGED: std::sync::Once = std::sync::Once::new();

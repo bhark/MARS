@@ -27,7 +27,12 @@ impl Decoder for GeoJsonDecoder {
         matches!(format, VectorFileFormat::GeoJson)
     }
 
-    fn decode(&self, bytes: &Bytes, sink: &mut dyn FnMut(DecodedFeature) -> bool) -> Result<(), DecoderError> {
+    fn decode(
+        &self,
+        bytes: &Bytes,
+        _bbox: Option<mars_types::Bbox>,
+        sink: &mut dyn FnMut(DecodedFeature) -> bool,
+    ) -> Result<(), DecoderError> {
         let root: Value = serde_json::from_slice(bytes).map_err(|e| DecoderError::Parse {
             format: "geojson",
             source: Box::new(e),

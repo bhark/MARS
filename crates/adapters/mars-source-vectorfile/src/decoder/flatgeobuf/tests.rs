@@ -28,7 +28,7 @@ fn decodes_known_fgb() {
     let decoder = FlatGeobufDecoder;
     let mut collected: Vec<DecodedFeature> = Vec::new();
     decoder
-        .decode(&Bytes::from(buf), &mut |f| {
+        .decode(&Bytes::from(buf), None, &mut |f| {
             collected.push(f);
             true
         })

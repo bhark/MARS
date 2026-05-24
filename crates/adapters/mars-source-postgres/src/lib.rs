@@ -297,7 +297,11 @@ impl Source for PgSource {
     async fn stream_rows<'a>(
         &'a self,
         binding: &'a SourceBinding,
+        bbox: Option<mars_types::Bbox>,
     ) -> Result<BoxStream<'a, Result<RowBytes, SourceError>>, SourceError> {
+        // postgis bbox push-down would lower to st_intersects + st_makeenvelope;
+        // accept-and-ignore until a caller needs it.
+        let _ = bbox;
         fetch::stream_rows(self.pool_for(binding)?, binding.clone()).await
     }
 

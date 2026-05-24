@@ -245,7 +245,7 @@ async fn unsupported_scheme_yields_backend_error_with_cause() {
         mars_types::CrsCode::new("EPSG:25832"),
     )
     .expect("binding");
-    let err = match src.stream_rows(&binding).await {
+    let err = match src.stream_rows(&binding, None).await {
         Ok(_) => panic!("expected weird scheme to fail"),
         Err(e) => e,
     };
@@ -273,7 +273,7 @@ async fn head_404_yields_backend_error_with_cause() {
 
     let (src, _tmp) = source_with_temp_cache("EPSG:25832").await;
     let binding = binding_for(&server, "/missing.geojson", VectorFileFormat::GeoJson, "EPSG:25832");
-    let err = match src.stream_rows(&binding).await {
+    let err = match src.stream_rows(&binding, None).await {
         Ok(_) => panic!("expected 404 to fail"),
         Err(e) => e,
     };

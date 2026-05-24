@@ -22,7 +22,7 @@ fn decodes_known_geojson() {
         }"#;
     let mut got: Vec<DecodedFeature> = Vec::new();
     GeoJsonDecoder
-        .decode(&Bytes::from(s.as_bytes().to_vec()), &mut |f| {
+        .decode(&Bytes::from(s.as_bytes().to_vec()), None, &mut |f| {
             got.push(f);
             true
         })
@@ -50,7 +50,7 @@ fn skips_null_geometry() {
         ]}"#;
     let mut got = 0;
     GeoJsonDecoder
-        .decode(&Bytes::from(s.as_bytes().to_vec()), &mut |_| {
+        .decode(&Bytes::from(s.as_bytes().to_vec()), None, &mut |_| {
             got += 1;
             true
         })
@@ -63,7 +63,7 @@ fn single_feature_root() {
     let s = r#"{"type":"Feature","id":3,"geometry":{"type":"Point","coordinates":[0,0]},"properties":{}}"#;
     let mut got: Vec<DecodedFeature> = Vec::new();
     GeoJsonDecoder
-        .decode(&Bytes::from(s.as_bytes().to_vec()), &mut |f| {
+        .decode(&Bytes::from(s.as_bytes().to_vec()), None, &mut |f| {
             got.push(f);
             true
         })

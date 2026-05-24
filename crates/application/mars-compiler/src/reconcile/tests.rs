@@ -36,6 +36,7 @@ impl Source for ReconcileSource {
     async fn stream_rows<'a>(
         &'a self,
         _binding: &'a PortBinding,
+        _bbox: Option<mars_types::Bbox>,
     ) -> Result<BoxStream<'a, Result<RowBytes, SourceError>>, SourceError> {
         Err(SourceError::NotImplemented {
             what: "test stream_rows",

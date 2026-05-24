@@ -41,7 +41,7 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use futures_core::stream::BoxStream;
 use mars_source::{BindingHealth, FeatureId, RowBytes, Source, SourceBinding, SourceCollectionId, SourceError};
-use mars_types::CrsCode;
+use mars_types::{Bbox, CrsCode};
 
 pub(crate) mod cache;
 pub(crate) mod decoder;
@@ -127,6 +127,7 @@ impl Source for VectorFileSource {
     async fn stream_rows<'a>(
         &'a self,
         binding: &'a SourceBinding,
+        bbox: Option<Bbox>,
     ) -> Result<BoxStream<'a, Result<RowBytes, SourceError>>, SourceError> {
         let plan = plan_binding(binding, &self.native_crs)?;
         let bytes = self
@@ -140,6 +141,7 @@ impl Source for VectorFileSource {
             plan,
             self.native_crs.clone(),
             None,
+            bbox,
         )
         .await
     }
@@ -177,6 +179,7 @@ impl Source for VectorFileSource {
             plan,
             self.native_crs.clone(),
             Some(id_filter),
+            None,
         )
         .await
     }

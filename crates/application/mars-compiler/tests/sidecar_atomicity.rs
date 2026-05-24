@@ -98,6 +98,7 @@ impl Source for FakeSource {
     async fn stream_rows<'a>(
         &'a self,
         _binding: &'a PortBinding,
+        _bbox: Option<mars_types::Bbox>,
     ) -> Result<BoxStream<'a, Result<RowBytes, SourceError>>, SourceError> {
         let mut owned: Vec<RowBytes> = self.rows.lock().unwrap().values().cloned().collect();
         owned.sort_by_key(|r| fid_u64(&r.feature_id));

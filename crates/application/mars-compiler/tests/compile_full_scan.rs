@@ -54,6 +54,7 @@ impl Source for UnusedSource {
     async fn stream_rows<'a>(
         &'a self,
         _binding: &'a PortBinding,
+        _bbox: Option<mars_types::Bbox>,
     ) -> Result<BoxStream<'a, Result<RowBytes, SourceError>>, SourceError> {
         Ok(Box::pin(stream::empty()))
     }

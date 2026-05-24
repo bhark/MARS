@@ -103,7 +103,7 @@ pub(crate) fn binding_for(
 
 /// drive `stream_rows` to completion and return all rows.
 pub(crate) async fn collect_rows(src: Arc<VectorFileSource>, binding: SourceBinding) -> Vec<RowBytes> {
-    let stream = src.stream_rows(&binding).await.expect("stream_rows");
+    let stream = src.stream_rows(&binding, None).await.expect("stream_rows");
     stream.try_collect::<Vec<_>>().await.expect("rows collect")
 }
 

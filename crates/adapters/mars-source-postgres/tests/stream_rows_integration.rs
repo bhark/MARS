@@ -83,7 +83,7 @@ async fn stream_rows_yields_every_row() {
     )
     .unwrap();
 
-    let mut stream = src.stream_rows(&binding).await.unwrap();
+    let mut stream = src.stream_rows(&binding, None).await.unwrap();
     let mut seen_ids: BTreeSet<i64> = BTreeSet::new();
     while let Some(item) = stream.next().await {
         let row = item.unwrap();
@@ -155,7 +155,7 @@ async fn stream_rows_skips_null_geom_rows() {
     )
     .unwrap();
 
-    let mut stream = src.stream_rows(&binding).await.unwrap();
+    let mut stream = src.stream_rows(&binding, None).await.unwrap();
     let mut seen_ids: BTreeSet<i64> = BTreeSet::new();
     while let Some(item) = stream.next().await {
         let row = item.unwrap();

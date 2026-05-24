@@ -41,7 +41,12 @@ impl Decoder for GeoPackageDecoder {
         matches!(format, VectorFileFormat::GeoPackage)
     }
 
-    fn decode(&self, bytes: &Bytes, sink: &mut dyn FnMut(DecodedFeature) -> bool) -> Result<(), DecoderError> {
+    fn decode(
+        &self,
+        bytes: &Bytes,
+        _bbox: Option<mars_types::Bbox>,
+        sink: &mut dyn FnMut(DecodedFeature) -> bool,
+    ) -> Result<(), DecoderError> {
         // sqlite opens by path, not by buffer; spool to a tempfile so the
         // open + mmap path stays stock and we don't pay for an in-memory
         // ATTACH dance.

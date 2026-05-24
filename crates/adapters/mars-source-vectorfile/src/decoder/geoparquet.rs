@@ -6,12 +6,13 @@
 //! so the WKB bytes flow straight through to the reprojection layer
 //! without a round-trip via native arrow geometry types.
 //!
-//! Spatial push-down: the port-level binding carries no per-call bbox, so
-//! the decoder performs a full scan today. The supporting machinery to
-//! limit reads to intersecting row groups is in place via the geoparquet
-//! crate's `with_intersecting_row_groups` / `with_intersecting_row_filter`;
-//! lift a bbox onto the binding port and the decoder picks it up by
-//! plumbing one extra builder call.
+//! Spatial push-down: when the caller passes `Some(bbox)`, the decoder
+//! prunes to row groups whose bbox covering intersects the request via the
+//! geoparquet crate's `with_intersecting_row_groups`. Row-group prune is
+//! preferred over `with_intersecting_row_filter` because the latter replaces
+//! row-group selection with a per-row predicate, paying decode cost on
+//! every row in every group. Files written without bbox covering metadata
+//! transparently fall through to a full scan (no error).
 //!
 //! Attribute coverage: arrow primitive numerics (i8..i64 / u8..u32 /
 //! f32, f64), booleans, utf8 and large_utf8 are mapped to `AttrValue`.
@@ -49,10 +50,15 @@ impl Decoder for GeoParquetDecoder {
         matches!(format, VectorFileFormat::GeoParquet)
     }
 
-    fn decode(&self, bytes: &Bytes, sink: &mut dyn FnMut(DecodedFeature) -> bool) -> Result<(), DecoderError> {
+    fn decode(
+        &self,
+        bytes: &Bytes,
+        bbox: Option<mars_types::Bbox>,
+        sink: &mut dyn FnMut(DecodedFeature) -> bool,
+    ) -> Result<(), DecoderError> {
         // bytes::Bytes implements ChunkReader so the parquet builder reads
         // pages directly out of the cached blob - no tempfile spool.
-        let builder = ParquetRecordBatchReaderBuilder::try_new(bytes.clone()).map_err(parse_err)?;
+        let mut builder = ParquetRecordBatchReaderBuilder::try_new(bytes.clone()).map_err(parse_err)?;
 
         let geo_meta = builder
             .geoparquet_metadata()
@@ -65,6 +71,18 @@ impl Decoder for GeoParquetDecoder {
         let target_schema = builder
             .geoarrow_schema(&geo_meta, false, CoordType::Separated)
             .map_err(|e| schema_err(&format!("inferring geoarrow schema: {e}")))?;
+
+        // bbox push-down: prune to intersecting row groups. files without
+        // bbox-covering metadata silently fall through to a full scan.
+        if let Some(bb) = bbox {
+            let rect = geo_types::Rect::new(
+                geo_types::coord! { x: bb.min_x, y: bb.min_y },
+                geo_types::coord! { x: bb.max_x, y: bb.max_y },
+            );
+            if let Ok(rgs) = builder.intersecting_row_groups(rect, &geo_meta, None) {
+                builder = builder.with_row_groups(rgs);
+            }
+        }
 
         let reader = builder.build().map_err(parse_err)?;
         let target_schema_ref = target_schema.clone();

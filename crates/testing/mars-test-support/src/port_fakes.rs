@@ -27,6 +27,7 @@ impl Source for NotImplementedSource {
     async fn stream_rows<'a>(
         &'a self,
         _binding: &'a SourceBinding,
+        _bbox: Option<mars_types::Bbox>,
     ) -> Result<BoxStream<'a, Result<RowBytes, SourceError>>, SourceError> {
         Err(SourceError::NotImplemented { what: "stream_rows" })
     }
