@@ -3,7 +3,7 @@
 
 use mars_config::ServiceOp;
 use mars_ogc_common::problem_type_uris;
-use mars_types::LayerId;
+use mars_types::{FeatureIdKind, LayerId};
 
 #[derive(Debug, thiserror::Error)]
 pub enum OgcFeaturesError {
@@ -15,6 +15,12 @@ pub enum OgcFeaturesError {
     CollectionNotFound(String),
     #[error("feature not found: {collection}/{feature_id}")]
     FeatureNotFound { collection: String, feature_id: String },
+    #[error("invalid feature id for collection `{collection}`: {raw:?} does not match expected kind {expected_kind:?}")]
+    InvalidFeatureId {
+        collection: String,
+        raw: String,
+        expected_kind: FeatureIdKind,
+    },
     #[error("collection `{collection}` is raster-only; not eligible for Features")]
     RasterOnlyCollection { collection: String },
     #[error("unsupported media type: {0}")]
@@ -39,6 +45,7 @@ problem_type_uris! {
         TYPE_URI_COLLECTION_NOT_FOUND = "collection-not-found"
             => Self::CollectionNotFound(_) | Self::RasterOnlyCollection { .. },
         TYPE_URI_FEATURE_NOT_FOUND = "feature-not-found" => Self::FeatureNotFound { .. },
+        TYPE_URI_INVALID_FEATURE_ID = "invalid-feature-id" => Self::InvalidFeatureId { .. },
         TYPE_URI_UNSUPPORTED_MEDIA_TYPE = "unsupported-media-type" => Self::UnsupportedMediaType(_),
         TYPE_URI_FILTER_PARSE_ERROR = "filter-parse-error" => Self::FilterParseError { .. },
         TYPE_URI_NOT_IMPLEMENTED = "not-implemented" => Self::NotImplemented { .. },
@@ -65,6 +72,7 @@ impl OgcFeaturesError {
             Self::InvalidParam { .. } => "invalid_param",
             Self::CollectionNotFound(_) => "collection_not_found",
             Self::FeatureNotFound { .. } => "feature_not_found",
+            Self::InvalidFeatureId { .. } => "invalid_feature_id",
             Self::RasterOnlyCollection { .. } => "raster_only_collection",
             Self::UnsupportedMediaType(_) => "unsupported_media_type",
             Self::FilterParseError { .. } => "filter_parse_error",

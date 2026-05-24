@@ -22,6 +22,7 @@ pub use build::{
 pub use error::OgcFeaturesError;
 pub use mars_config::OgcFeaturesConfig;
 pub use parse::{
-    ParsedItemPath, ParsedItemsPath, ParsedItemsQuery, parse_item_path, parse_items_path, parse_items_query,
+    ParsedItemPath, ParsedItemsPath, ParsedItemsQuery, parse_feature_id, parse_item_path, parse_items_path,
+    parse_items_query,
 };
 pub use prepare::{ResolvedItem, ResolvedItems, resolve_item, resolve_items};

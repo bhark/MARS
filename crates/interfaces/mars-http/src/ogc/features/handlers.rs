@@ -9,10 +9,11 @@
 use axum::extract::{Extension, Path, RawQuery, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Redirect, Response};
+use mars_config::{BindingKind, Config};
 use mars_features::RowBytes;
 use mars_ogc_features as ogc;
 use mars_runtime::RuntimeError;
-use mars_types::CrsCode;
+use mars_types::{CrsCode, FeatureIdKind, LayerId, Manifest};
 use tracing::Instrument;
 
 use crate::middleware::{ResolvedPublicUrl, request_id};
@@ -349,15 +350,15 @@ pub async fn handle_ogc_features_item(
             return ogc_features_service_unavailable("features endpoint not enabled");
         };
 
-        let id_int: i64 = match resolved.feature_id.parse() {
-            Ok(n) => n,
-            Err(_) => return ogc_features_feature_not_found(&collection_id, &feature_id),
-        };
-        let id_fid = mars_features::FeatureId::I64(id_int);
-
         let (binding, native_crs) = match resolve_port_binding(cfg, &resolved.layer) {
             Ok(b) => b,
             Err(_) => return ogc_features_collection_not_found(&collection_id),
+        };
+
+        let kind = layer_feature_id_kind(cfg, &rs.manifest, &resolved.layer);
+        let id_fid = match ogc::parse_feature_id(&resolved.feature_id, kind, &collection_id) {
+            Ok(fid) => fid,
+            Err(e) => return ogc_features_error_response(&state.metrics, &e),
         };
 
         let row = match feature_source.get_item(&binding, &id_fid).await {
@@ -542,4 +543,31 @@ pub(crate) fn rt_err_label(e: &RuntimeError) -> &'static str {
 /// via `crate::disabled::interface_disabled`.
 fn disabled_response(state: &AppState) -> Option<Response> {
     (!state.ogc_features_cfg.enabled).then(|| crate::disabled::interface_disabled("ogc-features", "Features"))
+}
+
+/// Look up the `FeatureIdKind` advertised by the layer's first binding.
+/// Falls back to `I64` when the layer carries no postgis binding or the
+/// manifest hasn't observed this binding yet (empty manifests in tests,
+/// cold-start before the first publish). Matches the compiler's binding-id
+/// derivation: for postgis-table the manifest stores `from` verbatim under
+/// `BindingMetadata.source_table`; sql / vectorfile bindings hash to their
+/// own derived locator and won't match here, which is fine - those adapters
+/// stay on the i64 default until a real introspection path lands.
+fn layer_feature_id_kind(cfg: &Config, manifest: &Manifest, layer: &LayerId) -> FeatureIdKind {
+    let Some(layer) = cfg.layers.iter().find(|l| &l.name == layer) else {
+        return FeatureIdKind::I64;
+    };
+    let Some(binding) = layer.sources.first() else {
+        return FeatureIdKind::I64;
+    };
+    let from = match &binding.kind {
+        BindingKind::PostgisTable { from, .. } => from.as_str(),
+        BindingKind::PostgisSql { .. } | BindingKind::Vectorfile { .. } => return FeatureIdKind::I64,
+    };
+    manifest
+        .bindings
+        .iter()
+        .find(|b| b.source_table == from)
+        .map(|b| b.feature_id_kind)
+        .unwrap_or(FeatureIdKind::I64)
 }

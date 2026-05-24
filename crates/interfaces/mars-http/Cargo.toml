@@ -54,3 +54,4 @@ mars-store         = { workspace = true }
 mars-test-support  = { workspace = true }
 serde_yaml_ng      = { workspace = true }
 async-trait        = { workspace = true }
+uuid               = { workspace = true }

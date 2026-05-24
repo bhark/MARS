@@ -3190,6 +3190,7 @@ dependencies = [
  "tower-http",
  "tracing",
  "utoipa",
+ "uuid",
 ]
 
 [[package]]
@@ -3274,6 +3275,7 @@ dependencies = [
  "serde_yaml_ng",
  "thiserror 2.0.18",
  "utoipa",
+ "uuid",
 ]
 
 [[package]]

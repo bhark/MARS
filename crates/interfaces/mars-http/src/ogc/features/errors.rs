@@ -51,6 +51,7 @@ pub(crate) fn ogc_features_error_response(metrics: &Metrics, err: &OgcFeaturesEr
     let (status, title) = match err {
         OgcFeaturesError::MissingParam(_) => (StatusCode::BAD_REQUEST, "Missing parameter"),
         OgcFeaturesError::InvalidParam { .. } => (StatusCode::BAD_REQUEST, "Invalid parameter"),
+        OgcFeaturesError::InvalidFeatureId { .. } => (StatusCode::BAD_REQUEST, "Invalid feature id"),
         OgcFeaturesError::UnsupportedMediaType(_) => (StatusCode::NOT_ACCEPTABLE, "Not acceptable"),
         OgcFeaturesError::FilterParseError { .. } => (StatusCode::BAD_REQUEST, "Filter parse error"),
         OgcFeaturesError::NotImplemented { .. } => (StatusCode::NOT_IMPLEMENTED, "Not implemented"),
