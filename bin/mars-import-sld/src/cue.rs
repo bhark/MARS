@@ -272,10 +272,8 @@ pub(crate) fn package_name_from(s: &str) -> String {
 /// with `unsupported-` (or other "spec feature not implemented" tags). drives
 /// `--fail-on-unsupported`.
 pub(crate) fn has_unsupported(import: &SldImport) -> bool {
-    import.warnings.iter().any(|w| {
-        w.kind.contains("unsupported")
-            || w.kind.contains("-dropped")
-            || w.kind.contains("-degraded")
-            || w.kind == "raster-symbolizer-dropped"
-    })
+    import
+        .warnings
+        .iter()
+        .any(|w| w.kind.contains("unsupported") || w.kind.contains("-dropped") || w.kind.contains("-degraded"))
 }

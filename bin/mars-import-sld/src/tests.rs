@@ -93,7 +93,9 @@ const UNSUPPORTED_RASTER: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
     <UserStyle>
       <FeatureTypeStyle>
         <Rule>
-          <RasterSymbolizer/>
+          <RasterSymbolizer>
+            <ShadedRelief/>
+          </RasterSymbolizer>
         </Rule>
       </FeatureTypeStyle>
     </UserStyle>
@@ -187,11 +189,11 @@ fn render_includes_warnings_as_comments() {
     let import = parse_sld(UNSUPPORTED_RASTER).unwrap();
     let out = render(&import, "test_pkg", &FlattenOptions::default());
     assert!(out.contains("SLD import warnings:"), "{out}");
-    assert!(out.contains("raster-symbolizer-dropped"));
+    assert!(out.contains("raster-shaded-relief-dropped"));
 }
 
 #[test]
-fn has_unsupported_is_true_for_raster_drop() {
+fn has_unsupported_is_true_for_raster_unsupported_child() {
     let import = parse_sld(UNSUPPORTED_RASTER).unwrap();
     assert!(has_unsupported(&import));
 }
