@@ -137,7 +137,9 @@ package mars_schema
 	#Colour |
 	#FillPaintSolid |
 	#FillPaintHatch |
-	#FillPaintImage
+	#FillPaintImage |
+	#FillPaintLinearGradient |
+	#FillPaintRadialGradient
 
 // tagged solid (legacy form: bare `#Colour` string above is the canonical wire).
 #FillPaintSolid: {
@@ -162,6 +164,30 @@ package mars_schema
 	kind: "image"
 	// keys into renderer-side image registry. resolved via compiler `images_dir`.
 	name: string
+}
+
+// linear gradient. `start`/`end` are bbox-relative [x, y] in [0, 1]; rust
+// clamps/sorts stops at lower-time so out-of-range authoring still renders.
+#FillPaintLinearGradient: {
+	kind:  "linear_gradient"
+	stops: [...#GradientStop]
+	start: [float, float]
+	end:   [float, float]
+}
+
+// radial gradient. `center` bbox-relative; `radius` scales by the longer
+// bbox extent at render time. mirrors svg `objectBoundingBox` units.
+#FillPaintRadialGradient: {
+	kind:   "radial_gradient"
+	stops:  [...#GradientStop]
+	center: [float, float]
+	radius: float
+}
+
+// one gradient colour stop.
+#GradientStop: {
+	offset: float
+	colour: #Colour
 }
 
 // pixel size with optional clamp + linear scaling with the scale denom.

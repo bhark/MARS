@@ -197,7 +197,7 @@ import "list"
 	// the
 	// service/root-layer scope (via [`ServiceWms::authorities`]) and
 	// per-layer
-	// scope (via [`LayerWms::authorities`]).
+	// scope (via [`super::LayerOws::authorities`]).
 	#AuthorityRef: {
 		href!: string
 		name!: string
@@ -630,22 +630,30 @@ import "list"
 	}
 
 	// Polygon fill paint. `Solid` is a bare hex string on the wire;
-	// `Hatch`
-	// and `Image` are tagged maps. Dispatch is exhaustive on purpose
-	// so a new
-	// variant breaks the build at every match site (see
-	// `docs/EXTENDING.md`
-	// principle 2).
+	// `Hatch`,
+	// `Image`, and the gradient variants are tagged maps. Dispatch is
+	// exhaustive on purpose so a new variant breaks the build at
+	// every match
+	// site (see `docs/EXTENDING.md` principle 2).
 	//
-	// Procedural variants (`Solid`, `Hatch`) reach the renderer
-	// through
-	// `DrawOp::Path` and the `fill/` dispatcher. Non-procedural
-	// variants
-	// (`Image`, future `Svg`) reach the renderer through
-	// `DrawOp::Pattern`
-	// and the `pattern/` dispatcher; the runtime is responsible for
-	// picking
-	// the right DrawOp variant per fill paint.
+	// Procedural variants (`Solid`, `Hatch`, `LinearGradient`,
+	// `RadialGradient`)
+	// reach the renderer through `DrawOp::Path` and the `fill/`
+	// dispatcher.
+	// Non-procedural variants (`Image`, future `Svg`) reach the
+	// renderer through
+	// `DrawOp::Pattern` and the `pattern/` dispatcher; the runtime is
+	// responsible
+	// for picking the right DrawOp variant per fill paint.
+	//
+	// Gradient endpoint coordinates are normalised to the path's
+	// axis-aligned
+	// bounding box: `(0,0)` = top-left, `(1,1)` = bottom-right.
+	// Radial gradients
+	// scale `radius` by the bbox's longer extent. This matches SVG's
+	// `gradientUnits="objectBoundingBox"` so authored configs are
+	// independent of
+	// the polygon's pixel size.
 	#FillPaint: matchN(>=1, [string, #FillPaintSchemaTagged])
 
 	#FillPaintSchemaTagged: matchN(1, [{
@@ -662,6 +670,18 @@ import "list"
 	}, {
 		kind!: "image"
 		name!: string
+		...
+	}, {
+		end!: list.MaxItems(2) & [...number] & [_, _, ...]
+		kind!: "linear_gradient"
+		start!: list.MaxItems(2) & [...number] & [_, _, ...]
+		stops!: [...#GradientStop]
+		...
+	}, {
+		center!: list.MaxItems(2) & [...number] & [_, _, ...]
+		kind!:   "radial_gradient"
+		radius!: number
+		stops!: [...#GradientStop]
 		...
 	}])
 
@@ -697,6 +717,17 @@ import "list"
 	// (when set) at each derived position; line/polygon paint is
 	// suppressed.
 	#GeomTransform: matchN(1, ["start", "end", "vertices"])
+
+	// One colour stop on a gradient. `offset` is in `[0.0, 1.0]`; the
+	// renderer
+	// clamps and sorts stops at lower-time so out-of-range or
+	// unordered authored
+	// values still produce a stable shader.
+	#GradientStop: {
+		colour!: #Colour
+		offset!: number
+		...
+	}
 
 	#Halo: {
 		colour!: #Colour
