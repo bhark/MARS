@@ -201,12 +201,20 @@ fn lower_spatial(
                 format!("{op:?} requires a distance term but none was supplied"),
             )
         })?;
+        let resolved = resolve_distance(dist, native_srid)?;
         let rhs_sql = lower_geom_expr(rhs, ctx, native_srid)?;
-        let dist_sql = format!(
-            "{}::double precision",
-            ctx.push_param(SqlParam::Float(distance_meters(dist)?))
-        );
-        let call = format!("ST_DWithin({geom_q}, {rhs_sql}, {dist_sql})");
+        let dist_sql = format!("{}::double precision", ctx.push_param(SqlParam::Float(resolved.value)));
+        // geography wrap is the only correct way to get meters out of
+        // ST_DWithin on a geographic crs (4326). otherwise the function
+        // measures in the crs's native unit (degrees), which is not what
+        // the caller asked for. on a projected crs whose linear unit is
+        // already meters, passthrough is correct.
+        let (lhs_op, rhs_op) = if resolved.geography_cast {
+            (format!("{geom_q}::geography"), format!("({rhs_sql})::geography"))
+        } else {
+            (geom_q.to_string(), rhs_sql)
+        };
+        let call = format!("ST_DWithin({lhs_op}, {rhs_op}, {dist_sql})");
         return Ok(match op {
             SpatialOp::DWithin => call,
             SpatialOp::Beyond => format!("NOT {call}"),
@@ -311,22 +319,69 @@ fn emit_spatial_call(op: SpatialOp, lhs_sql: &str, rhs_sql: &str) -> String {
     format!("{}({lhs_sql}, {rhs_sql})", spatial_pg_fn(op))
 }
 
-// resolve the distance term to a numeric value in the units the lhs geometry
-// will be tested in. for phase 1 we treat blank, `m`, and `meters` as native
-// crs units (postgis ST_DWithin reads them as the crs's linear unit); a
-// `degrees`/`deg` unit on a projected lhs is rejected so callers cannot
-// silently get an apples-to-oranges comparison. mixed-unit handling beyond
-// this stays a follow-up once we wire geography casts.
-fn distance_meters(d: &DistanceTerm) -> Result<f64, SourceError> {
+/// Outcome of resolving a `DistanceTerm` against the binding's native CRS.
+/// `value` is the numeric distance to bind; `geography_cast` signals that the
+/// caller must wrap both operands of `ST_DWithin` in `::geography` so the
+/// function interprets the distance as meters rather than the CRS's native
+/// unit. Geography casting is the canonical postgis idiom for "metres on
+/// 4326" and is cheaper than `ST_Transform` to a projected SRID at predicate
+/// time (no per-row planar reprojection).
+struct DistanceResolution {
+    value: f64,
+    geography_cast: bool,
+}
+
+/// Reconcile a distance unit against the binding's native CRS:
+/// - meters on a geographic CRS (4326) -> emit with `::geography` casts so
+///   ST_DWithin treats the distance as meters
+/// - meters on a projected CRS -> passthrough (assumes linear unit is metres,
+///   which holds for the projected SRIDs MARS supports today; non-metric
+///   projections are out of scope until a real unit catalog lands)
+/// - degrees on a geographic CRS -> passthrough (ST_DWithin on geometry/4326
+///   measures in degrees natively, matching the caller's unit)
+/// - degrees on a projected CRS -> error (apples-to-oranges)
+fn resolve_distance(d: &DistanceTerm, native_srid: i32) -> Result<DistanceResolution, SourceError> {
     let u = d.units.to_ascii_lowercase();
+    let is_geographic = is_geographic_srid(native_srid);
     match u.as_str() {
-        "" | "m" | "meters" | "metre" | "metres" => Ok(d.value),
-        "deg" | "degree" | "degrees" => Ok(d.value),
+        // blank unit follows postgis default: treat as the crs's linear unit.
+        // on geographic crs that is degrees - which is almost never what the
+        // caller wants, but it preserves the established phase-1 behaviour
+        // and matches what raw ST_DWithin would do.
+        "" => Ok(DistanceResolution {
+            value: d.value,
+            geography_cast: false,
+        }),
+        "m" | "meter" | "meters" | "metre" | "metres" => Ok(DistanceResolution {
+            value: d.value,
+            geography_cast: is_geographic,
+        }),
+        "deg" | "degree" | "degrees" => {
+            if is_geographic {
+                Ok(DistanceResolution {
+                    value: d.value,
+                    geography_cast: false,
+                })
+            } else {
+                Err(SourceError::backend_msg(
+                    "resolve_distance",
+                    format!("degrees distance unit cannot be applied to projected CRS (SRID {native_srid})"),
+                ))
+            }
+        }
         other => Err(SourceError::backend_msg(
-            "distance_meters",
+            "resolve_distance",
             format!("unsupported distance unit `{other}` (expected meters or degrees)"),
         )),
     }
+}
+
+/// Treat `4326` as the canonical geographic SRID. covers the vast majority of
+/// real-world geographic bindings; future SRIDs (4269 NAD83, 4258 ETRS89) can
+/// join this list when callers need them. anything else is treated as
+/// projected with a linear unit of metres.
+fn is_geographic_srid(srid: i32) -> bool {
+    srid == 4326
 }
 
 /// parse an `EPSG:NNNN` (or bare numeric) authority code to an SRID. anything

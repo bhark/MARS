@@ -375,6 +375,25 @@ fn lowers_spatial_with_geom_from_wkt_call() {
 }
 
 #[test]
+fn parse_cql2_geom_from_wkt_then_lower_smoke() {
+    // end-to-end: cql2 text -> ast -> postgres sql. confirms the parser
+    // wiring in #167 reaches the lowering path that #151 added.
+    let e = parse("S_INTERSECTS(geom, geomFromWkt('POINT(0 0)'))").unwrap();
+    let b = binding(&[], "gid");
+    let (sql, params) = lower_to_sql(&e, &b, 1).unwrap();
+    assert_eq!(sql, "ST_Intersects(\"geom\", ST_GeomFromText($1::text))");
+    assert!(matches!(&params[0], SqlParam::Text(s) if s == "POINT(0 0)"));
+}
+
+#[test]
+fn parse_cql2_centroid_then_lower_smoke() {
+    let e = parse("S_INTERSECTS(geom, centroid(geom))").unwrap();
+    let b = binding(&[], "gid");
+    let (sql, _params) = lower_to_sql(&e, &b, 1).unwrap();
+    assert_eq!(sql, "ST_Intersects(\"geom\", ST_Centroid(\"geom\"))");
+}
+
+#[test]
 fn lowers_spatial_with_centroid_of_attrgeom_call() {
     use mars_expr::GeomArg;
     let e = Expr::SpatialPred {
@@ -428,6 +447,134 @@ fn lowers_spatial_beyond_emits_not_st_dwithin() {
     let b = binding(&[], "gid");
     let (sql, _) = lower_to_sql(&e, &b, 1).unwrap();
     assert!(sql.starts_with("NOT ST_DWithin("), "got: {sql}");
+}
+
+#[test]
+fn lowers_spatial_dwithin_meters_on_geographic_crs_wraps_geography() {
+    use mars_expr::DistanceTerm;
+    // EPSG:4326 is geographic; ST_DWithin on geometry/4326 measures in
+    // degrees by default, so meters must travel through ::geography casts.
+    let b = SourceBinding::new(
+        SourceCollectionId::new("c"),
+        "public.t",
+        "geom",
+        "gid",
+        Vec::new(),
+        CrsCode::new("EPSG:4326"),
+    )
+    .unwrap();
+    let e = Expr::SpatialPred {
+        op: SpatialOp::DWithin,
+        lhs: GeometryRef::AttrGeom,
+        rhs: GeomExpr::Lit(GeometryLit::Wkt("POINT(10 55)".into())),
+        distance: Some(DistanceTerm {
+            value: 500.0,
+            units: "meters".into(),
+        }),
+    };
+    let (sql, params) = lower_to_sql(&e, &b, 1).unwrap();
+    assert_eq!(
+        sql,
+        "ST_DWithin(\"geom\"::geography, (ST_GeomFromText($1, 4326))::geography, $2::double precision)"
+    );
+    assert_eq!(params.len(), 2);
+    assert!(matches!(&params[1], SqlParam::Float(f) if (*f - 500.0).abs() < 1e-9));
+}
+
+#[test]
+fn lowers_spatial_dwithin_meters_on_projected_crs_is_passthrough() {
+    use mars_expr::DistanceTerm;
+    // EPSG:25832 is projected with a linear unit of metres; ST_DWithin
+    // already reads the distance as metres so no geography wrap is needed.
+    let b = binding(&[], "gid");
+    let e = Expr::SpatialPred {
+        op: SpatialOp::DWithin,
+        lhs: GeometryRef::AttrGeom,
+        rhs: GeomExpr::Lit(GeometryLit::Wkt("POINT(500000 6000000)".into())),
+        distance: Some(DistanceTerm {
+            value: 100.0,
+            units: "meters".into(),
+        }),
+    };
+    let (sql, _) = lower_to_sql(&e, &b, 1).unwrap();
+    assert!(!sql.contains("::geography"), "got: {sql}");
+    assert_eq!(
+        sql,
+        "ST_DWithin(\"geom\", ST_GeomFromText($1, 25832), $2::double precision)"
+    );
+}
+
+#[test]
+fn lowers_spatial_dwithin_degrees_on_geographic_crs_passthrough() {
+    use mars_expr::DistanceTerm;
+    let b = SourceBinding::new(
+        SourceCollectionId::new("c"),
+        "public.t",
+        "geom",
+        "gid",
+        Vec::new(),
+        CrsCode::new("EPSG:4326"),
+    )
+    .unwrap();
+    let e = Expr::SpatialPred {
+        op: SpatialOp::DWithin,
+        lhs: GeometryRef::AttrGeom,
+        rhs: GeomExpr::Lit(GeometryLit::Wkt("POINT(0 0)".into())),
+        distance: Some(DistanceTerm {
+            value: 0.5,
+            units: "degrees".into(),
+        }),
+    };
+    let (sql, _) = lower_to_sql(&e, &b, 1).unwrap();
+    assert!(!sql.contains("::geography"), "got: {sql}");
+    assert_eq!(
+        sql,
+        "ST_DWithin(\"geom\", ST_GeomFromText($1, 4326), $2::double precision)"
+    );
+}
+
+#[test]
+fn lowers_spatial_dwithin_degrees_on_projected_crs_rejected() {
+    use mars_expr::DistanceTerm;
+    let b = binding(&[], "gid");
+    let e = Expr::SpatialPred {
+        op: SpatialOp::DWithin,
+        lhs: GeometryRef::AttrGeom,
+        rhs: GeomExpr::Lit(GeometryLit::Wkt("POINT(0 0)".into())),
+        distance: Some(DistanceTerm {
+            value: 1.0,
+            units: "deg".into(),
+        }),
+    };
+    let r = lower_to_sql(&e, &b, 1);
+    assert!(r.is_err(), "expected degrees-on-projected to error; got: {r:?}");
+}
+
+#[test]
+fn lowers_spatial_beyond_meters_on_geographic_crs_wraps_geography() {
+    use mars_expr::DistanceTerm;
+    let b = SourceBinding::new(
+        SourceCollectionId::new("c"),
+        "public.t",
+        "geom",
+        "gid",
+        Vec::new(),
+        CrsCode::new("EPSG:4326"),
+    )
+    .unwrap();
+    let e = Expr::SpatialPred {
+        op: SpatialOp::Beyond,
+        lhs: GeometryRef::AttrGeom,
+        rhs: GeomExpr::Lit(GeometryLit::Wkt("POINT(0 0)".into())),
+        distance: Some(DistanceTerm {
+            value: 1000.0,
+            units: "m".into(),
+        }),
+    };
+    let (sql, _) = lower_to_sql(&e, &b, 1).unwrap();
+    assert!(sql.starts_with("NOT ST_DWithin("), "got: {sql}");
+    assert!(sql.contains("\"geom\"::geography"), "got: {sql}");
+    assert!(sql.contains(")::geography"), "got: {sql}");
 }
 
 #[test]
