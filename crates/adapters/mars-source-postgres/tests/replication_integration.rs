@@ -91,6 +91,63 @@ async fn next_batch_or_timeout(
     }
 }
 
+/// Poll `pg_replication_slots` until the named slot is no longer marked
+/// `active` (server-side teardown completed after the consumer dropped).
+async fn wait_until_slot_inactive(src: &PgSource, slot: &str, timeout: Duration) {
+    let deadline = std::time::Instant::now() + timeout;
+    loop {
+        let client = src.pool().get().await.unwrap();
+        let row = client
+            .query_opt("SELECT active FROM pg_replication_slots WHERE slot_name = $1", &[&slot])
+            .await
+            .unwrap();
+        match row {
+            Some(r) => {
+                let active: bool = r.try_get(0).unwrap();
+                if !active {
+                    return;
+                }
+            }
+            None => return,
+        }
+        if std::time::Instant::now() >= deadline {
+            panic!("replication slot {slot} still active after {timeout:?}");
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+/// Poll `pg_replication_slots.confirmed_flush_lsn` until it has reached the
+/// supplied LSN, indicating the standby status update carrying the acked
+/// cursor has been delivered and persisted server-side.
+async fn wait_until_slot_confirmed_at_least(src: &PgSource, slot: &str, acked_lsn: &str, timeout: Duration) {
+    // tokio-postgres has no native mapping for `pg_lsn`; embed the LSN literal
+    // (safe: hex+slash only) and let the server do the comparison.
+    assert!(
+        acked_lsn.bytes().all(|b| b.is_ascii_hexdigit() || b == b'/'),
+        "lsn token must be hex+slash only: {acked_lsn:?}"
+    );
+    let deadline = std::time::Instant::now() + timeout;
+    let sql = format!(
+        "SELECT confirmed_flush_lsn >= '{acked_lsn}'::pg_lsn AS reached \
+         FROM pg_replication_slots WHERE slot_name = $1"
+    );
+    loop {
+        let client = src.pool().get().await.unwrap();
+        let row = client.query_opt(sql.as_str(), &[&slot]).await.unwrap();
+        if let Some(r) = row {
+            let reached: bool = r.try_get(0).unwrap();
+            if reached {
+                return;
+            }
+        }
+        if std::time::Instant::now() >= deadline {
+            panic!("slot {slot} confirmed_flush_lsn did not reach {acked_lsn} within {timeout:?}");
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
 #[tokio::test]
 async fn insert_update_delete_round_trip_under_default_identity() {
     let fx = boot_postgis().await;
@@ -505,8 +562,10 @@ async fn unacked_batch_is_replayed_on_reconnect() {
         drop(sub);
     }
 
-    // give the slot a moment to tear down server-side.
-    tokio::time::sleep(Duration::from_millis(500)).await;
+    // server-side slot teardown is async after the consumer drops; wait for
+    // pg_replication_slots.active to flip false before re-subscribing.
+    let probe = PgSource::connect(pg_cfg(&dsn)).await.unwrap();
+    wait_until_slot_inactive(&probe, SLOT, Duration::from_secs(10)).await;
 
     // second subscription: should replay the exact same insert.
     let src = PgSource::connect(pg_cfg(&dsn)).await.unwrap().with_topology(topology);
@@ -541,15 +600,21 @@ async fn acked_batch_is_not_replayed_on_reconnect() {
             .await
             .unwrap();
         let batch = next_batch_or_timeout(&mut sub).await.unwrap();
-        sub.acknowledge(batch.source_version.as_deref()).await.unwrap();
-        // status_interval + idle_wakeup_interval are both 1s; this sleep
-        // guarantees the worker fires at least one status update with the
-        // acked LSN before we drop the subscription.
-        tokio::time::sleep(Duration::from_secs(3)).await;
+        let acked_lsn = batch
+            .source_version
+            .as_deref()
+            .expect("commit batch must carry LSN")
+            .to_owned();
+        sub.acknowledge(Some(&acked_lsn)).await.unwrap();
+        // wait for the worker's periodic standby status update to push the
+        // acked cursor through to the slot before we tear down the sub.
+        let probe = PgSource::connect(pg_cfg(&dsn)).await.unwrap();
+        wait_until_slot_confirmed_at_least(&probe, SLOT, &acked_lsn, Duration::from_secs(10)).await;
         drop(sub);
     }
 
-    tokio::time::sleep(Duration::from_millis(500)).await;
+    let probe = PgSource::connect(pg_cfg(&dsn)).await.unwrap();
+    wait_until_slot_inactive(&probe, SLOT, Duration::from_secs(10)).await;
 
     // second subscription: insert one new row, expect ONLY that one.
     let src = PgSource::connect(pg_cfg(&dsn)).await.unwrap().with_topology(topology);

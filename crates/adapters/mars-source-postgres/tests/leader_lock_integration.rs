@@ -5,6 +5,8 @@
 #![cfg(feature = "integration")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use std::time::Duration;
+
 use mars_source::LeaderLock;
 use mars_source_postgres::{PgConfig, PgSource};
 use rand::distr::{Alphanumeric, SampleString};
@@ -13,6 +15,37 @@ use testcontainers::{
     core::{IntoContainerPort, WaitFor},
     runners::AsyncRunner,
 };
+
+/// Poll `pg_locks` until the advisory lock for `key` is gone, or fail. Replaces
+/// a fixed sleep: the guard's Drop spawns a detached `pg_advisory_unlock` task,
+/// so the lock release is observable but not synchronously awaitable.
+async fn wait_until_advisory_lock_released(src: &PgSource, key: i64, timeout: Duration) {
+    // pg_locks splits the int8 key into classid (upper 32) + objid (lower 32);
+    // recombine server-side and match against the bind param. objsubid=1 picks
+    // the int8 form over the int4+int4 overload.
+    let deadline = std::time::Instant::now() + timeout;
+    loop {
+        let client = src.pool().get().await.unwrap();
+        let row = client
+            .query_one(
+                "SELECT COUNT(*)::bigint FROM pg_locks \
+                 WHERE locktype = 'advisory' \
+                   AND objsubid = 1 \
+                   AND ((classid::bigint << 32) | (objid::bigint & 4294967295)) = $1",
+                &[&key],
+            )
+            .await
+            .unwrap();
+        let n: i64 = row.try_get(0).unwrap();
+        if n == 0 {
+            return;
+        }
+        if std::time::Instant::now() >= deadline {
+            panic!("advisory lock for key={key} not released within {timeout:?}");
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
 
 #[tokio::test]
 async fn try_acquire_grants_one_leader_and_denies_concurrent() {
@@ -50,9 +83,9 @@ async fn try_acquire_grants_one_leader_and_denies_concurrent() {
     assert!(g2.is_none(), "second concurrent acquire must be denied");
 
     drop(g1);
-    // give the unlock task a moment to run; advisory unlock is async via the
-    // detached task in the guard's Drop impl.
-    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    // advisory unlock is async via the detached task in the guard's Drop impl;
+    // poll pg_locks until the lock entry is gone.
+    wait_until_advisory_lock_released(&a, key, Duration::from_secs(5)).await;
 
     let g3 = b.try_acquire(key).await.unwrap();
     assert!(g3.is_some(), "after release a fresh acquire must succeed");
