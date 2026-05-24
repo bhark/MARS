@@ -23,14 +23,21 @@ fn build_doc(n_layers: usize) -> Value {
                     json!({
                         "name": format!("c{j}"),
                         "when": format!("ttype = 'k{j}'"),
-                        "style": { "ref": "base" },
+                        "style": { "type": "ref", "name": "base" },
                     })
                 })
                 .collect();
             json!({
                 "name": format!("layer_{i}"),
-                "kind": "polygon",
-                "sources": [{ "id": "pg", "band": "hi" }],
+                "type": "polygon",
+                "sources": [{
+                    "source": "pg",
+                    "kind": "postgis_table",
+                    "band": "hi",
+                    "from": format!("public.t{i}"),
+                    "geometry_column": "geom",
+                    "attributes": ["ttype"],
+                }],
                 "classes": classes,
             })
         })
@@ -50,8 +57,8 @@ fn build_doc(n_layers: usize) -> Value {
         "scales": {
             "bands": [{ "name": "hi", "max_denom_exclusive": 1_000_000 }],
         },
-        "stylesheets": {
-            "base": { "fill": "#aabbcc", "stroke": "#000000" },
+        "styles": {
+            "base": { "type": "polygon", "fill": "#aabbcc", "stroke": "#000000" },
         },
         "interfaces": {},
         "layers": layers,
