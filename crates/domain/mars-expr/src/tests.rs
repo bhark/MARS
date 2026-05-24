@@ -989,6 +989,7 @@ fn eval_spatial_predicate_is_not_implemented() {
             coords: [0.0, 0.0, 1.0, 1.0],
             crs: String::new(),
         }),
+        distance: None,
     };
     let r = eval(&e, &attrs(&[]));
     assert!(matches!(
@@ -1022,6 +1023,7 @@ fn spatial_pred_accepts_geom_from_wkt_call_ast() {
                 "POINT(0 0)".into(),
             )))],
         },
+        distance: None,
     };
     let s = format!("{e}");
     assert!(s.contains("S_INTERSECTS"));
@@ -1040,6 +1042,7 @@ fn spatial_pred_accepts_centroid_call_ast() {
             name: "centroid".into(),
             args: vec![crate::GeomArg::Geom(crate::GeomExpr::AttrGeom)],
         },
+        distance: None,
     };
     let s = format!("{e}");
     assert!(s.contains("S_INTERSECTS(geom, centroid(geom))"), "got: {s}");
@@ -1093,6 +1096,59 @@ fn parse_rejects_spatial_call_without_close_paren() {
         parse("S_INTERSECTS(geom, BBOX(0, 0, 1, 1)"),
         Err(ExprError::Parse(_))
     ));
+}
+
+#[test]
+fn parse_accepts_s_dwithin_with_distance_and_units() {
+    let e = parse("S_DWITHIN(geom, POINT(10 55), 100.0, 'meters')").unwrap();
+    match e {
+        Expr::SpatialPred {
+            op: crate::SpatialOp::DWithin,
+            distance: Some(d),
+            ..
+        } => {
+            assert!((d.value - 100.0).abs() < 1e-9);
+            assert_eq!(d.units, "meters");
+        }
+        other => panic!("expected DWithin SpatialPred, got {other:?}"),
+    }
+}
+
+#[test]
+fn parse_accepts_s_beyond_with_bare_distance() {
+    let e = parse("S_BEYOND(geom, POINT(0 0), 50)").unwrap();
+    match e {
+        Expr::SpatialPred {
+            op: crate::SpatialOp::Beyond,
+            distance: Some(d),
+            ..
+        } => {
+            assert!((d.value - 50.0).abs() < 1e-9);
+            assert!(d.units.is_empty());
+        }
+        other => panic!("expected Beyond SpatialPred, got {other:?}"),
+    }
+}
+
+#[test]
+fn parse_rejects_s_dwithin_without_distance() {
+    // missing the distance term entirely is a parse error.
+    assert!(matches!(parse("S_DWITHIN(geom, POINT(0 0))"), Err(ExprError::Parse(_))));
+}
+
+#[test]
+fn spatial_op_needs_distance_matches_expected() {
+    assert!(crate::SpatialOp::DWithin.needs_distance());
+    assert!(crate::SpatialOp::Beyond.needs_distance());
+    assert!(!crate::SpatialOp::Intersects.needs_distance());
+}
+
+#[test]
+fn dwithin_round_trips_through_display() {
+    let e = parse("S_DWITHIN(geom, POINT(10 55), 100.0, 'meters')").unwrap();
+    let s = format!("{e}");
+    let e2 = parse(&s).unwrap();
+    assert_eq!(e, e2, "round-trip mismatch: `{s}`");
 }
 
 #[test]

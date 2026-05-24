@@ -27,6 +27,8 @@ fn is_spatial_kw(name: &str) -> bool {
             | "S_CROSSES"
             | "S_OVERLAPS"
             | "S_EQUALS"
+            | "S_DWITHIN"
+            | "S_BEYOND"
     )
 }
 

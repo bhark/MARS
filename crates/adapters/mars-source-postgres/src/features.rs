@@ -259,6 +259,7 @@ fn compose_where(
                 coords: bbox.coords,
                 crs: bbox.crs.as_str().to_string(),
             }),
+            distance: None,
         };
         let start = params.len() + 1;
         let (frag, fparams) = lower_to_sql(&bbox_expr, binding, start)?;

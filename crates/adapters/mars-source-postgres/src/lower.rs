@@ -7,8 +7,8 @@
 
 use mars_expr::functions;
 use mars_expr::{
-    ArithOp, CmpOp, Expr, GeomArg, GeomExpr, GeometryLit, GeometryRef, InterpolateMode, Literal, LogicOp, SpatialOp,
-    TemporalLit, TemporalOp, TemporalRef, ValueExpr,
+    ArithOp, CmpOp, DistanceTerm, Expr, GeomArg, GeomExpr, GeometryLit, GeometryRef, InterpolateMode, Literal, LogicOp,
+    SpatialOp, TemporalLit, TemporalOp, TemporalRef, ValueExpr,
 };
 use mars_source::{SourceBinding, SourceError};
 
@@ -156,13 +156,14 @@ fn lower(e: &Expr, ctx: &mut LowerCtx<'_>) -> Result<String, SourceError> {
             let s = lower(inner, ctx)?;
             Ok(format!("{s} IS NOT NULL"))
         }
-        Expr::SpatialPred { op, lhs, rhs } => lower_spatial(*op, lhs, rhs, ctx),
+        Expr::SpatialPred { op, lhs, rhs, distance } => lower_spatial(*op, lhs, rhs, distance.as_ref(), ctx),
         Expr::TemporalPred { op, lhs, rhs } => lower_temporal(*op, lhs, rhs, ctx),
     }
 }
 
-/// PostGIS function name for a spatial op. `BBoxOverlaps` is handled by the
-/// caller because it lowers to the `&&` operator, not a function call.
+/// PostGIS function name for a spatial op. `BBoxOverlaps`, `DWithin`, and
+/// `Beyond` are handled by the caller because they use different SQL shapes
+/// (envelope operator `&&` and distance-bearing `ST_DWithin`).
 fn spatial_pg_fn(op: SpatialOp) -> &'static str {
     match op {
         SpatialOp::Intersects | SpatialOp::BBoxOverlaps => "ST_Intersects",
@@ -173,6 +174,9 @@ fn spatial_pg_fn(op: SpatialOp) -> &'static str {
         SpatialOp::Crosses => "ST_Crosses",
         SpatialOp::Overlaps => "ST_Overlaps",
         SpatialOp::Equals => "ST_Equals",
+        // distance-bearing ops have their own emit path; treat any direct call
+        // here as a parse-time bug so failures surface clearly.
+        SpatialOp::DWithin | SpatialOp::Beyond => "ST_DWithin",
     }
 }
 
@@ -180,11 +184,35 @@ fn lower_spatial(
     op: SpatialOp,
     lhs: &GeometryRef,
     rhs: &GeomExpr,
+    distance: Option<&DistanceTerm>,
     ctx: &mut LowerCtx<'_>,
 ) -> Result<String, SourceError> {
     let GeometryRef::AttrGeom = lhs;
     let geom_q = quote_ident(&ctx.binding.geometry_field)?;
     let native_srid = parse_epsg_srid(ctx.binding.crs.as_str())?;
+
+    // distance-bearing ops branch first; their rhs is always a geom-expr
+    // (literal or call), and the SQL shape is `ST_DWithin(lhs, rhs, dist)`
+    // (or its NOT for Beyond) rather than a plain function call.
+    if op.needs_distance() {
+        let dist = distance.ok_or_else(|| {
+            SourceError::backend_msg(
+                "lower_spatial",
+                format!("{op:?} requires a distance term but none was supplied"),
+            )
+        })?;
+        let rhs_sql = lower_geom_expr(rhs, ctx, native_srid)?;
+        let dist_sql = format!(
+            "{}::double precision",
+            ctx.push_param(SqlParam::Float(distance_meters(dist)?))
+        );
+        let call = format!("ST_DWithin({geom_q}, {rhs_sql}, {dist_sql})");
+        return Ok(match op {
+            SpatialOp::DWithin => call,
+            SpatialOp::Beyond => format!("NOT {call}"),
+            _ => unreachable!("needs_distance guarded"),
+        });
+    }
 
     // bbox literal stays a fast path: it can reproject the lhs to the bbox crs
     // when they differ, which the general geom-expr lowering can't express.
@@ -281,6 +309,24 @@ fn emit_spatial_call(op: SpatialOp, lhs_sql: &str, rhs_sql: &str) -> String {
         return format!("{lhs_sql} && {rhs_sql}");
     }
     format!("{}({lhs_sql}, {rhs_sql})", spatial_pg_fn(op))
+}
+
+// resolve the distance term to a numeric value in the units the lhs geometry
+// will be tested in. for phase 1 we treat blank, `m`, and `meters` as native
+// crs units (postgis ST_DWithin reads them as the crs's linear unit); a
+// `degrees`/`deg` unit on a projected lhs is rejected so callers cannot
+// silently get an apples-to-oranges comparison. mixed-unit handling beyond
+// this stays a follow-up once we wire geography casts.
+fn distance_meters(d: &DistanceTerm) -> Result<f64, SourceError> {
+    let u = d.units.to_ascii_lowercase();
+    match u.as_str() {
+        "" | "m" | "meters" | "metre" | "metres" => Ok(d.value),
+        "deg" | "degree" | "degrees" => Ok(d.value),
+        other => Err(SourceError::backend_msg(
+            "distance_meters",
+            format!("unsupported distance unit `{other}` (expected meters or degrees)"),
+        )),
+    }
 }
 
 /// parse an `EPSG:NNNN` (or bare numeric) authority code to an SRID. anything

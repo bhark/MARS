@@ -13,7 +13,8 @@
 //!   can demote to a warning if it wants lenient mode.
 
 use mars_expr::{
-    ArithOp, CmpOp, Expr, GeomExpr, GeometryLit, GeometryRef, Literal, LogicOp, SpatialOp as ExprSpatialOp,
+    ArithOp, CmpOp, DistanceTerm, Expr, GeomExpr, GeometryLit, GeometryRef, Literal, LogicOp,
+    SpatialOp as ExprSpatialOp,
 };
 
 use crate::ast::{
@@ -103,8 +104,8 @@ fn lower_expr(node: &FilterExpr, element_path: &str, warnings: &mut Vec<SldWarni
         FilterExpr::Overlaps(op) => lower_spatial(SpatialKind::Overlaps, op, warnings),
         FilterExpr::Touches(op) => lower_spatial(SpatialKind::Touches, op, warnings),
         FilterExpr::Within(op) => lower_spatial(SpatialKind::Within, op, warnings),
-        FilterExpr::DWithin(_) => unsupported("ogc:DWithin"),
-        FilterExpr::Beyond(_) => unsupported("ogc:Beyond"),
+        FilterExpr::DWithin(op) => lower_spatial(SpatialKind::DWithin, op, warnings),
+        FilterExpr::Beyond(op) => lower_spatial(SpatialKind::Beyond, op, warnings),
         FilterExpr::FeatureId(_) => unsupported("ogc:FeatureId"),
         FilterExpr::GmlObjectId(_) => unsupported("ogc:GmlObjectId"),
         FilterExpr::ResourceId(_) => unsupported("fes:ResourceId"),
@@ -428,6 +429,8 @@ enum SpatialKind {
     Overlaps,
     Touches,
     Within,
+    DWithin,
+    Beyond,
 }
 
 impl SpatialKind {
@@ -442,6 +445,8 @@ impl SpatialKind {
             SpatialKind::Overlaps => "ogc:Overlaps",
             SpatialKind::Touches => "ogc:Touches",
             SpatialKind::Within => "ogc:Within",
+            SpatialKind::DWithin => "ogc:DWithin",
+            SpatialKind::Beyond => "ogc:Beyond",
         }
     }
 
@@ -457,7 +462,13 @@ impl SpatialKind {
             SpatialKind::Overlaps => ExprSpatialOp::Overlaps,
             SpatialKind::Touches => ExprSpatialOp::Touches,
             SpatialKind::Within => ExprSpatialOp::Within,
+            SpatialKind::DWithin => ExprSpatialOp::DWithin,
+            SpatialKind::Beyond => ExprSpatialOp::Beyond,
         }
+    }
+
+    fn needs_distance(self) -> bool {
+        matches!(self, SpatialKind::DWithin | SpatialKind::Beyond)
     }
 }
 
@@ -490,11 +501,34 @@ fn lower_spatial(kind: SpatialKind, op: &AstSpatialOp, warnings: &mut Vec<SldWar
     }
 
     let rhs = extract_geometry_lit(kind, op)?;
+    let distance = if kind.needs_distance() {
+        Some(extract_distance(kind, op)?)
+    } else {
+        None
+    };
     Ok(Expr::SpatialPred {
         op: kind.expr_op(),
         lhs: GeometryRef::AttrGeom,
         rhs: GeomExpr::Lit(rhs),
+        distance,
     })
+}
+
+fn extract_distance(kind: SpatialKind, op: &AstSpatialOp) -> Result<DistanceTerm, SldError> {
+    let d = op
+        .distance
+        .as_ref()
+        .ok_or_else(|| SldError::Malformed(format!("{}: missing ogc:Distance", kind.tag())))?;
+    let raw = d
+        .value
+        .as_deref()
+        .ok_or_else(|| SldError::Malformed(format!("{}: ogc:Distance has empty body", kind.tag())))?;
+    let value: f64 = raw
+        .trim()
+        .parse()
+        .map_err(|_| SldError::Malformed(format!("{}: ogc:Distance `{raw}` is not numeric", kind.tag())))?;
+    let units = d.units.as_deref().unwrap_or("").trim().to_ascii_lowercase();
+    Ok(DistanceTerm { value, units })
 }
 
 fn extract_geometry_lit(kind: SpatialKind, op: &AstSpatialOp) -> Result<GeometryLit, SldError> {

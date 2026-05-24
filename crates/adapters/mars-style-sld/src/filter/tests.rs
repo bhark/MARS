@@ -932,17 +932,67 @@ fn property_name_not_geom_emits_retarget_warning() {
 }
 
 #[test]
-fn dwithin_and_beyond_remain_unsupported() {
-    for (variant, tag) in [
-        (FilterExpr::DWithin(SpatialOp::default()), "ogc:DWithin"),
-        (FilterExpr::Beyond(SpatialOp::default()), "ogc:Beyond"),
-    ] {
-        let f = Filter { expr: variant };
-        let SldError::Unsupported { what } = lower(&f).unwrap_err() else {
-            panic!("expected Unsupported for {tag}");
-        };
-        assert_eq!(what, tag);
-    }
+fn dwithin_lowers_to_s_dwithin_with_distance() {
+    use crate::ast::DistanceValue;
+    let payload = SpatialOp {
+        property_name: Some("geom".into()),
+        point: Some(GmlPoint {
+            srs_name: None,
+            coordinates: Some("10,55".into()),
+            pos: None,
+        }),
+        distance: Some(DistanceValue {
+            units: Some("meters".into()),
+            value: Some("100".into()),
+        }),
+        ..Default::default()
+    };
+    let f = Filter {
+        expr: FilterExpr::DWithin(payload),
+    };
+    let (out, _) = lower(&f).unwrap();
+    assert_eq!(out, "S_DWITHIN(geom, POINT(10 55), 100.0, 'meters')");
+    mars_expr::parse(&out).expect("lowered S_DWITHIN must round-trip");
+}
+
+#[test]
+fn beyond_lowers_to_s_beyond_with_distance() {
+    use crate::ast::DistanceValue;
+    let payload = SpatialOp {
+        property_name: Some("geom".into()),
+        point: Some(GmlPoint {
+            srs_name: None,
+            coordinates: Some("10,55".into()),
+            pos: None,
+        }),
+        distance: Some(DistanceValue {
+            units: None,
+            value: Some("250.5".into()),
+        }),
+        ..Default::default()
+    };
+    let f = Filter {
+        expr: FilterExpr::Beyond(payload),
+    };
+    let (out, _) = lower(&f).unwrap();
+    assert_eq!(out, "S_BEYOND(geom, POINT(10 55), 250.5)");
+}
+
+#[test]
+fn dwithin_without_distance_is_malformed() {
+    let payload = SpatialOp {
+        property_name: Some("geom".into()),
+        point: Some(GmlPoint {
+            srs_name: None,
+            coordinates: Some("10,55".into()),
+            pos: None,
+        }),
+        ..Default::default()
+    };
+    let f = Filter {
+        expr: FilterExpr::DWithin(payload),
+    };
+    assert!(matches!(lower(&f), Err(SldError::Malformed(_))));
 }
 
 #[test]

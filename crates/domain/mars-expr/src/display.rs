@@ -1,6 +1,6 @@
 use crate::{
-    ArithOp, CmpOp, Expr, GeomArg, GeomExpr, GeometryLit, GeometryRef, Literal, LogicOp, SpatialOp, TemporalLit,
-    TemporalOp, TemporalRef,
+    ArithOp, CmpOp, DistanceTerm, Expr, GeomArg, GeomExpr, GeometryLit, GeometryRef, Literal, LogicOp, SpatialOp,
+    TemporalLit, TemporalOp, TemporalRef,
 };
 use std::fmt;
 
@@ -140,10 +140,14 @@ impl fmt::Display for Expr {
             }
             Expr::IsNull(inner) => write!(f, "{inner} IS NULL"),
             Expr::IsNotNull(inner) => write!(f, "{inner} IS NOT NULL"),
-            Expr::SpatialPred { op, lhs, rhs } => {
+            Expr::SpatialPred { op, lhs, rhs, distance } => {
                 let GeometryRef::AttrGeom = lhs;
                 write!(f, "{}(geom, ", spatial_fn(*op))?;
                 write_geom_expr(f, rhs)?;
+                if let Some(d) = distance {
+                    write!(f, ", ")?;
+                    write_distance(f, d)?;
+                }
                 f.write_str(")")
             }
             Expr::TemporalPred { op, lhs, rhs } => {
@@ -167,7 +171,19 @@ fn spatial_fn(op: SpatialOp) -> &'static str {
         SpatialOp::Overlaps => "S_OVERLAPS",
         SpatialOp::Equals => "S_EQUALS",
         SpatialOp::BBoxOverlaps => "S_BBOX_OVERLAPS",
+        SpatialOp::DWithin => "S_DWITHIN",
+        SpatialOp::Beyond => "S_BEYOND",
     }
+}
+
+fn write_distance(f: &mut fmt::Formatter<'_>, d: &DistanceTerm) -> fmt::Result {
+    // emit a numeric distance followed by an optional units string literal so
+    // the cql2 spatial-call parser can re-lex it as positional args.
+    write!(f, "{}", Literal::Float(d.value))?;
+    if !d.units.is_empty() {
+        write!(f, ", '{}'", d.units)?;
+    }
+    Ok(())
 }
 
 fn temporal_fn(op: TemporalOp) -> &'static str {

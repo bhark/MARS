@@ -22,6 +22,7 @@ fn spatial_intersects_with_bbox() {
             op: SpatialOp::Intersects,
             lhs: GeometryRef::AttrGeom,
             rhs: GeomExpr::Lit(GeometryLit::Bbox { coords, crs }),
+            ..
         } => {
             assert_eq!(coords, [1.0, 2.0, 3.0, 4.0]);
             assert!(crs.is_empty());
@@ -380,6 +381,7 @@ fn json_spatial_intersects_with_bbox() {
             op: SpatialOp::Intersects,
             lhs: GeometryRef::AttrGeom,
             rhs: GeomExpr::Lit(GeometryLit::Bbox { coords, crs }),
+            ..
         } => {
             assert_eq!(coords, [1.0, 2.0, 3.0, 4.0]);
             assert!(crs.is_empty());

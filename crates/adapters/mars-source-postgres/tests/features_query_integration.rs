@@ -191,6 +191,7 @@ async fn query_items_cql2_spatial_predicate() {
         op: SpatialOp::Intersects,
         lhs: GeometryRef::AttrGeom,
         rhs: GeomExpr::Lit(GeometryLit::Wkt("POLYGON((-1 -1,31 -1,31 16,-1 16,-1 -1))".into())),
+        distance: None,
     };
     let q = query(
         FeatureFilter {

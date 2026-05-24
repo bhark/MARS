@@ -42,6 +42,7 @@ fn bench_lower(c: &mut Criterion) {
             coords: [700_000.0, 6_100_000.0, 750_000.0, 6_200_000.0],
             crs: "EPSG:25832".into(),
         }),
+        distance: None,
     };
     let cases: Vec<(&str, Expr)> = vec![
         ("short_eq", parse(SHORT_EQ).unwrap()),

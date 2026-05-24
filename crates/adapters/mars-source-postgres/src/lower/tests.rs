@@ -222,6 +222,7 @@ fn lowers_spatial_intersects_wkt_uses_native_srid() {
         op: SpatialOp::Intersects,
         lhs: GeometryRef::AttrGeom,
         rhs: GeomExpr::Lit(GeometryLit::Wkt("POINT(1 2)".into())),
+        distance: None,
     };
     let b = binding(&[], "gid");
     let (sql, params) = lower_to_sql(&e, &b, 1).unwrap();
@@ -236,6 +237,7 @@ fn lowers_spatial_wkt_ewkt_prefix_uses_ewkt_decoder() {
         op: SpatialOp::Within,
         lhs: GeometryRef::AttrGeom,
         rhs: GeomExpr::Lit(GeometryLit::Wkt("SRID=4326;POINT(1 2)".into())),
+        distance: None,
     };
     let b = binding(&[], "gid");
     let (sql, params) = lower_to_sql(&e, &b, 1).unwrap();
@@ -252,6 +254,7 @@ fn lowers_spatial_bbox_same_srid_no_transform() {
             coords: [0.0, 0.0, 10.0, 10.0],
             crs: "EPSG:25832".into(),
         }),
+        distance: None,
     };
     let b = binding(&[], "gid");
     let (sql, params) = lower_to_sql(&e, &b, 1).unwrap();
@@ -268,6 +271,7 @@ fn lowers_spatial_bbox_empty_crs_falls_back_to_native() {
             coords: [0.0, 0.0, 1.0, 1.0],
             crs: String::new(),
         }),
+        distance: None,
     };
     let b = binding(&[], "gid");
     let (sql, _params) = lower_to_sql(&e, &b, 1).unwrap();
@@ -285,6 +289,7 @@ fn lowers_spatial_bbox_differing_srid_wraps_transform() {
             coords: [10.0, 55.0, 12.0, 57.0],
             crs: "EPSG:4326".into(),
         }),
+        distance: None,
     };
     let b = binding(&[], "gid");
     let (sql, _params) = lower_to_sql(&e, &b, 1).unwrap();
@@ -303,6 +308,7 @@ fn lowers_spatial_bbox_overlaps_uses_envelope_operator() {
             coords: [0.0, 0.0, 1.0, 1.0],
             crs: "EPSG:25832".into(),
         }),
+        distance: None,
     };
     let b = binding(&[], "gid");
     let (sql, _) = lower_to_sql(&e, &b, 1).unwrap();
@@ -326,6 +332,7 @@ fn lowers_each_spatial_op_to_postgis_fn() {
             op,
             lhs: GeometryRef::AttrGeom,
             rhs: GeomExpr::Lit(GeometryLit::Wkt("POINT(0 0)".into())),
+            distance: None,
         };
         let (sql, _) = lower_to_sql(&e, &b, 1).unwrap();
         assert!(sql.starts_with(expected), "expected `{expected}` got `{sql}`");
@@ -341,6 +348,7 @@ fn lowers_spatial_rejects_unparseable_crs() {
             coords: [0.0, 0.0, 1.0, 1.0],
             crs: "urn:ogc:def:crs:OGC::CRS84".into(),
         }),
+        distance: None,
     };
     let b = binding(&[], "gid");
     assert!(lower_to_sql(&e, &b, 1).is_err());
@@ -358,6 +366,7 @@ fn lowers_spatial_with_geom_from_wkt_call() {
                 "POINT(0 0)".into(),
             )))],
         },
+        distance: None,
     };
     let b = binding(&[], "gid");
     let (sql, params) = lower_to_sql(&e, &b, 1).unwrap();
@@ -375,10 +384,66 @@ fn lowers_spatial_with_centroid_of_attrgeom_call() {
             name: "centroid".into(),
             args: vec![GeomArg::Geom(GeomExpr::AttrGeom)],
         },
+        distance: None,
     };
     let b = binding(&[], "gid");
     let (sql, _params) = lower_to_sql(&e, &b, 1).unwrap();
     assert_eq!(sql, "ST_Intersects(\"geom\", ST_Centroid(\"geom\"))");
+}
+
+#[test]
+fn lowers_spatial_dwithin_emits_st_dwithin() {
+    use mars_expr::DistanceTerm;
+    let e = Expr::SpatialPred {
+        op: SpatialOp::DWithin,
+        lhs: GeometryRef::AttrGeom,
+        rhs: GeomExpr::Lit(GeometryLit::Wkt("POINT(0 0)".into())),
+        distance: Some(DistanceTerm {
+            value: 100.0,
+            units: "meters".into(),
+        }),
+    };
+    let b = binding(&[], "gid");
+    let (sql, params) = lower_to_sql(&e, &b, 1).unwrap();
+    assert_eq!(
+        sql,
+        "ST_DWithin(\"geom\", ST_GeomFromText($1, 25832), $2::double precision)"
+    );
+    assert_eq!(params.len(), 2);
+    assert!(matches!(&params[1], SqlParam::Float(f) if (*f - 100.0).abs() < 1e-9));
+}
+
+#[test]
+fn lowers_spatial_beyond_emits_not_st_dwithin() {
+    use mars_expr::DistanceTerm;
+    let e = Expr::SpatialPred {
+        op: SpatialOp::Beyond,
+        lhs: GeometryRef::AttrGeom,
+        rhs: GeomExpr::Lit(GeometryLit::Wkt("POINT(0 0)".into())),
+        distance: Some(DistanceTerm {
+            value: 250.0,
+            units: String::new(),
+        }),
+    };
+    let b = binding(&[], "gid");
+    let (sql, _) = lower_to_sql(&e, &b, 1).unwrap();
+    assert!(sql.starts_with("NOT ST_DWithin("), "got: {sql}");
+}
+
+#[test]
+fn lowers_spatial_dwithin_rejects_unknown_unit() {
+    use mars_expr::DistanceTerm;
+    let e = Expr::SpatialPred {
+        op: SpatialOp::DWithin,
+        lhs: GeometryRef::AttrGeom,
+        rhs: GeomExpr::Lit(GeometryLit::Wkt("POINT(0 0)".into())),
+        distance: Some(DistanceTerm {
+            value: 1.0,
+            units: "furlongs".into(),
+        }),
+    };
+    let b = binding(&[], "gid");
+    assert!(lower_to_sql(&e, &b, 1).is_err());
 }
 
 // --- temporal predicates -------------------------------------------------

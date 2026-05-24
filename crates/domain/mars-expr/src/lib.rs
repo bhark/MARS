@@ -146,6 +146,10 @@ pub enum Expr {
         op: SpatialOp,
         lhs: GeometryRef,
         rhs: GeomExpr,
+        /// Required when `op.needs_distance()` is true (i.e. `DWithin` /
+        /// `Beyond`); must be `None` for purely geometric ops. Parsers enforce
+        /// this invariant.
+        distance: Option<DistanceTerm>,
     },
     // temporal predicates over a named temporal dimension column. same
     // sql-only semantic as spatial predicates.
@@ -160,6 +164,12 @@ pub enum Expr {
 /// functions; `BBoxOverlaps` is the cheap envelope-overlap operator (`&&`
 /// in PostGIS) and is kept distinct from `Intersects` so the adapter can
 /// pick the cheaper plan when callers explicitly want bbox-only matching.
+///
+/// `DWithin` and `Beyond` need a distance term that does not fit the rhs
+/// geometry slot; it lives in [`Expr::SpatialPred::distance`] alongside the
+/// operator. Parsers must populate `distance` whenever the op is one of
+/// `DWithin` / `Beyond`; eval/lowering treats the field absent as a parse
+/// bug rather than silently degrading to a geometric op.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SpatialOp {
     Intersects,
@@ -171,6 +181,28 @@ pub enum SpatialOp {
     Overlaps,
     Equals,
     BBoxOverlaps,
+    DWithin,
+    Beyond,
+}
+
+impl SpatialOp {
+    pub fn needs_distance(self) -> bool {
+        matches!(self, SpatialOp::DWithin | SpatialOp::Beyond)
+    }
+}
+
+/// Distance term carried by `DWithin` / `Beyond` spatial predicates. The unit
+/// is preserved verbatim from the source grammar; the SQL adapter decides
+/// whether to use `ST_DWithin` (planar/geometry) or
+/// `ST_DWithin(geog, geog, m)` (geography), so divergent unit handling is
+/// confined to the postgis lowering site.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DistanceTerm {
+    pub value: f64,
+    /// Unit string, lowercased. `meters` / `m` map to PostGIS geography meters;
+    /// `degrees` / `deg` map to planar degrees. Empty defaults to the binding's
+    /// native CRS units.
+    pub units: String,
 }
 
 /// CQL2 temporal predicate operator (subset). Phase-1 covers the predicates
@@ -364,11 +396,25 @@ pub fn collect_idents(expr: &Expr, out: &mut std::collections::BTreeSet<String>)
             }
         }
         // spatial lhs is the canonical geometry attribute; it carries no
-        // attribute name to whitelist. literals never reference idents.
-        Expr::SpatialPred { .. } => {}
+        // attribute name to whitelist. distance/units are literal scalars.
+        Expr::SpatialPred { rhs, .. } => collect_idents_geom(rhs, out),
         Expr::TemporalPred { lhs, .. } => {
             let TemporalRef::AttrTime(name) = lhs;
             out.insert(name.clone());
+        }
+    }
+}
+
+fn collect_idents_geom(g: &GeomExpr, out: &mut std::collections::BTreeSet<String>) {
+    match g {
+        GeomExpr::Lit(_) | GeomExpr::AttrGeom => {}
+        GeomExpr::Call { args, .. } => {
+            for a in args {
+                match a {
+                    GeomArg::Geom(g) => collect_idents_geom(g, out),
+                    GeomArg::Scalar(e) => collect_idents(e, out),
+                }
+            }
         }
     }
 }

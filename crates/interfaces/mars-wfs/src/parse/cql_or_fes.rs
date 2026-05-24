@@ -184,6 +184,7 @@ fn parse_bbox<R: std::io::BufRead>(reader: &mut Reader<R>, end_tag: &[u8]) -> Re
         op: SpatialOp::BBoxOverlaps,
         lhs: GeometryRef::AttrGeom,
         rhs: GeomExpr::Lit(GeometryLit::Bbox { coords, crs }),
+        distance: None,
     })
 }
 
@@ -227,6 +228,7 @@ fn parse_spatial<R: std::io::BufRead>(reader: &mut Reader<R>, end_tag: &[u8], op
         op,
         lhs: GeometryRef::AttrGeom,
         rhs: GeomExpr::Lit(GeometryLit::Wkt(wkt)),
+        distance: None,
     })
 }
 

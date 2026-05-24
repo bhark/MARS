@@ -21,8 +21,8 @@
 use serde_json::Value;
 
 use crate::{
-    CmpOp, Expr, ExprError, GeomExpr, GeometryLit, GeometryRef, Literal, LogicOp, SpatialOp, TemporalLit, TemporalOp,
-    TemporalRef,
+    CmpOp, DistanceTerm, Expr, ExprError, GeomExpr, GeometryLit, GeometryRef, Literal, LogicOp, SpatialOp, TemporalLit,
+    TemporalOp, TemporalRef,
 };
 
 const MAX_DEPTH: u32 = 64;
@@ -191,10 +191,16 @@ fn parse_spatial(op: &str, args: &[Value], path: &str, _depth: &mut u32) -> Resu
         "s_crosses" => SpatialOp::Crosses,
         "s_overlaps" => SpatialOp::Overlaps,
         "s_equals" => SpatialOp::Equals,
+        "s_dwithin" => SpatialOp::DWithin,
+        "s_beyond" => SpatialOp::Beyond,
         other => return Err(parse_err(path, &format!("unsupported spatial op `{other}`"))),
     };
-    if args.len() != 2 {
-        return Err(parse_err(path, &format!("`{op}` needs exactly 2 args")));
+    let expected = if spatial_op.needs_distance() { (3, 4) } else { (2, 2) };
+    if args.len() < expected.0 || args.len() > expected.1 {
+        return Err(parse_err(
+            path,
+            &format!("`{op}` needs {}..={} args, got {}", expected.0, expected.1, args.len()),
+        ));
     }
     let lhs_path = format!("{path}.args[0]");
     let lhs_name = expect_property(&args[0], &lhs_path)?;
@@ -206,10 +212,27 @@ fn parse_spatial(op: &str, args: &[Value], path: &str, _depth: &mut u32) -> Resu
     }
     let rhs_path = format!("{path}.args[1]");
     let rhs = parse_geometry_literal(&args[1], &rhs_path)?;
+    let distance = if spatial_op.needs_distance() {
+        let dist_path = format!("{path}.args[2]");
+        let value = args[2]
+            .as_f64()
+            .ok_or_else(|| parse_err(&dist_path, "distance term must be numeric"))?;
+        let units = if let Some(u) = args.get(3) {
+            u.as_str()
+                .ok_or_else(|| parse_err(&format!("{path}.args[3]"), "units must be a string"))?
+                .to_owned()
+        } else {
+            String::new()
+        };
+        Some(DistanceTerm { value, units })
+    } else {
+        None
+    };
     Ok(Expr::SpatialPred {
         op: spatial_op,
         lhs: GeometryRef::AttrGeom,
         rhs: GeomExpr::Lit(rhs),
+        distance,
     })
 }
 

@@ -19,8 +19,8 @@
 //! - OGC 17-069r4 (API - Features Part 1)
 
 use crate::{
-    CmpOp, Expr, ExprError, GeomExpr, GeometryLit, GeometryRef, Literal, LogicOp, SpatialOp, TemporalLit, TemporalOp,
-    TemporalRef,
+    CmpOp, DistanceTerm, Expr, ExprError, GeomExpr, GeometryLit, GeometryRef, Literal, LogicOp, SpatialOp, TemporalLit,
+    TemporalOp, TemporalRef,
 };
 
 mod json;
@@ -346,7 +346,9 @@ impl Parser {
         }
     }
 
-    /// `S_<op>(geom, <geom-literal>)`
+    /// `S_<op>(geom, <geom-literal>)` for purely geometric ops, or
+    /// `S_DWITHIN(geom, <geom-literal>, <distance>[, '<units>'])` /
+    /// `S_BEYOND(...)` for distance-bearing ops.
     fn parse_spatial_call(&mut self, op: SpatialOp) -> Result<Expr, ExprError> {
         self.expect(&Tok::LParen, "'(' after spatial function")?;
         let geom_pos = self.pos();
@@ -362,11 +364,24 @@ impl Parser {
         }
         self.expect(&Tok::Comma, "',' between spatial args")?;
         let rhs = self.parse_geometry_literal()?;
+        let distance = if op.needs_distance() {
+            self.expect(&Tok::Comma, "',' before distance term")?;
+            let value = self.parse_signed_number()?;
+            let units = if self.eat(&Tok::Comma) {
+                self.expect_string("units string in distance term")?
+            } else {
+                String::new()
+            };
+            Some(DistanceTerm { value, units })
+        } else {
+            None
+        };
         self.expect(&Tok::RParen, "')' to close spatial call")?;
         Ok(Expr::SpatialPred {
             op,
             lhs: GeometryRef::AttrGeom,
             rhs: GeomExpr::Lit(rhs),
+            distance,
         })
     }
 
@@ -548,6 +563,8 @@ fn spatial_kw(name: &str) -> Option<SpatialOp> {
         "S_CROSSES" => Some(SpatialOp::Crosses),
         "S_OVERLAPS" => Some(SpatialOp::Overlaps),
         "S_EQUALS" => Some(SpatialOp::Equals),
+        "S_DWITHIN" => Some(SpatialOp::DWithin),
+        "S_BEYOND" => Some(SpatialOp::Beyond),
         _ => None,
     }
 }
