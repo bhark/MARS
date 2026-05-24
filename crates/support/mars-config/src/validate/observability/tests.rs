@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use crate::ConfigError;
 use crate::model::Observability;
 use crate::validate::observability::validate_observability;
