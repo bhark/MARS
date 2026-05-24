@@ -3,7 +3,7 @@
 use super::*;
 use mars_artifact::FeatureGeom;
 use mars_source::AttrValue;
-use mars_types::{BindingId, LayerId};
+use mars_types::{BindingId, FeatureId, LayerId};
 use std::sync::Arc;
 
 fn keyed_row(user_id: u64, kind: &str, key: u64) -> KeyedRow {
@@ -13,6 +13,7 @@ fn keyed_row(user_id: u64, kind: &str, key: u64) -> KeyedRow {
             bbox: [0.0, 0.0, 1.0, 1.0],
             geom: mars_artifact::GeomKind::Point((0.0, 0.0)),
         },
+        feature_id: FeatureId::I64(user_id as i64),
         attrs: Arc::new(vec![("kind".into(), AttrValue::String(kind.into()))]),
         geom_bytes_estimate: 16,
         key: HilbertKey::new(key),

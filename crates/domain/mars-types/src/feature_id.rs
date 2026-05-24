@@ -19,7 +19,10 @@ const UUID_TEXT_LEN: usize = 36;
 /// user-facing feature identifier. emitted by sources, threaded through
 /// the compiler and runtime, and surfaced on output protocols. equality
 /// is structural: `I64(1)` is not equal to `String("1")`.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+///
+/// `Ord` / `PartialOrd` exist so the compiler can stash ids in `BTreeMap`s
+/// and `BTreeSet`s; the order is stable but not meaningful across variants.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum FeatureId {
     /// integer label, the historical default. covers postgres int2/int4/int8.
     I64(i64),
@@ -51,6 +54,23 @@ impl FeatureId {
             Self::I64(_) => FeatureIdKind::I64,
             Self::Uuid(_) => FeatureIdKind::Uuid,
             Self::String(_) => FeatureIdKind::String,
+        }
+    }
+
+    // stable ordering bytes for use as a sort tiebreaker only; not meaningful
+    // as a value comparator. I64 encodes big-endian with the sign bit flipped
+    // so signed order matches lexicographic byte order; uuid uses its 16-byte
+    // form; string uses its utf-8 bytes.
+    #[must_use]
+    pub fn sort_key_bytes(&self) -> Vec<u8> {
+        match self {
+            Self::I64(v) => {
+                let mut b = v.to_be_bytes();
+                b[0] ^= 0x80;
+                b.to_vec()
+            }
+            Self::Uuid(u) => u.as_bytes().to_vec(),
+            Self::String(s) => s.as_bytes().to_vec(),
         }
     }
 }

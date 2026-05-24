@@ -30,7 +30,8 @@ pub use pass2::rebuild_binding_from_plan;
 pub use rebalance::execute_rebalance;
 
 pub(crate) use keyed_row::{
-    KeyedRow, compute_row_fingerprint_from_wkb, drain_pruned_through, enforce_page_budget, hydrate_keyed_rows,
+    KeyedRow, compute_row_fingerprint_from_wkb, drain_pruned_through, enforce_page_budget, feature_id_to_user_u64,
+    hydrate_keyed_rows,
 };
 pub(crate) use metadata::{attr_value_to_artifact, empty_level_metadata, membership_sidecar_object_key};
 

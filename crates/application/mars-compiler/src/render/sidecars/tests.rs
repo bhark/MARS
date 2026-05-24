@@ -3,7 +3,7 @@
 use super::*;
 use mars_artifact::FeatureGeom;
 use mars_source::AttrValue;
-use mars_types::{BindingId, HilbertKey, LayerId};
+use mars_types::{BindingId, FeatureId, HilbertKey, LayerId};
 use std::sync::Arc;
 
 fn layer_with_classes(name: &str, when_exprs: &[Option<&str>]) -> crate::plan::LayerPlan {
@@ -126,6 +126,7 @@ fn row_with(user_id: u64, value: i64) -> KeyedRow {
             bbox: [0.0, 0.0, 1.0, 1.0],
             geom: mars_artifact::GeomKind::Point((0.0, 0.0)),
         },
+        feature_id: FeatureId::I64(user_id as i64),
         attrs: Arc::new(vec![("value".into(), AttrValue::Int(value))]),
         geom_bytes_estimate: 16,
         key: HilbertKey::new(user_id),

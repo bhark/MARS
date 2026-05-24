@@ -2,7 +2,7 @@
 //! features through the page-membership sidecar and emitting fresh page
 //! artifacts plus class / label sidecars.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use mars_artifact::FeatureGeom;
 use mars_source::{SourceBinding as PortBinding, SourceCollectionId};
@@ -116,12 +116,11 @@ async fn execute_rebalance_one_binding(
 
     // union of hilbert ranges; sidecar lookup gives us the feature id set.
     let union_ranges: Vec<(HilbertKey, HilbertKey)> = source_pages.values().map(|p| p.hilbert_range).collect();
-    // bag semantics: dedup user_ids before the source fetch - a user_id
-    // that appears N times in the multimap should still be fetched once,
-    // since the source returns ALL its rows.
-    let mut feature_ids = sc.user_ids_in_ranges(&union_ranges);
-    feature_ids.sort_unstable();
-    feature_ids.dedup();
+    // bag semantics: dedup ids before the source fetch - an id that appears
+    // N times in the multimap should still be fetched once, since the
+    // source returns ALL its rows.
+    let unique_ids: BTreeSet<mars_source::FeatureId> = sc.feature_ids_in_ranges(&union_ranges).into_iter().collect();
+    let ids: Vec<mars_source::FeatureId> = unique_ids.into_iter().collect();
 
     // fetch rows.
     let port_binding = PortBinding::new(
@@ -135,10 +134,6 @@ async fn execute_rebalance_one_binding(
     .with_filter(binding_plan.filter.clone())
     .with_dsn(binding_plan.dsn.clone())
     .with_dimensions(binding_plan.dimensions.clone());
-    let ids: Vec<mars_source::FeatureId> = feature_ids
-        .iter()
-        .map(|f| mars_source::FeatureId::I64(i64::try_from(*f).unwrap_or(i64::MAX)))
-        .collect();
     let source = deps.source_for(binding_plan)?;
     let stream = source.stream_rows_by_id(&port_binding, &ids).await?;
     let mut rows = hydrate_keyed_rows(stream, combined_bbox).await?;
@@ -193,6 +188,7 @@ async fn execute_rebalance_one_binding(
                                 bbox: r.feature.bbox,
                                 geom: simplify(&r.feature.geom, level_plan.vertex_tolerance_m, binding_plan.simplifier),
                             },
+                            feature_id: r.feature_id.clone(),
                             attrs: r.attrs.clone(),
                             geom_bytes_estimate: r.geom_bytes_estimate,
                             key: r.key,
@@ -321,6 +317,7 @@ async fn execute_rebalance_one_binding(
                                 bbox: r.feature.bbox,
                                 geom: simplify(&r.feature.geom, level_plan.vertex_tolerance_m, binding_plan.simplifier),
                             },
+                            feature_id: r.feature_id.clone(),
                             attrs: r.attrs.clone(),
                             geom_bytes_estimate: r.geom_bytes_estimate,
                             key: r.key,

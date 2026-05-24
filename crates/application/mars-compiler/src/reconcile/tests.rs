@@ -127,11 +127,11 @@ fn make_deps(source: ReconcileSource) -> Deps {
 #[tokio::test]
 async fn reconcile_emits_delete_for_orphan_and_insert_for_missing() {
     let mut sidecar_entries = vec![
-        (1u64, HilbertKey::new(10)),
-        (2u64, HilbertKey::new(20)),
-        (3u64, HilbertKey::new(30)),
+        (FeatureId::I64(1), HilbertKey::new(10)),
+        (FeatureId::I64(2), HilbertKey::new(20)),
+        (FeatureId::I64(3), HilbertKey::new(30)),
     ];
-    let bytes = encode_sidecar(&mut sidecar_entries).unwrap();
+    let bytes = encode_sidecar(&mut sidecar_entries, mars_types::FeatureIdKind::I64).unwrap();
     let sidecar = SidecarReader::open(&bytes).unwrap();
 
     let mut rows_for_ids = std::collections::HashMap::new();
@@ -152,8 +152,8 @@ async fn reconcile_emits_delete_for_orphan_and_insert_for_missing() {
     let deps = make_deps(source);
 
     let outcome = reconcile_binding(&deps, &binding_plan(), &sidecar).await.unwrap();
-    assert_eq!(outcome.report.orphan_in_sidecar, vec![(3, 1)]);
-    assert_eq!(outcome.report.missing_in_sidecar, vec![(5, 1)]);
+    assert_eq!(outcome.report.orphan_in_sidecar, vec![(FeatureId::I64(3), 1)]);
+    assert_eq!(outcome.report.missing_in_sidecar, vec![(FeatureId::I64(5), 1)]);
     assert_eq!(outcome.synthetic_events.len(), 2);
 
     let has_delete_3 = outcome.synthetic_events.iter().any(|e| {
@@ -179,8 +179,11 @@ async fn reconcile_emits_delete_for_orphan_and_insert_for_missing() {
 
 #[tokio::test]
 async fn reconcile_in_sync_yields_no_events() {
-    let mut sidecar_entries = vec![(1u64, HilbertKey::new(10)), (2u64, HilbertKey::new(20))];
-    let bytes = encode_sidecar(&mut sidecar_entries).unwrap();
+    let mut sidecar_entries = vec![
+        (FeatureId::I64(1), HilbertKey::new(10)),
+        (FeatureId::I64(2), HilbertKey::new(20)),
+    ];
+    let bytes = encode_sidecar(&mut sidecar_entries, mars_types::FeatureIdKind::I64).unwrap();
     let sidecar = SidecarReader::open(&bytes).unwrap();
     let source = ReconcileSource {
         source_ids: vec![1, 2],
@@ -198,8 +201,8 @@ async fn reconcile_handles_non_unique_user_ids_with_bag_arithmetic() {
     // sidecar has user_id=7 once, source has it three times (e.g. a row
     // exploded into three parts). reconcile must emit two Inserts so
     // the rebuild path absorbs the extras.
-    let mut sidecar_entries = vec![(7u64, HilbertKey::new(70))];
-    let bytes = encode_sidecar(&mut sidecar_entries).unwrap();
+    let mut sidecar_entries = vec![(FeatureId::I64(7), HilbertKey::new(70))];
+    let bytes = encode_sidecar(&mut sidecar_entries, mars_types::FeatureIdKind::I64).unwrap();
     let sidecar = SidecarReader::open(&bytes).unwrap();
 
     let mut rows_for_ids = std::collections::HashMap::new();
@@ -235,7 +238,7 @@ async fn reconcile_handles_non_unique_user_ids_with_bag_arithmetic() {
     };
     let deps = make_deps(source);
     let outcome = reconcile_binding(&deps, &binding_plan(), &sidecar).await.unwrap();
-    assert_eq!(outcome.report.missing_in_sidecar, vec![(7u64, 2)]);
+    assert_eq!(outcome.report.missing_in_sidecar, vec![(FeatureId::I64(7), 2)]);
     assert!(outcome.report.orphan_in_sidecar.is_empty());
     let inserts: Vec<_> = outcome
         .synthetic_events

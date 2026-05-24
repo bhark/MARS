@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use mars_artifact::{FeatureGeom, GeomKind};
 use mars_source::AttrValue;
-use mars_types::{DimensionName, DimensionTuple, DimensionValue, HilbertKey, PageId};
+use mars_types::{DimensionName, DimensionTuple, DimensionValue, FeatureId, HilbertKey, PageId};
 
 use super::PageAccumulator;
 use crate::memory_governor::MemoryGovernor;
@@ -21,6 +21,7 @@ fn row(seed: u64) -> KeyedRow {
             bbox: [0.0, 0.0, 1.0, 1.0],
             geom: GeomKind::Point((0.0, 0.0)),
         },
+        feature_id: FeatureId::I64(seed as i64),
         attrs: Arc::new(vec![("name".into(), AttrValue::String(format!("r-{seed}")))]),
         geom_bytes_estimate: 32,
         key: HilbertKey::new(seed),

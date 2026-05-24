@@ -55,7 +55,7 @@ impl<'a> CompileSession for FullScanCompileSession<'a> {
         // and pass-2 keys join.
         let mapped = stream.map(|item| {
             item.map(|mut row| {
-                let fid = crate::incremental::narrow_to_u64(&row.feature_id);
+                let fid = crate::render::feature_id_to_user_u64(&row.feature_id);
                 row.row_key = synth_row_key(fid, &row.geometry);
                 row
             })
@@ -79,7 +79,7 @@ impl<'a> CompileSession for FullScanCompileSession<'a> {
 /// the test source has no tableoid/ctid notion; the fnv tail keeps two
 /// rows that share a feature_id but differ in geometry distinguishable.
 fn summary_from_row_bytes(row: RowBytes) -> Result<RowSummary, SourceError> {
-    let fid_u64 = crate::incremental::narrow_to_u64(&row.feature_id);
+    let fid_u64 = crate::render::feature_id_to_user_u64(&row.feature_id);
     let feature = wkb_to_feature_geom(&row.geometry, fid_u64).map_err(|e| SourceError::Backend {
         what: "wkb decode (test session)",
         source: Box::new(WkbWrap(e)),

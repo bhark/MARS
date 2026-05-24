@@ -47,13 +47,6 @@ fn row(id: u64, x: f64, y: f64, key_seed: u64) -> RowBytes {
     }
 }
 
-fn fid_i64(id: &FeatureId) -> i64 {
-    match id {
-        FeatureId::I64(v) => *v,
-        _ => 0,
-    }
-}
-
 #[derive(Default)]
 struct UnusedSource;
 #[async_trait]
@@ -149,7 +142,7 @@ fn binding_plan() -> BindingPlan {
 /// per-row routing without page boundary noise.
 fn page_plan_for(rows: &[RowBytes]) -> PagePlan {
     let row_keys: Vec<SourceRowKey> = rows.iter().map(|r| r.row_key).collect();
-    let feature_ids: Vec<i64> = rows.iter().map(|r| fid_i64(&r.feature_id)).collect();
+    let feature_ids: Vec<mars_types::FeatureId> = rows.iter().map(|r| r.feature_id.clone()).collect();
     let page = PlannedPage {
         page_id: PageId::new(0),
         hilbert_range: (HilbertKey::min(), HilbertKey::max()),
@@ -157,9 +150,13 @@ fn page_plan_for(rows: &[RowBytes]) -> PagePlan {
         row_keys,
         estimated_bytes: rows.iter().map(|r| r.geometry.len() as u64 + 64).sum(),
     };
-    let mut writer = mars_compiler::sidecar_arena::SidecarArenaWriter::new(std::env::temp_dir().as_path()).unwrap();
+    let mut writer = mars_compiler::sidecar_arena::SidecarArenaWriter::new(
+        std::env::temp_dir().as_path(),
+        mars_types::FeatureIdKind::I64,
+    )
+    .unwrap();
     for r in rows {
-        writer.push(fid_i64(&r.feature_id) as u64, HilbertKey::min()).unwrap();
+        writer.push(&r.feature_id, HilbertKey::min()).unwrap();
     }
     let sidecar_arena = writer.finish().unwrap();
     PagePlan {

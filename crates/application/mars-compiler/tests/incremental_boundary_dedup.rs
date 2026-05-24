@@ -272,7 +272,7 @@ async fn boundary_key_row_appears_in_exactly_one_dirty_page() {
             BindingDirty {
                 truncated: false,
                 per_level: BTreeMap::from([(level, BTreeSet::from([PageId::new(0), PageId::new(1)]))]),
-                observed: BTreeSet::from([feature_id]),
+                observed: BTreeSet::from([mars_source::FeatureId::I64(feature_id as i64)]),
             },
         )]),
         warnings: vec![],

@@ -2,8 +2,10 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use mars_source::{ChangeEvent, FeatureId, GeometryEnvelope, RebindReason};
-use mars_types::{BindingId, BindingMetadata, DecimationLevel, HilbertKey, LevelMetadata, PageId, SourceCollectionId};
+use mars_source::{ChangeEvent, GeometryEnvelope, RebindReason};
+use mars_types::{
+    BindingId, BindingMetadata, DecimationLevel, FeatureId, HilbertKey, LevelMetadata, PageId, SourceCollectionId,
+};
 
 use crate::hilbert::key_from_centroid;
 use crate::plan::BootstrapPlan;
@@ -36,7 +38,7 @@ pub struct BindingDirty {
     /// right page even though the page-membership sidecar does not yet
     /// know about them. `Truncate` clears this set since the binding
     /// reverts to the bootstrap path.
-    pub observed: BTreeSet<u64>,
+    pub observed: BTreeSet<FeatureId>,
 }
 
 /// non-fatal incremental-cycle warning.
@@ -47,7 +49,7 @@ pub enum IncrementalWarning {
         /// affected binding.
         binding_id: BindingId,
         /// affected feature id.
-        feature_id: u64,
+        feature_id: FeatureId,
     },
     /// a hilbert key did not map to any page range.
     MissingPage {
@@ -104,8 +106,7 @@ impl<'a> IncrementalCycle<'a> {
                 new_envelope,
             } => {
                 let binding_id = self.binding_id_for(&collection)?;
-                let fid = narrow_to_u64(&feature_id);
-                self.observe(&binding_id, fid);
+                self.observe(&binding_id, feature_id);
                 self.mark_envelope(&binding_id, &new_envelope)?;
             }
             ChangeEvent::Update {
@@ -114,16 +115,14 @@ impl<'a> IncrementalCycle<'a> {
                 new_envelope,
             } => {
                 let binding_id = self.binding_id_for(&collection)?;
-                let fid = narrow_to_u64(&feature_id);
-                self.observe(&binding_id, fid);
+                self.observe(&binding_id, feature_id.clone());
                 self.mark_envelope(&binding_id, &new_envelope)?;
-                self.mark_old_side(&binding_id, fid)?;
+                self.mark_old_side(&binding_id, &feature_id)?;
             }
             ChangeEvent::Delete { collection, feature_id } => {
                 let binding_id = self.binding_id_for(&collection)?;
-                let fid = narrow_to_u64(&feature_id);
-                self.observe(&binding_id, fid);
-                self.mark_old_side(&binding_id, fid)?;
+                self.observe(&binding_id, feature_id.clone());
+                self.mark_old_side(&binding_id, &feature_id)?;
             }
             ChangeEvent::Truncate { collection } => {
                 let binding_id = self.binding_id_for(&collection)?;
@@ -158,7 +157,7 @@ impl<'a> IncrementalCycle<'a> {
         Ok(())
     }
 
-    fn observe(&mut self, binding_id: &BindingId, feature_id: u64) {
+    fn observe(&mut self, binding_id: &BindingId, feature_id: FeatureId) {
         let entry = self.dirty.per_binding.entry(binding_id.clone()).or_default();
         if !entry.truncated {
             entry.observed.insert(feature_id);
@@ -180,7 +179,7 @@ impl<'a> IncrementalCycle<'a> {
             .ok_or_else(|| IncrementalError::UnknownCollection(collection.as_str().to_string()))
     }
 
-    fn mark_old_side(&mut self, binding_id: &BindingId, feature_id: u64) -> Result<(), IncrementalError> {
+    fn mark_old_side(&mut self, binding_id: &BindingId, feature_id: &FeatureId) -> Result<(), IncrementalError> {
         // sidecar is a multimap on feature_id; a row that exploded into
         // N parts produced N entries in the prior snapshot, so dirty
         // every page that any of its sidecar entries touches. when the
@@ -196,7 +195,7 @@ impl<'a> IncrementalCycle<'a> {
         if keys.is_empty() {
             self.dirty.warnings.push(IncrementalWarning::MissingOldGeometry {
                 binding_id: binding_id.clone(),
-                feature_id,
+                feature_id: feature_id.clone(),
             });
             return Ok(());
         }
@@ -254,34 +253,6 @@ impl<'a> IncrementalCycle<'a> {
 
         let entry = self.dirty.per_binding.entry(binding_id.clone()).or_default();
         entry.per_level.entry(level.level).or_default().extend(page_ids);
-    }
-}
-
-// commit 8 widens the sidecar key space to FeatureId. until then the
-// compiler's internal `observed` set stays u64; this helper bridges the
-// new typed event id to that legacy substrate. uuid/string variants fall
-// through to a deterministic hash so they don't collide with real i64
-// ids during the transition.
-pub(crate) fn narrow_to_u64(id: &FeatureId) -> u64 {
-    match id {
-        FeatureId::I64(v) => {
-            #[allow(clippy::cast_sign_loss)]
-            {
-                *v as u64
-            }
-        }
-        FeatureId::Uuid(u) => {
-            let (hi, lo) = u.as_u64_pair();
-            hi ^ lo
-        }
-        FeatureId::String(s) => {
-            let mut h = 0xcbf2_9ce4_8422_2325_u64;
-            for b in s.as_bytes() {
-                h ^= u64::from(*b);
-                h = h.wrapping_mul(0x0000_0100_0000_01b3);
-            }
-            h
-        }
     }
 }
 

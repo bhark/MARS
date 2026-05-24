@@ -46,7 +46,7 @@ fn dirty_with_warning(binding: &str) -> DirtyPages {
         BindingDirty {
             truncated: false,
             per_level,
-            observed: BTreeSet::from([99]),
+            observed: BTreeSet::from([mars_types::FeatureId::I64(99)]),
         },
     );
     d.warnings.push(IncrementalWarning::MissingPage {
@@ -111,7 +111,7 @@ fn no_missing_page_warning_is_noop() {
     let mut d = DirtyPages::default();
     d.warnings.push(IncrementalWarning::MissingOldGeometry {
         binding_id: BindingId::try_new("roads").unwrap(),
-        feature_id: 1,
+        feature_id: mars_types::FeatureId::I64(1),
     });
     let metrics = Metrics::new().unwrap();
     apply(&mut d, &plan, &metrics).unwrap();

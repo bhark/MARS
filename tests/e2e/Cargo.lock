@@ -1075,6 +1075,7 @@ version = "0.0.0-dev"
 dependencies = [
  "regex",
  "serde",
+ "serde_json",
  "thiserror",
 ]
 

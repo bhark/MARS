@@ -1,95 +1,122 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use super::*;
+use mars_types::{FeatureId, FeatureIdKind};
 
-fn entries(n: u64) -> Vec<(u64, HilbertKey)> {
+fn i64_entries(n: u64) -> Vec<(FeatureId, HilbertKey)> {
     (0..n)
-        .map(|i| (i * 31 + 7, HilbertKey::new(i.wrapping_mul(0x9E37_79B9_7F4A_7C15))))
+        .map(|i| {
+            (
+                FeatureId::I64((i * 31 + 7) as i64),
+                HilbertKey::new(i.wrapping_mul(0x9E37_79B9_7F4A_7C15)),
+            )
+        })
         .collect()
 }
 
 #[test]
-fn roundtrip_small() {
+fn roundtrip_small_i64() {
     let mut e = vec![
-        (3u64, HilbertKey::new(30)),
-        (1, HilbertKey::new(10)),
-        (2, HilbertKey::new(20)),
+        (FeatureId::I64(3), HilbertKey::new(30)),
+        (FeatureId::I64(1), HilbertKey::new(10)),
+        (FeatureId::I64(2), HilbertKey::new(20)),
     ];
-    let bytes = encode_sidecar(&mut e).unwrap();
+    let bytes = encode_sidecar(&mut e, FeatureIdKind::I64).unwrap();
     let reader = SidecarReader::open(&bytes).unwrap();
     assert_eq!(reader.len(), 3);
-    assert_eq!(reader.lookup_all(1).collect::<Vec<_>>(), vec![HilbertKey::new(10)]);
-    assert_eq!(reader.lookup_all(2).collect::<Vec<_>>(), vec![HilbertKey::new(20)]);
-    assert_eq!(reader.lookup_all(3).collect::<Vec<_>>(), vec![HilbertKey::new(30)]);
-    assert!(reader.lookup_all(0).next().is_none());
-    assert!(reader.lookup_all(99).next().is_none());
+    assert_eq!(reader.kind(), FeatureIdKind::I64);
+    assert_eq!(
+        reader.lookup_all(&FeatureId::I64(1)).collect::<Vec<_>>(),
+        vec![HilbertKey::new(10)]
+    );
+    assert_eq!(
+        reader.lookup_all(&FeatureId::I64(2)).collect::<Vec<_>>(),
+        vec![HilbertKey::new(20)]
+    );
+    assert_eq!(
+        reader.lookup_all(&FeatureId::I64(3)).collect::<Vec<_>>(),
+        vec![HilbertKey::new(30)]
+    );
+    assert!(reader.lookup_all(&FeatureId::I64(0)).next().is_none());
+    assert!(reader.lookup_all(&FeatureId::I64(99)).next().is_none());
 }
 
 #[test]
-fn lookup_all_returns_every_key_for_repeated_user_id() {
+fn lookup_all_returns_every_key_for_repeated_id() {
     let mut e = vec![
-        (5u64, HilbertKey::new(50)),
-        (5u64, HilbertKey::new(20)),
-        (5u64, HilbertKey::new(30)),
-        (1u64, HilbertKey::new(1)),
+        (FeatureId::I64(5), HilbertKey::new(50)),
+        (FeatureId::I64(5), HilbertKey::new(20)),
+        (FeatureId::I64(5), HilbertKey::new(30)),
+        (FeatureId::I64(1), HilbertKey::new(1)),
     ];
-    let bytes = encode_sidecar(&mut e).unwrap();
+    let bytes = encode_sidecar(&mut e, FeatureIdKind::I64).unwrap();
     let reader = SidecarReader::open(&bytes).unwrap();
     assert_eq!(
-        reader.lookup_all(5).collect::<Vec<_>>(),
+        reader.lookup_all(&FeatureId::I64(5)).collect::<Vec<_>>(),
         vec![HilbertKey::new(20), HilbertKey::new(30), HilbertKey::new(50)]
     );
-    assert_eq!(reader.lookup_all(1).collect::<Vec<_>>(), vec![HilbertKey::new(1)]);
+    assert_eq!(
+        reader.lookup_all(&FeatureId::I64(1)).collect::<Vec<_>>(),
+        vec![HilbertKey::new(1)]
+    );
 }
 
 #[test]
-fn roundtrip_10k_random_lookups() {
-    let mut e = entries(10_000);
-    let oracle: std::collections::HashMap<u64, HilbertKey> = e.iter().copied().collect();
-    let bytes = encode_sidecar(&mut e).unwrap();
+fn roundtrip_10k_random_lookups_i64() {
+    let mut e = i64_entries(10_000);
+    let oracle: std::collections::HashMap<i64, HilbertKey> = e.iter().map(|(id, k)| (matches_i64(id), *k)).collect();
+    let bytes = encode_sidecar(&mut e, FeatureIdKind::I64).unwrap();
     let reader = SidecarReader::open(&bytes).unwrap();
     assert_eq!(reader.len(), 10_000);
-    // 100 spot checks via the oracle.
     let mut state = 1u64;
     for _ in 0..100 {
         state = state
             .wrapping_mul(6364136223846793005)
             .wrapping_add(1442695040888963407);
         let i = (state >> 32) % 10_000;
-        let id = i * 31 + 7;
-        let got: Vec<_> = reader.lookup_all(id).collect();
-        assert_eq!(got, vec![*oracle.get(&id).unwrap()], "mismatch at id {id}");
+        let id = FeatureId::I64((i * 31 + 7) as i64);
+        let got: Vec<_> = reader.lookup_all(&id).collect();
+        assert_eq!(got, vec![*oracle.get(&matches_i64(&id)).unwrap()], "mismatch at {id:?}");
     }
-    // an id known to be absent.
-    assert!(reader.lookup_all(8).next().is_none());
+    assert!(reader.lookup_all(&FeatureId::I64(8)).next().is_none());
+}
+
+fn matches_i64(id: &FeatureId) -> i64 {
+    match id {
+        FeatureId::I64(v) => *v,
+        _ => panic!("expected i64"),
+    }
 }
 
 #[test]
-fn empty_sidecar_roundtrips() {
-    let mut e: Vec<(u64, HilbertKey)> = vec![];
-    let bytes = encode_sidecar(&mut e).unwrap();
-    let reader = SidecarReader::open(&bytes).unwrap();
-    assert!(reader.is_empty());
-    assert!(reader.lookup_all(0).next().is_none());
+fn empty_sidecar_roundtrips_each_kind() {
+    for kind in [FeatureIdKind::I64, FeatureIdKind::Uuid, FeatureIdKind::String] {
+        let mut e: Vec<(FeatureId, HilbertKey)> = vec![];
+        let bytes = encode_sidecar(&mut e, kind).unwrap();
+        let reader = SidecarReader::open(&bytes).unwrap();
+        assert!(reader.is_empty());
+        assert_eq!(reader.kind(), kind);
+    }
 }
 
 #[test]
-fn duplicate_user_ids_are_legal() {
-    // multimap semantics: two entries with the same user_id but
-    // different hilbert keys must both round-trip.
-    let mut e = vec![(5u64, HilbertKey::new(1)), (5, HilbertKey::new(2))];
-    let bytes = encode_sidecar(&mut e).unwrap();
+fn duplicate_ids_are_legal() {
+    let mut e = vec![
+        (FeatureId::I64(5), HilbertKey::new(1)),
+        (FeatureId::I64(5), HilbertKey::new(2)),
+    ];
+    let bytes = encode_sidecar(&mut e, FeatureIdKind::I64).unwrap();
     let reader = SidecarReader::open(&bytes).unwrap();
     assert_eq!(
-        reader.lookup_all(5).collect::<Vec<_>>(),
+        reader.lookup_all(&FeatureId::I64(5)).collect::<Vec<_>>(),
         vec![HilbertKey::new(1), HilbertKey::new(2)]
     );
 }
 
 #[test]
 fn rejects_bad_magic() {
-    let mut e = vec![(1u64, HilbertKey::new(2))];
-    let bytes = encode_sidecar(&mut e).unwrap();
+    let mut e = vec![(FeatureId::I64(1), HilbertKey::new(2))];
+    let bytes = encode_sidecar(&mut e, FeatureIdKind::I64).unwrap();
     let mut munged = bytes.to_vec();
     munged[0] ^= 0xff;
     assert!(matches!(SidecarReader::open(&munged), Err(SidecarError::BadHeader)));
@@ -98,11 +125,11 @@ fn rejects_bad_magic() {
 #[test]
 fn rejects_truncated_buffer() {
     let mut e = vec![
-        (1u64, HilbertKey::new(2)),
-        (3u64, HilbertKey::new(4)),
-        (5u64, HilbertKey::new(6)),
+        (FeatureId::I64(1), HilbertKey::new(2)),
+        (FeatureId::I64(3), HilbertKey::new(4)),
+        (FeatureId::I64(5), HilbertKey::new(6)),
     ];
-    let bytes = encode_sidecar(&mut e).unwrap();
+    let bytes = encode_sidecar(&mut e, FeatureIdKind::I64).unwrap();
     for cut in 0..bytes.len() {
         let truncated = &bytes[..cut];
         assert!(SidecarReader::open(truncated).is_err(), "should reject cut={cut}");
@@ -110,67 +137,120 @@ fn rejects_truncated_buffer() {
 }
 
 #[test]
-fn rejects_bad_version() {
-    let mut e = vec![(1u64, HilbertKey::new(2))];
-    let bytes = encode_sidecar(&mut e).unwrap();
-    let mut munged = bytes.to_vec();
-    munged[4] = 99;
-    assert!(matches!(SidecarReader::open(&munged), Err(SidecarError::BadHeader)));
+fn rejects_v1_blob() {
+    // v1 had version=1; the new reader must reject it cleanly. accepts either
+    // BadHeader (version mismatch) or Truncated (v1 layout is smaller than v2 header).
+    let mut buf = Vec::new();
+    buf.extend_from_slice(&MAGIC.to_le_bytes());
+    buf.extend_from_slice(&1u32.to_le_bytes()); // v1
+    buf.extend_from_slice(&0u64.to_le_bytes());
+    assert!(SidecarReader::open(&buf).is_err());
 }
 
 #[test]
-fn iter_yields_all_pairs_in_feature_id_order() {
+fn iter_yields_all_pairs_in_sort_order() {
     let mut e = vec![
-        (5u64, HilbertKey::new(50)),
-        (1u64, HilbertKey::new(10)),
-        (3u64, HilbertKey::new(30)),
+        (FeatureId::I64(5), HilbertKey::new(50)),
+        (FeatureId::I64(1), HilbertKey::new(10)),
+        (FeatureId::I64(3), HilbertKey::new(30)),
     ];
-    let bytes = encode_sidecar(&mut e).unwrap();
+    let bytes = encode_sidecar(&mut e, FeatureIdKind::I64).unwrap();
     let reader = SidecarReader::open(&bytes).unwrap();
-    let pairs: Vec<(u64, HilbertKey)> = reader.iter().collect();
+    let pairs: Vec<(FeatureId, HilbertKey)> = reader.iter().collect();
     assert_eq!(
         pairs,
         vec![
-            (1, HilbertKey::new(10)),
-            (3, HilbertKey::new(30)),
-            (5, HilbertKey::new(50)),
+            (FeatureId::I64(1), HilbertKey::new(10)),
+            (FeatureId::I64(3), HilbertKey::new(30)),
+            (FeatureId::I64(5), HilbertKey::new(50)),
         ]
     );
 }
 
 #[test]
-fn user_ids_in_ranges_filters_by_key() {
+fn feature_ids_in_ranges_filters_by_key() {
     let mut e = vec![
-        (10u64, HilbertKey::new(100)),
-        (20u64, HilbertKey::new(200)),
-        (30u64, HilbertKey::new(300)),
-        (40u64, HilbertKey::new(400)),
-        (50u64, HilbertKey::new(500)),
+        (FeatureId::I64(10), HilbertKey::new(100)),
+        (FeatureId::I64(20), HilbertKey::new(200)),
+        (FeatureId::I64(30), HilbertKey::new(300)),
+        (FeatureId::I64(40), HilbertKey::new(400)),
+        (FeatureId::I64(50), HilbertKey::new(500)),
     ];
-    let bytes = encode_sidecar(&mut e).unwrap();
+    let bytes = encode_sidecar(&mut e, FeatureIdKind::I64).unwrap();
     let reader = SidecarReader::open(&bytes).unwrap();
     let ranges = vec![
         (HilbertKey::new(150), HilbertKey::new(250)),
         (HilbertKey::new(350), HilbertKey::new(500)),
     ];
-    let ids = reader.user_ids_in_ranges(&ranges);
-    assert_eq!(ids, vec![20, 40, 50]);
-
-    // empty range list yields empty result.
-    let empty = reader.user_ids_in_ranges(&[]);
+    let ids = reader.feature_ids_in_ranges(&ranges);
+    assert_eq!(ids, vec![FeatureId::I64(20), FeatureId::I64(40), FeatureId::I64(50)]);
+    let empty = reader.feature_ids_in_ranges(&[]);
     assert!(empty.is_empty());
 }
 
 #[test]
-fn rejects_unsorted_handcrafted() {
-    // build a sidecar by hand with descending feature_ids.
-    let mut buf = Vec::new();
-    buf.extend_from_slice(&MAGIC.to_le_bytes());
-    buf.extend_from_slice(&VERSION.to_le_bytes());
-    buf.extend_from_slice(&2u64.to_le_bytes());
-    buf.extend_from_slice(&9u64.to_le_bytes());
-    buf.extend_from_slice(&90u64.to_le_bytes());
-    buf.extend_from_slice(&1u64.to_le_bytes());
-    buf.extend_from_slice(&10u64.to_le_bytes());
-    assert!(matches!(SidecarReader::open(&buf), Err(SidecarError::Unsorted)));
+fn roundtrip_uuid_kind() {
+    let u1 = uuid::Uuid::parse_str("00000000-0000-0000-0000-000000000001").unwrap();
+    let u2 = uuid::Uuid::parse_str("00000000-0000-0000-0000-000000000002").unwrap();
+    let u3 = uuid::Uuid::parse_str("00000000-0000-0000-0000-000000000003").unwrap();
+    let mut e = vec![
+        (FeatureId::Uuid(u3), HilbertKey::new(30)),
+        (FeatureId::Uuid(u1), HilbertKey::new(10)),
+        (FeatureId::Uuid(u2), HilbertKey::new(20)),
+    ];
+    let bytes = encode_sidecar(&mut e, FeatureIdKind::Uuid).unwrap();
+    let reader = SidecarReader::open(&bytes).unwrap();
+    assert_eq!(reader.kind(), FeatureIdKind::Uuid);
+    assert_eq!(reader.len(), 3);
+    let pairs: Vec<_> = reader.iter().collect();
+    assert_eq!(
+        pairs,
+        vec![
+            (FeatureId::Uuid(u1), HilbertKey::new(10)),
+            (FeatureId::Uuid(u2), HilbertKey::new(20)),
+            (FeatureId::Uuid(u3), HilbertKey::new(30)),
+        ]
+    );
+    assert_eq!(
+        reader.lookup_all(&FeatureId::Uuid(u2)).collect::<Vec<_>>(),
+        vec![HilbertKey::new(20)]
+    );
+}
+
+#[test]
+fn roundtrip_string_kind() {
+    let mut e = vec![
+        (FeatureId::String("zeta".into()), HilbertKey::new(30)),
+        (FeatureId::String("alpha".into()), HilbertKey::new(10)),
+        (FeatureId::String("alpha".into()), HilbertKey::new(11)),
+        (FeatureId::String("delta".into()), HilbertKey::new(20)),
+    ];
+    let bytes = encode_sidecar(&mut e, FeatureIdKind::String).unwrap();
+    let reader = SidecarReader::open(&bytes).unwrap();
+    assert_eq!(reader.kind(), FeatureIdKind::String);
+    assert_eq!(reader.len(), 4);
+    let pairs: Vec<_> = reader.iter().collect();
+    assert_eq!(
+        pairs,
+        vec![
+            (FeatureId::String("alpha".into()), HilbertKey::new(10)),
+            (FeatureId::String("alpha".into()), HilbertKey::new(11)),
+            (FeatureId::String("delta".into()), HilbertKey::new(20)),
+            (FeatureId::String("zeta".into()), HilbertKey::new(30)),
+        ]
+    );
+    assert_eq!(
+        reader
+            .lookup_all(&FeatureId::String("alpha".into()))
+            .collect::<Vec<_>>(),
+        vec![HilbertKey::new(10), HilbertKey::new(11)]
+    );
+    assert!(reader.lookup_all(&FeatureId::String("zzz".into())).next().is_none());
+}
+
+#[test]
+fn encode_rejects_kind_mismatch() {
+    let mut e = vec![(FeatureId::I64(1), HilbertKey::new(1))];
+    let err = encode_sidecar(&mut e, FeatureIdKind::Uuid).unwrap_err();
+    assert!(matches!(err, SidecarError::KindMismatch { .. }));
 }

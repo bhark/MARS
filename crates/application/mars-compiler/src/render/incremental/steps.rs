@@ -54,29 +54,29 @@ pub(super) fn assemble_dirty_ranges(
 pub(super) fn resolve_member_ids(
     sidecar: Option<&SidecarReader<'_>>,
     dirty_ranges: &[(HilbertKey, HilbertKey)],
-    observed: &BTreeSet<u64>,
-) -> BTreeSet<u64> {
-    let mut feature_ids: BTreeSet<u64> = BTreeSet::new();
+    observed: &BTreeSet<FeatureId>,
+) -> BTreeSet<FeatureId> {
+    let mut feature_ids: BTreeSet<FeatureId> = BTreeSet::new();
     if let Some(sc) = sidecar {
-        for id in sc.user_ids_in_ranges(dirty_ranges) {
+        for id in sc.feature_ids_in_ranges(dirty_ranges) {
             feature_ids.insert(id);
         }
     }
     for id in observed {
-        feature_ids.insert(*id);
+        feature_ids.insert(id.clone());
     }
     feature_ids
 }
 
 // phase 3: fetch the resolved feature ids from source as KeyedRows and
-// tally how many times each user_id was returned. returned_counts feeds
-// the sidecar refresh's bag semantics.
+// tally how many times each id was returned. returned_counts feeds the
+// sidecar refresh's bag semantics.
 pub(super) async fn fetch_keyed_rows(
     deps: &Deps,
     binding_plan: &BindingPlan,
-    feature_ids: &BTreeSet<u64>,
+    feature_ids: &BTreeSet<FeatureId>,
     combined_bbox: Bbox,
-) -> Result<(Vec<KeyedRow>, BTreeMap<u64, u32>), CompilerError> {
+) -> Result<(Vec<KeyedRow>, BTreeMap<FeatureId, u32>), CompilerError> {
     let port_binding = PortBinding::new(
         SourceCollectionId::new(binding_plan.binding_id.as_str()),
         binding_plan.source_table.clone(),
@@ -88,16 +88,13 @@ pub(super) async fn fetch_keyed_rows(
     .with_filter(binding_plan.filter.clone())
     .with_dsn(binding_plan.dsn.clone())
     .with_dimensions(binding_plan.dimensions.clone());
-    let ids: Vec<FeatureId> = feature_ids
-        .iter()
-        .map(|f| FeatureId::I64(i64::try_from(*f).unwrap_or(i64::MAX)))
-        .collect();
+    let ids: Vec<FeatureId> = feature_ids.iter().cloned().collect();
     let source = deps.source_for(binding_plan)?;
     let stream = source.stream_rows_by_id(&port_binding, &ids).await?;
     let rows = hydrate_keyed_rows(stream, combined_bbox).await?;
-    let mut returned_counts: BTreeMap<u64, u32> = BTreeMap::new();
+    let mut returned_counts: BTreeMap<FeatureId, u32> = BTreeMap::new();
     for r in &rows {
-        *returned_counts.entry(r.feature.user_id).or_default() += 1;
+        *returned_counts.entry(r.feature_id.clone()).or_default() += 1;
     }
     Ok((rows, returned_counts))
 }

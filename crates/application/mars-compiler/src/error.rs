@@ -68,7 +68,7 @@ pub enum CompilerError {
     #[error("row attributes too large: feature {feature_id} = {bytes} bytes (max {max} bytes)")]
     RowAttributesTooLarge {
         /// Offending feature id.
-        feature_id: u64,
+        feature_id: mars_types::FeatureId,
         /// Encoded attribute byte length.
         bytes: usize,
         /// Codec maximum.
@@ -216,7 +216,7 @@ pub enum CompilerError {
         layer: String,
         /// Affected class.
         class: String,
-        /// Affected feature's user id.
+        /// Affected feature's user-supplied diagnostic id (u64).
         feature_id: u64,
         /// Underlying expression evaluation error.
         #[source]

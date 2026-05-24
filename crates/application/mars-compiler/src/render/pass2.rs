@@ -24,7 +24,8 @@ use crate::{CompilerError, Deps};
 use super::flush::flush_one_page;
 use super::page_accumulator::PageAccumulator;
 use super::{
-    BindingOutput, KeyedRow, compute_row_fingerprint_from_wkb, empty_level_metadata, membership_sidecar_object_key,
+    BindingOutput, KeyedRow, compute_row_fingerprint_from_wkb, empty_level_metadata, feature_id_to_user_u64,
+    membership_sidecar_object_key,
 };
 
 /// Accumulator for one binding's pass-2 output. Owns the per-level page
@@ -216,11 +217,12 @@ pub async fn rebuild_binding_from_plan<'a>(
 
         let geom_bytes_estimate = row.geometry.len() as u64;
         let row_fingerprint = compute_row_fingerprint_from_wkb(&row.geometry);
-        let feature = wkb_to_feature_geom(&row.geometry, crate::incremental::narrow_to_u64(&row.feature_id))?;
+        let feature = wkb_to_feature_geom(&row.geometry, feature_id_to_user_u64(&row.feature_id))?;
         let cx = (f64::from(feature.bbox[0]) + f64::from(feature.bbox[2])) / 2.0;
         let cy = (f64::from(feature.bbox[1]) + f64::from(feature.bbox[3])) / 2.0;
         let key = crate::hilbert::key_from_centroid(cx, cy, page_plan.combined_bbox);
         let dim_tuple = row.dim_tuple;
+        let feature_id = row.feature_id;
         let attrs = Arc::new(row.attributes);
         let attr_bytes: u64 = attrs.iter().map(|(k, _)| (k.len() + 16) as u64).sum();
         let kr_bytes = geom_bytes_estimate.saturating_add(attr_bytes).saturating_add(64);
@@ -236,6 +238,7 @@ pub async fn rebuild_binding_from_plan<'a>(
                             bbox: feature.bbox,
                             geom: simplified,
                         },
+                        feature_id: feature_id.clone(),
                         attrs: attrs.clone(),
                         geom_bytes_estimate,
                         key,
@@ -248,6 +251,7 @@ pub async fn rebuild_binding_from_plan<'a>(
                     None,
                     Some(KeyedRow {
                         feature: feature.clone(),
+                        feature_id: feature_id.clone(),
                         attrs: attrs.clone(),
                         geom_bytes_estimate,
                         key,
@@ -358,10 +362,10 @@ pub async fn rebuild_binding_from_plan<'a>(
         all_pages.append(&mut level_pages);
     }
 
-    // page-membership sidecar: pass-1 already collected (user_id, hilbert_key)
+    // page-membership sidecar: pass-1 already collected (FeatureId, hilbert)
     // for every unfiltered row, so we just hand the slice to encode_sidecar.
     let mut sidecar_entries = page_plan.sidecar_arena.drain_into_vec()?;
-    let sidecar_bytes = encode_sidecar(&mut sidecar_entries)?;
+    let sidecar_bytes = encode_sidecar(&mut sidecar_entries, binding_plan.feature_id_kind)?;
     let sidecar_hash = compute_content_hash(&sidecar_bytes);
     let sidecar_key = membership_sidecar_object_key(binding_plan.binding_id.as_str(), &sidecar_hash)?;
     let sidecar_size = sidecar_bytes.len() as u64;

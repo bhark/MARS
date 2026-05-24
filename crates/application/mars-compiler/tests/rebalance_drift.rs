@@ -294,24 +294,26 @@ async fn execute_rebalance_split_preserves_feature_ids_and_balances_sizes() {
     let after_count: u64 = outcome.replacement_pages.iter().map(|p| p.feature_count).sum();
     assert_eq!(after_count, single.feature_count);
 
-    // every prior feature resolves in exactly one rebuilt page. user_id no
-    // longer lives on the geometry index; tally per-page slot counts and
-    // assert their sum matches the prior feature_count. per-id tracking
-    // returns once the FeatureIds section is populated end-to-end (commit 8).
+    // every prior feature resolves in exactly one rebuilt page. user ids
+    // live in the FeatureIds section, looked up by slot.
     let mut after_size: u64 = 0;
-    let mut total_slots: u64 = 0;
+    let mut seen_ids: std::collections::BTreeSet<i64> = std::collections::BTreeSet::new();
     for new_page in &outcome.replacement_pages {
         let key = new_page.key.object_key(&new_page.content_hash).unwrap();
         let bytes = store.get(&key, new_page.content_hash).await.unwrap();
         let reader = mars_artifact::ArtifactReader::open(bytes).unwrap();
-        let geom_bytes = reader.section(mars_artifact::SectionKind::GeometryPayload).unwrap();
-        for entry in mars_artifact::iter_feature_index(&geom_bytes).unwrap() {
-            let _ = entry.unwrap();
-            total_slots += 1;
+        let fids = reader.feature_ids_section().unwrap();
+        for slot in 0..fids.len() {
+            let id = fids.feature_id_at(slot).unwrap();
+            let mars_types::FeatureId::I64(v) = id else {
+                panic!("expected i64 ids in this fixture");
+            };
+            assert!(seen_ids.insert(v), "feature id {v} resolved in more than one page");
         }
         after_size += new_page.size_bytes;
     }
-    assert_eq!(total_slots, single.feature_count);
+    let expected_ids: std::collections::BTreeSet<i64> = (0..200i64).collect();
+    assert_eq!(seen_ids, expected_ids);
     // total bytes sum stays approximately equal to the prior single page.
     // tolerate up to 50% inflation from re-encoding overhead per page.
     assert!(

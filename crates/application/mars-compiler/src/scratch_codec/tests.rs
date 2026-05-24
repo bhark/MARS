@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use mars_artifact::{FeatureGeom, GeomKind};
 use mars_source::AttrValue;
-use mars_types::HilbertKey;
+use mars_types::{FeatureId, HilbertKey};
 
 use super::*;
 use crate::CompilerError;
@@ -64,6 +64,7 @@ fn row_with(geom: GeomKind, attrs: Vec<(String, AttrValue)>) -> KeyedRow {
             bbox: [1.0, 2.0, 3.0, 4.0],
             geom,
         },
+        feature_id: FeatureId::I64(42),
         attrs: Arc::new(attrs),
         geom_bytes_estimate: 128,
         key: HilbertKey::new(0xCAFE_BABE_DEAD_BEEF),
@@ -73,6 +74,7 @@ fn row_with(geom: GeomKind, attrs: Vec<(String, AttrValue)>) -> KeyedRow {
 
 fn rows_eq(a: &KeyedRow, b: &KeyedRow) -> bool {
     a.feature == b.feature
+        && a.feature_id == b.feature_id
         && a.geom_bytes_estimate == b.geom_bytes_estimate
         && a.key == b.key
         && a.row_fingerprint == b.row_fingerprint
@@ -190,6 +192,8 @@ fn bad_attr_tag_errors() {
     buf.push(GT_POINT);
     buf.extend_from_slice(&0f64.to_le_bytes()); // x
     buf.extend_from_slice(&0f64.to_le_bytes()); // y
+    buf.push(0); // FID_I64
+    buf.extend_from_slice(&0i64.to_le_bytes()); // feature_id value
     buf.extend_from_slice(&1u32.to_le_bytes()); // attr_count = 1
     buf.extend_from_slice(&1u32.to_le_bytes()); // name_len = 1
     buf.push(b'a');
@@ -213,6 +217,8 @@ fn bad_utf8_in_attr_name_errors() {
     buf.push(GT_POINT);
     buf.extend_from_slice(&0f64.to_le_bytes());
     buf.extend_from_slice(&0f64.to_le_bytes());
+    buf.push(0); // FID_I64
+    buf.extend_from_slice(&0i64.to_le_bytes()); // feature_id value
     buf.extend_from_slice(&1u32.to_le_bytes()); // attr_count
     buf.extend_from_slice(&1u32.to_le_bytes()); // name_len
     buf.push(0xFF); // invalid utf-8 lead byte

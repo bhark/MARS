@@ -163,7 +163,11 @@ async fn snapshot_bootstrap_e2e() -> Result<()> {
     let sidecar = SidecarReader::open(&sidecar_bytes).context("open sidecar")?;
 
     for &id in &sample_ids {
-        assert!(sidecar.lookup_all(id).next().is_some(), "sidecar missing user_id {id}");
+        let fid = mars_types::FeatureId::I64(id as i64);
+        assert!(
+            sidecar.lookup_all(&fid).next().is_some(),
+            "sidecar missing user_id {id}"
+        );
     }
 
     // Verify each sampled id is decodable through some page in the manifest.
@@ -211,16 +215,16 @@ async fn find_page_for_id(
     store: &Arc<FsStore>,
     id: u64,
 ) -> Option<(mars_types::PageEntry, u32)> {
+    let target = mars_types::FeatureId::I64(id as i64);
     for p in pages {
         let key = p.key.object_key(&p.content_hash).ok()?;
         let bytes = store.get(&key, p.content_hash).await.ok()?;
         let reader = ArtifactReader::open(bytes).ok()?;
-        let geom_bytes = reader.section(SectionKind::GeometryPayload).ok()?;
-        let iter = mars_artifact::iter_feature_index(&geom_bytes).ok()?;
-        for (slot_idx, entry) in iter.enumerate() {
-            let entry = entry.ok()?;
-            if entry.user_id == id {
-                return Some((p.clone(), slot_idx as u32));
+        let fids = reader.feature_ids_section().ok()?;
+        for slot in 0..fids.len() {
+            let fid = fids.feature_id_at(slot).ok()?;
+            if fid == target {
+                return Some((p.clone(), slot));
             }
         }
     }

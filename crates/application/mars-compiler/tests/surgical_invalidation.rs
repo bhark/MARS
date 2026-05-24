@@ -281,7 +281,7 @@ async fn surgical_invalidation_rebuilds_only_dirty_pages() {
     let prior_sidecar_bytes = store.get(&prior_sidecar_ref.key, prior_sidecar_ref.hash).await.unwrap();
     let prior_sidecar = SidecarReader::open(&prior_sidecar_bytes).unwrap();
 
-    let id_in_page = |key: &PageKey| -> u64 {
+    let id_in_page = |key: &PageKey| -> FeatureId {
         let page = page_by_key(&bootstrap.pages, key);
         let (lo, hi) = page.hilbert_range;
         prior_sidecar
@@ -311,6 +311,9 @@ async fn surgical_invalidation_rebuilds_only_dirty_pages() {
             .expect("page B must contain a second distinct feature for the cross-page move")
     };
     let new_id_to_insert: u64 = 9999;
+    let id_in_a_to_delete_u64 = fid_u64(&id_in_a_to_delete);
+    let id_in_b_in_page_u64 = fid_u64(&id_in_b_in_page);
+    let id_to_move_b_to_c_u64 = fid_u64(&id_to_move_b_to_c);
 
     // place the moved feature inside page C's bbox using its centroid.
     let page_c_entry = page_by_key(&bootstrap.pages, &page_c);
@@ -333,9 +336,9 @@ async fn surgical_invalidation_rebuilds_only_dirty_pages() {
 
     // mutate the source to mirror what the change feed will report.
     source.insert(row(new_id_to_insert, insert_xy_in_a.0, insert_xy_in_a.1));
-    source.update(id_in_b_in_page, target_xy_in_b.0, target_xy_in_b.1);
-    source.update(id_to_move_b_to_c, target_xy_in_c.0, target_xy_in_c.1);
-    source.remove(id_in_a_to_delete);
+    source.update(id_in_b_in_page_u64, target_xy_in_b.0, target_xy_in_b.1);
+    source.update(id_to_move_b_to_c_u64, target_xy_in_c.0, target_xy_in_c.1);
+    source.remove(id_in_a_to_delete_u64);
 
     let _ = bootstrap_combined; // bbox is implicit in IncrementalCycle's level_meta
 
@@ -349,17 +352,17 @@ async fn surgical_invalidation_rebuilds_only_dirty_pages() {
         },
         ChangeEvent::Update {
             collection: collection.clone(),
-            feature_id: FeatureId::I64(id_in_b_in_page as i64),
+            feature_id: id_in_b_in_page.clone(),
             new_envelope: envelope(target_xy_in_b.0, target_xy_in_b.1),
         },
         ChangeEvent::Update {
             collection: collection.clone(),
-            feature_id: FeatureId::I64(id_to_move_b_to_c as i64),
+            feature_id: id_to_move_b_to_c.clone(),
             new_envelope: envelope(target_xy_in_c.0, target_xy_in_c.1),
         },
         ChangeEvent::Delete {
             collection: collection.clone(),
-            feature_id: FeatureId::I64(id_in_a_to_delete as i64),
+            feature_id: id_in_a_to_delete.clone(),
         },
     ];
 
@@ -464,19 +467,22 @@ async fn surgical_invalidation_rebuilds_only_dirty_pages() {
     let new_sidecar_bytes = store.get(&new_sidecar_ref.key, new_sidecar_ref.hash).await.unwrap();
     let new_sidecar = SidecarReader::open(&new_sidecar_bytes).unwrap();
     assert!(
-        new_sidecar.lookup_all(new_id_to_insert).next().is_some(),
+        new_sidecar
+            .lookup_all(&FeatureId::I64(new_id_to_insert as i64))
+            .next()
+            .is_some(),
         "insert must land in sidecar"
     );
     assert!(
-        new_sidecar.lookup_all(id_in_a_to_delete).next().is_none(),
+        new_sidecar.lookup_all(&id_in_a_to_delete).next().is_none(),
         "delete must drop from sidecar"
     );
     assert!(
-        new_sidecar.lookup_all(id_in_b_in_page).next().is_some(),
+        new_sidecar.lookup_all(&id_in_b_in_page).next().is_some(),
         "in-page update must remain"
     );
     assert!(
-        new_sidecar.lookup_all(id_to_move_b_to_c).next().is_some(),
+        new_sidecar.lookup_all(&id_to_move_b_to_c).next().is_some(),
         "moved feature must remain in sidecar"
     );
 

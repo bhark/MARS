@@ -235,15 +235,21 @@ async fn e2e_change_feed_cycle_publishes_v3_manifest() -> Result<()> {
         .context("fetch new sidecar")?;
     let new_sidecar = SidecarReader::open(&new_sidecar_bytes).context("open new sidecar")?;
     assert!(
-        new_sidecar.lookup_all(9999).next().is_some(),
+        new_sidecar
+            .lookup_all(&mars_types::FeatureId::I64(9999))
+            .next()
+            .is_some(),
         "inserted id missing from sidecar"
     );
     assert!(
-        new_sidecar.lookup_all(100).next().is_none(),
+        new_sidecar
+            .lookup_all(&mars_types::FeatureId::I64(100))
+            .next()
+            .is_none(),
         "deleted id still present in sidecar"
     );
     assert!(
-        new_sidecar.lookup_all(50).next().is_some(),
+        new_sidecar.lookup_all(&mars_types::FeatureId::I64(50)).next().is_some(),
         "updated id absent from sidecar"
     );
 

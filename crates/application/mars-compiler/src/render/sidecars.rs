@@ -8,7 +8,9 @@ use mars_artifact::{ArtifactKind, ArtifactWriter, LabelCandidate, compute_conten
 use mars_style::{Colour, FillSpec};
 use mars_types::{Bbox, LayerSidecarEntry, LayerSidecarKind, PageEntry};
 
-use crate::class_eval::{ClassPredicate, LabelSpec, RowAttrs, assign_class, class_predicate_from_plan, emit_label_candidate};
+use crate::class_eval::{
+    ClassPredicate, LabelSpec, RowAttrs, assign_class, class_predicate_from_plan, emit_label_candidate,
+};
 use crate::plan::{LayerPlan, LevelPlan};
 use crate::{CompilerError, Deps};
 

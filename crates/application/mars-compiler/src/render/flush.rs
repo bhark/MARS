@@ -7,7 +7,9 @@ use mars_artifact::{
     ArtifactKind, ArtifactWriter, AttrValue as ArtAttrValue, FeatureGeom, MAX_ROW_BYTES, SpatialIndexBuilder,
     compute_content_hash, encode_row,
 };
-use mars_types::{Bbox, DecimationLevel, DimensionTuple, HilbertKey, LayerSidecarEntry, PageEntry, PageId, PageKey};
+use mars_types::{
+    Bbox, DecimationLevel, DimensionTuple, FeatureId, HilbertKey, LayerSidecarEntry, PageEntry, PageId, PageKey,
+};
 
 use crate::class_eval::{ClassPredicate, RowAttrs, assign_class, class_predicate_from_plan};
 use crate::external_sort::external_sort_page;
@@ -101,6 +103,7 @@ pub(crate) async fn flush_page(
     let mut spatial_index = SpatialIndexBuilder::new(mars_artifact::DEFAULT_NODE_SIZE)?;
     let mut features: Vec<FeatureGeom> = Vec::with_capacity(rows.len());
     let mut attrs_pairs: Vec<(u32, Vec<u8>)> = Vec::with_capacity(rows.len());
+    let mut feature_ids: Vec<FeatureId> = Vec::with_capacity(rows.len());
 
     for (slot, r) in rows.iter().enumerate() {
         let bb = r.feature.bbox;
@@ -121,6 +124,7 @@ pub(crate) async fn flush_page(
             max_y = bb[3] as f64;
         }
         features.push(r.feature.clone());
+        feature_ids.push(r.feature_id.clone());
         let pairs: Vec<(String, ArtAttrValue)> = r
             .attrs
             .iter()
@@ -129,7 +133,7 @@ pub(crate) async fn flush_page(
         let row_bytes = encode_row(&pairs)?;
         if row_bytes.len() > MAX_ROW_BYTES {
             return Err(CompilerError::RowAttributesTooLarge {
-                feature_id: r.feature.user_id,
+                feature_id: r.feature_id.clone(),
                 bytes: row_bytes.len(),
                 max: MAX_ROW_BYTES,
             });
@@ -145,6 +149,7 @@ pub(crate) async fn flush_page(
         .add_spatial_index(spatial_index_bytes)
         .add_geometry_payload(features)
         .add_attributes(attrs_pairs)
+        .add_feature_ids(binding.feature_id_kind, feature_ids)
         .set_bbox(page_bbox)
         .set_feature_count(rows.len() as u64);
     let artifact_bytes: Bytes = writer.finish()?;

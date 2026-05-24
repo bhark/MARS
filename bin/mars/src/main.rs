@@ -59,12 +59,15 @@ fn main() -> Result<()> {
         (
             matches!(c.observability.log_format.as_deref(), Some("json")),
             c.observability.log_level.clone(),
-            c.observability.tracing.as_ref().map(|t| mars_observability::OtlpSettings {
-                endpoint: t.endpoint.clone(),
-                sample_ratio: t.sample_rate,
-                service_name: c.service.name.clone(),
-                service_version: None,
-            }),
+            c.observability
+                .tracing
+                .as_ref()
+                .map(|t| mars_observability::OtlpSettings {
+                    endpoint: t.endpoint.clone(),
+                    sample_ratio: t.sample_rate,
+                    service_name: c.service.name.clone(),
+                    service_version: None,
+                }),
         )
     });
     if let Err(e) = mars_observability::init_tracing(json, log_level.as_deref(), otlp.as_ref()) {

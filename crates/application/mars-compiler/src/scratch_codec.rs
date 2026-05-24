@@ -16,10 +16,15 @@ use std::sync::Arc;
 
 use mars_artifact::{Coord, FeatureGeom, GeomKind};
 use mars_source::AttrValue;
-use mars_types::HilbertKey;
+use mars_types::{FeatureId, HilbertKey};
 
 use crate::CompilerError;
 use crate::render::KeyedRow;
+
+// feature_id wire tags
+const FID_I64: u8 = 0;
+const FID_UUID: u8 = 1;
+const FID_STRING: u8 = 2;
 
 // geom variant tags
 const GT_POINT: u8 = 1;
@@ -64,6 +69,7 @@ pub(crate) fn encode_keyed_row_body(buf: &mut Vec<u8>, r: &KeyedRow) {
         buf.extend_from_slice(&c.to_le_bytes());
     }
     encode_geom(buf, &r.feature.geom);
+    encode_feature_id(buf, &r.feature_id);
     let attrs = r.attrs.as_slice();
     buf.extend_from_slice(&u32_try(attrs.len()).to_le_bytes());
     for (name, value) in attrs {
@@ -84,6 +90,7 @@ pub(crate) fn decode_keyed_row_body<R: ScratchReader>(r: &mut R) -> Result<Keyed
         *c = r.f32()?;
     }
     let geom = decode_geom(r)?;
+    let feature_id = decode_feature_id(r)?;
     let attr_count = r.u32()? as usize;
     let mut attrs: Vec<(String, AttrValue)> = Vec::with_capacity(attr_count);
     for _ in 0..attr_count {
@@ -99,10 +106,55 @@ pub(crate) fn decode_keyed_row_body<R: ScratchReader>(r: &mut R) -> Result<Keyed
     let row_fingerprint = r.u64()?;
     Ok(KeyedRow {
         feature: FeatureGeom { user_id, bbox, geom },
+        feature_id,
         attrs: Arc::new(attrs),
         geom_bytes_estimate,
         key,
         row_fingerprint,
+    })
+}
+
+fn encode_feature_id(buf: &mut Vec<u8>, id: &FeatureId) {
+    match id {
+        FeatureId::I64(v) => {
+            buf.push(FID_I64);
+            buf.extend_from_slice(&v.to_le_bytes());
+        }
+        FeatureId::Uuid(u) => {
+            buf.push(FID_UUID);
+            buf.extend_from_slice(u.as_bytes());
+        }
+        FeatureId::String(s) => {
+            buf.push(FID_STRING);
+            let sb = s.as_bytes();
+            buf.extend_from_slice(&u32_try(sb.len()).to_le_bytes());
+            buf.extend_from_slice(sb);
+        }
+    }
+}
+
+fn decode_feature_id<R: ScratchReader>(r: &mut R) -> Result<FeatureId, CompilerError> {
+    Ok(match r.u8()? {
+        FID_I64 => FeatureId::I64(r.i64()?),
+        FID_UUID => {
+            let bytes = r.take(16)?;
+            let mut buf = [0u8; 16];
+            buf.copy_from_slice(bytes);
+            FeatureId::Uuid(uuid::Uuid::from_bytes(buf))
+        }
+        FID_STRING => {
+            let n = r.u32()? as usize;
+            let sb = r.take(n)?.to_vec();
+            let s = String::from_utf8(sb).map_err(|_| CompilerError::InvariantViolation {
+                what: "scratch_codec: bad utf8 in feature_id string",
+            })?;
+            FeatureId::String(s)
+        }
+        _ => {
+            return Err(CompilerError::InvariantViolation {
+                what: "scratch_codec: bad feature_id tag",
+            });
+        }
     })
 }
 

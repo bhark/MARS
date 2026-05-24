@@ -1,17 +1,17 @@
-//! Phase 5: refresh the page-membership sidecar (multimap on user_id) with
-//! bag semantics. drop every observed user_id from the prior sidecar, then
-//! re-add one entry per row the source actually returned. inserts,
-//! updates, deletes all fold uniformly: a user_id whose source count
-//! drops to zero leaves the sidecar; one whose count grows accumulates
-//! new entries; rebalanced (geometry moved without a row count change)
-//! cases land back at parity. returns the new sidecar entry; the caller
-//! is responsible for patching the refreshed BindingMetadata.
+//! Phase 5: refresh the page-membership sidecar (multimap on FeatureId) with
+//! bag semantics. drop every observed id from the prior sidecar, then
+//! re-add one entry per row the source actually returned. inserts, updates,
+//! deletes all fold uniformly: an id whose source count drops to zero
+//! leaves the sidecar; one whose count grows accumulates new entries;
+//! rebalanced (geometry moved without a row count change) cases land back
+//! at parity. returns the new sidecar entry; the caller is responsible for
+//! patching the refreshed BindingMetadata.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use bytes::Bytes;
 use mars_artifact::compute_content_hash;
-use mars_types::{ArtifactEntry, HilbertKey};
+use mars_types::{ArtifactEntry, FeatureId, HilbertKey};
 
 use crate::plan::BindingPlan;
 use crate::sidecar::{SidecarReader, encode_sidecar};
@@ -23,12 +23,12 @@ pub(super) async fn refresh_membership_sidecar(
     deps: &Deps,
     binding_plan: &BindingPlan,
     sidecar: Option<&SidecarReader<'_>>,
-    observed: &BTreeSet<u64>,
+    observed: &BTreeSet<FeatureId>,
     rows: &[KeyedRow],
-    returned_counts: &BTreeMap<u64, u32>,
+    returned_counts: &BTreeMap<FeatureId, u32>,
     sidecar_warn_bytes: u64,
 ) -> Result<ArtifactEntry, CompilerError> {
-    let mut new_entries: Vec<(u64, HilbertKey)> = Vec::new();
+    let mut new_entries: Vec<(FeatureId, HilbertKey)> = Vec::new();
     if let Some(sc) = sidecar {
         for (id, key) in sc.iter() {
             if !observed.contains(&id) {
@@ -37,11 +37,11 @@ pub(super) async fn refresh_membership_sidecar(
         }
     }
     for r in rows {
-        if observed.contains(&r.feature.user_id) && returned_counts.get(&r.feature.user_id).copied().unwrap_or(0) > 0 {
-            new_entries.push((r.feature.user_id, r.key));
+        if observed.contains(&r.feature_id) && returned_counts.get(&r.feature_id).copied().unwrap_or(0) > 0 {
+            new_entries.push((r.feature_id.clone(), r.key));
         }
     }
-    let sidecar_bytes: Bytes = encode_sidecar(&mut new_entries)?;
+    let sidecar_bytes: Bytes = encode_sidecar(&mut new_entries, binding_plan.feature_id_kind)?;
     let sidecar_size = sidecar_bytes.len() as u64;
     if sidecar_size > sidecar_warn_bytes {
         tracing::warn!(

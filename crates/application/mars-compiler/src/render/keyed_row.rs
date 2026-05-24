@@ -22,17 +22,47 @@ use futures_core::stream::BoxStream;
 use futures_util::StreamExt;
 use mars_artifact::{FeatureGeom, wkb_to_feature_geom};
 use mars_source::{AttrValue, RowBytes, SourceError};
-use mars_types::{Bbox, HilbertKey, PageId};
+use mars_types::{Bbox, FeatureId, HilbertKey, PageId};
 
 use crate::CompilerError;
 
 #[derive(Debug, Clone)]
 pub(crate) struct KeyedRow {
     pub(crate) feature: FeatureGeom,
+    pub(crate) feature_id: FeatureId,
     pub(crate) attrs: Arc<Vec<(String, AttrValue)>>,
     pub(crate) geom_bytes_estimate: u64,
     pub(crate) key: HilbertKey,
     pub(crate) row_fingerprint: u64,
+}
+
+// `FeatureGeom.user_id` is in-memory diagnostic metadata only (the substrate
+// primary key is the per-page slot index). populate it with a stable u64
+// derived from the typed FeatureId: I64 values pass through; uuid and string
+// hash to a 64-bit value so the field remains a useful tiebreaker. NOT
+// suitable for round-tripping the id to consumers.
+pub(crate) fn feature_id_to_user_u64(id: &FeatureId) -> u64 {
+    match id {
+        FeatureId::I64(v) => {
+            #[allow(clippy::cast_sign_loss)]
+            {
+                *v as u64
+            }
+        }
+        FeatureId::Uuid(u) => {
+            let (hi, lo) = u.as_u64_pair();
+            hi ^ lo
+        }
+        FeatureId::String(s) => {
+            // fnv-1a 64-bit over utf-8 bytes
+            let mut h = 0xcbf2_9ce4_8422_2325_u64;
+            for b in s.as_bytes() {
+                h ^= u64::from(*b);
+                h = h.wrapping_mul(0x0000_0100_0000_01b3);
+            }
+            h
+        }
+    }
 }
 
 /// Drain a row stream into deterministic-ordered [`KeyedRow`]s with hilbert
@@ -53,12 +83,13 @@ pub(crate) async fn hydrate_keyed_rows<'a>(
         let row: RowBytes = item?;
         let geom_bytes_estimate = row.geometry.len() as u64;
         let row_fingerprint = compute_row_fingerprint_from_wkb(&row.geometry);
-        let feature = wkb_to_feature_geom(&row.geometry, crate::incremental::narrow_to_u64(&row.feature_id))?;
+        let feature = wkb_to_feature_geom(&row.geometry, feature_id_to_user_u64(&row.feature_id))?;
         let cx = (f64::from(feature.bbox[0]) + f64::from(feature.bbox[2])) / 2.0;
         let cy = (f64::from(feature.bbox[1]) + f64::from(feature.bbox[3])) / 2.0;
         let key = crate::hilbert::key_from_centroid(cx, cy, combined_bbox);
         rows.push(KeyedRow {
             feature,
+            feature_id: row.feature_id,
             attrs: Arc::new(row.attributes),
             geom_bytes_estimate,
             key,

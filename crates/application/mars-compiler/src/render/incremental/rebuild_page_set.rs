@@ -46,6 +46,7 @@ pub(super) async fn rebuild_page_set(
                                 binding_plan.simplifier,
                             ),
                         },
+                        feature_id: r.feature_id,
                         attrs: r.attrs,
                         geom_bytes_estimate: r.geom_bytes_estimate,
                         key: r.key,

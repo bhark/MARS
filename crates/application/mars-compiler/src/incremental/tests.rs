@@ -109,8 +109,12 @@ fn ingest_marks_dirty_pages_and_truncates_binding() {
     let bbox = Bbox::new(0.0, 0.0, 100.0, 100.0);
     let key_30 = key_from_centroid(30.0, 30.0, bbox);
     let key_40 = key_from_centroid(40.0, 40.0, bbox);
-    let mut sidecar_entries = vec![(2, key_40), (3, key_40), (77, key_30)];
-    let sidecar_bytes: Bytes = encode_sidecar(&mut sidecar_entries).unwrap();
+    let mut sidecar_entries = vec![
+        (mars_source::FeatureId::I64(2), key_40),
+        (mars_source::FeatureId::I64(3), key_40),
+        (mars_source::FeatureId::I64(77), key_30),
+    ];
+    let sidecar_bytes: Bytes = encode_sidecar(&mut sidecar_entries, mars_types::FeatureIdKind::I64).unwrap();
     let sidecar = SidecarReader::open(&sidecar_bytes).unwrap();
     let sidecars = HashMap::from([(BindingId::try_new("roads").unwrap(), sidecar)]);
 
@@ -174,7 +178,15 @@ fn ingest_marks_dirty_pages_and_truncates_binding() {
     );
 
     // observed feature ids accumulated for non-truncated bindings.
-    assert_eq!(roads.observed, BTreeSet::from_iter([1u64, 2, 3, 77]));
+    assert_eq!(
+        roads.observed,
+        BTreeSet::from_iter([
+            mars_source::FeatureId::I64(1),
+            mars_source::FeatureId::I64(2),
+            mars_source::FeatureId::I64(3),
+            mars_source::FeatureId::I64(77),
+        ])
+    );
 
     let buildings = dirty
         .per_binding
@@ -188,7 +200,7 @@ fn ingest_marks_dirty_pages_and_truncates_binding() {
         dirty.warnings,
         vec![IncrementalWarning::MissingOldGeometry {
             binding_id: BindingId::try_new("buildings").unwrap(),
-            feature_id: 999,
+            feature_id: mars_source::FeatureId::I64(999),
         }]
     );
 }

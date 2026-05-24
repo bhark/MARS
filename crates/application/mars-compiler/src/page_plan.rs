@@ -65,7 +65,7 @@ pub struct PlannedPage {
     pub hilbert_range: (HilbertKey, HilbertKey),
     /// Member feature ids in pass-1 sort order. Non-unique allowed (a
     /// source row exploded into multiple parts shares one feature id).
-    pub feature_ids: Vec<i64>,
+    pub feature_ids: Vec<FeatureId>,
     /// Snapshot-stable row identities, parallel to and same length as
     /// `feature_ids`. Pass 2 routes streamed rows to pages via this set;
     /// duplicate `feature_ids` are disambiguated cleanly because each
@@ -77,10 +77,11 @@ pub struct PlannedPage {
     pub estimated_bytes: u64,
 }
 
-/// fixed-size pass-1 record.
-#[derive(Debug, Clone, Copy)]
+/// pass-1 record. carries the typed FeatureId; sort uses
+/// `FeatureId::sort_key_bytes` for the secondary tiebreaker.
+#[derive(Debug, Clone)]
 struct PlanRow {
-    feature_id: i64,
+    feature_id: FeatureId,
     bbox: [f32; 4],
     geom_byte_length: u32,
     row_key: SourceRowKey,
@@ -123,7 +124,7 @@ pub async fn compute_page_plan(
             }
             bbox_acc.fold(s.bbox);
             rows.push(PlanRow {
-                feature_id: feature_id_to_i64(&s.feature_id),
+                feature_id: s.feature_id,
                 bbox: s.bbox,
                 geom_byte_length: s.geom_byte_length,
                 row_key: s.row_key,
@@ -142,12 +143,11 @@ pub async fn compute_page_plan(
         r.hilbert_key = key_from_centroid(cx, cy, combined_bbox);
     }
 
-    // sidecar entries: (user_id, hilbert_key) for every unfiltered row.
-    // postgres rejects negative ids upstream, so the i64 -> u64 cast preserves
-    // value. arena is on-disk; pass 2 drains once.
-    let mut arena_writer = SidecarArenaWriter::new(scratch_dir)?;
+    // sidecar entries: (feature_id, hilbert_key) for every unfiltered row.
+    // arena is on-disk and kind-tagged; pass 2 drains once.
+    let mut arena_writer = SidecarArenaWriter::new(scratch_dir, binding.feature_id_kind)?;
     for r in &rows {
-        arena_writer.push(r.feature_id as u64, r.hilbert_key)?;
+        arena_writer.push(&r.feature_id, r.hilbert_key)?;
     }
     let sidecar_arena = arena_writer.finish()?;
 
@@ -156,18 +156,18 @@ pub async fn compute_page_plan(
         let mut level_rows: Vec<PlanRow> = rows
             .iter()
             .filter(|r| passes_min_size_bbox(r.bbox, level.geometry_min_size_m))
-            .copied()
+            .cloned()
             .collect();
-        // (hilbert_key, feature_id, row_key). row_key is unique within the
-        // snapshot, so this triple is strictly sortable; pass-2 page sort
-        // shares the same prefix `(hilbert_key, feature_id)`. boundary-edge
+        // (hilbert_key, feature_id_bytes, row_key). row_key is unique within
+        // the snapshot, so this triple is strictly sortable; pass-2 page sort
+        // shares the same prefix `(hilbert_key, feature_id_bytes)`. boundary
         // ties on the prefix shuffle within their page (today they shuffle
         // across runs anyway - pass-1 md5 vs pass-2 BLAKE3 disagree); the
         // page assignment itself stays deterministic.
         level_rows.sort_by(|a, b| {
             a.hilbert_key
                 .cmp(&b.hilbert_key)
-                .then_with(|| a.feature_id.cmp(&b.feature_id))
+                .then_with(|| a.feature_id.sort_key_bytes().cmp(&b.feature_id.sort_key_bytes()))
                 .then_with(|| a.row_key.cmp(&b.row_key))
         });
         let pages = sweep_pages(&level_rows, binding.page_size_target_bytes);
@@ -208,7 +208,7 @@ fn sweep_pages(rows: &[PlanRow], target_bytes: u64) -> Vec<PlannedPage> {
         return pages;
     }
     let mut next_id: u64 = 0;
-    let mut current_ids: Vec<i64> = Vec::new();
+    let mut current_ids: Vec<FeatureId> = Vec::new();
     let mut current_keys: Vec<SourceRowKey> = Vec::new();
     let mut current_lo = rows[0].hilbert_key;
     let mut current_hi = rows[0].hilbert_key;
@@ -236,7 +236,7 @@ fn sweep_pages(rows: &[PlanRow], target_bytes: u64) -> Vec<PlannedPage> {
         }
         current_hi = r.hilbert_key;
         current_bytes = current_bytes.saturating_add(est);
-        current_ids.push(r.feature_id);
+        current_ids.push(r.feature_id.clone());
         current_keys.push(r.row_key);
     }
     if !current_ids.is_empty() {
@@ -249,22 +249,6 @@ fn sweep_pages(rows: &[PlanRow], target_bytes: u64) -> Vec<PlannedPage> {
         });
     }
     pages
-}
-
-// commit 9 widens this path to FeatureId end-to-end. for now plan rows stay
-// i64 to keep the page planner / sidecar arena layout untouched; uuid /
-// string variants collapse through `narrow_to_u64` so they don't surface
-// here today.
-fn feature_id_to_i64(id: &FeatureId) -> i64 {
-    match id {
-        FeatureId::I64(v) => *v,
-        FeatureId::Uuid(_) | FeatureId::String(_) => {
-            #[allow(clippy::cast_possible_wrap)]
-            {
-                crate::incremental::narrow_to_u64(id) as i64
-            }
-        }
-    }
 }
 
 #[derive(Default)]
