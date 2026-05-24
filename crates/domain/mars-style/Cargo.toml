@@ -12,6 +12,10 @@ description = "MARS style model. Compile-to-internal-form for use by the rendere
 [lints]
 workspace = true
 
+# criterion only; libtest harness rejects --save-baseline
+[lib]
+bench = false
+
 [dependencies]
 mars-expr  = { workspace = true }
 serde      = { workspace = true }
@@ -26,3 +30,8 @@ schema = ["dep:schemars"]
 [dev-dependencies]
 serde_json    = { workspace = true }
 serde_yaml_ng = { workspace = true }
+criterion     = { workspace = true }
+
+[[bench]]
+name    = "resolve"
+harness = false
