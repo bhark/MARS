@@ -6,7 +6,7 @@ use crate::children::test_support;
 #[test]
 fn build_sets_replicas_and_selector() {
     let cr = test_support::cr("demo", "svc-ns");
-    let dep = build(
+    let sts = build(
         &cr,
         "abc123",
         false,
@@ -16,7 +16,7 @@ fn build_sets_replicas_and_selector() {
         test_support::owner_ref(),
     )
     .unwrap();
-    let spec = dep.spec.unwrap();
+    let spec = sts.spec.unwrap();
     assert_eq!(spec.replicas, Some(2));
     let match_labels = spec.selector.match_labels.unwrap();
     assert_eq!(
@@ -27,14 +27,87 @@ fn build_sets_replicas_and_selector() {
         match_labels.get("app.kubernetes.io/instance").map(String::as_str),
         Some("demo")
     );
-    assert_eq!(dep.metadata.name.as_deref(), Some("demo-runtime"));
-    assert_eq!(dep.metadata.namespace.as_deref(), Some("svc-ns"));
+    assert_eq!(sts.metadata.name.as_deref(), Some("demo-runtime"));
+    assert_eq!(sts.metadata.namespace.as_deref(), Some("svc-ns"));
+}
+
+#[test]
+fn build_targets_headless_governing_service() {
+    let cr = test_support::cr("demo", "svc-ns");
+    let sts = build(
+        &cr,
+        "abc123",
+        false,
+        false,
+        test_support::TEST_IMAGE,
+        &[],
+        test_support::owner_ref(),
+    )
+    .unwrap();
+    let spec = sts.spec.unwrap();
+    assert_eq!(spec.service_name.as_deref(), Some("demo-runtime-headless"));
+}
+
+#[test]
+fn build_emits_cache_volume_claim_template() {
+    let mut cr = test_support::cr("demo", "svc-ns");
+    cr.spec.runtime.cache.size_limit = "20Gi".into();
+    cr.spec.runtime.cache.storage_class = "ssd".into();
+    let sts = build(
+        &cr,
+        "abc123",
+        false,
+        false,
+        test_support::TEST_IMAGE,
+        &[],
+        test_support::owner_ref(),
+    )
+    .unwrap();
+    let spec = sts.spec.unwrap();
+    let templates = spec.volume_claim_templates.as_ref().unwrap();
+    assert_eq!(templates.len(), 1);
+    let cache = &templates[0];
+    assert_eq!(cache.metadata.name.as_deref(), Some("cache"));
+    let pvc_spec = cache.spec.as_ref().unwrap();
+    assert_eq!(
+        pvc_spec.access_modes.as_ref().unwrap().as_slice(),
+        &["ReadWriteOnce".to_string()]
+    );
+    assert_eq!(pvc_spec.storage_class_name.as_deref(), Some("ssd"));
+    let req = pvc_spec
+        .resources
+        .as_ref()
+        .unwrap()
+        .requests
+        .as_ref()
+        .unwrap()
+        .get("storage")
+        .unwrap();
+    assert_eq!(req.0, "20Gi");
+}
+
+#[test]
+fn build_pvc_retention_policy_retains_on_scale_and_delete() {
+    let cr = test_support::cr("demo", "svc-ns");
+    let sts = build(
+        &cr,
+        "abc123",
+        false,
+        false,
+        test_support::TEST_IMAGE,
+        &[],
+        test_support::owner_ref(),
+    )
+    .unwrap();
+    let policy = sts.spec.unwrap().persistent_volume_claim_retention_policy.unwrap();
+    assert_eq!(policy.when_deleted.as_deref(), Some("Retain"));
+    assert_eq!(policy.when_scaled.as_deref(), Some("Retain"));
 }
 
 #[test]
 fn build_propagates_config_checksum_to_pod_template_annotation() {
     let cr = test_support::cr("demo", "svc-ns");
-    let dep = build(
+    let sts = build(
         &cr,
         "deadbeef",
         false,
@@ -44,7 +117,7 @@ fn build_propagates_config_checksum_to_pod_template_annotation() {
         test_support::owner_ref(),
     )
     .unwrap();
-    let template = &dep.spec.as_ref().unwrap().template;
+    let template = &sts.spec.as_ref().unwrap().template;
     let annotations = template.metadata.as_ref().unwrap().annotations.as_ref().unwrap();
     assert_eq!(
         annotations.get(CONFIG_CHECKSUM_ANNOTATION).map(String::as_str),
@@ -64,7 +137,7 @@ fn build_appends_extra_volumes_and_mounts_after_managed_entries() {
         "mountPath": "/var/lib/mars/fonts",
         "readOnly": true
     }));
-    let dep = build(
+    let sts = build(
         &cr,
         "deadbeef",
         false,
@@ -74,14 +147,14 @@ fn build_appends_extra_volumes_and_mounts_after_managed_entries() {
         test_support::owner_ref(),
     )
     .unwrap();
-    let pod = test_support::pod_spec(&dep);
+    let pod = test_support::pod_spec_statefulset(&sts);
+    // managed pod volumes: config, tmp (cache lives in volumeClaimTemplates).
     let volumes = pod.volumes.as_ref().unwrap();
-    assert_eq!(volumes.len(), 4);
+    assert_eq!(volumes.len(), 3);
     assert_eq!(volumes[0].name, "config");
-    assert_eq!(volumes[1].name, "cache");
-    assert_eq!(volumes[2].name, "tmp");
-    assert_eq!(volumes[3].name, "fonts");
-    assert_eq!(volumes[3].config_map.as_ref().unwrap().name, "custom-fonts");
+    assert_eq!(volumes[1].name, "tmp");
+    assert_eq!(volumes[2].name, "fonts");
+    assert_eq!(volumes[2].config_map.as_ref().unwrap().name, "custom-fonts");
 
     let mounts = pod.containers[0].volume_mounts.as_ref().unwrap();
     assert_eq!(mounts.len(), 4);
@@ -100,7 +173,7 @@ fn build_projects_runtime_password_env_for_single_source() {
         "pg",
         "demo-cluster-pg-runtime-credentials",
     )];
-    let dep = build(
+    let sts = build(
         &cr,
         "abc",
         false,
@@ -110,11 +183,13 @@ fn build_projects_runtime_password_env_for_single_source() {
         test_support::owner_ref(),
     )
     .unwrap();
-    let env = test_support::pod_spec(&dep).containers[0].env.as_ref().unwrap();
+    let env = test_support::pod_spec_statefulset(&sts).containers[0]
+        .env
+        .as_ref()
+        .unwrap();
     let names: Vec<&str> = env.iter().map(|e| e.name.as_str()).collect();
     assert!(names.contains(&"MARS_RUNTIME_PASSWORD"), "got {names:?}");
     assert!(names.contains(&"MARS_RUNTIME_PASSWORD_PG"), "got {names:?}");
-    // points at the per-service mirrored Secret, not the cluster-owned one.
     let entry = env.iter().find(|e| e.name == "MARS_RUNTIME_PASSWORD").unwrap();
     let secret_ref = entry.value_from.as_ref().unwrap().secret_key_ref.as_ref().unwrap();
     assert_eq!(secret_ref.name, "demo-cluster-pg-runtime-credentials");
@@ -128,7 +203,7 @@ fn build_projects_only_suffixed_env_for_multiple_sources() {
         test_support::runtime_credential("pg-main", "demo-cluster-pg-main-runtime-credentials"),
         test_support::runtime_credential("pg-warm", "demo-cluster-pg-warm-runtime-credentials"),
     ];
-    let dep = build(
+    let sts = build(
         &cr,
         "abc",
         false,
@@ -138,7 +213,10 @@ fn build_projects_only_suffixed_env_for_multiple_sources() {
         test_support::owner_ref(),
     )
     .unwrap();
-    let env = test_support::pod_spec(&dep).containers[0].env.as_ref().unwrap();
+    let env = test_support::pod_spec_statefulset(&sts).containers[0]
+        .env
+        .as_ref()
+        .unwrap();
     let names: Vec<&str> = env.iter().map(|e| e.name.as_str()).collect();
     assert!(
         !names.contains(&"MARS_RUNTIME_PASSWORD"),
@@ -156,7 +234,7 @@ fn build_projects_artifact_store_credentials_envfrom_when_set() {
         name: "demo-writer".into(),
         optional: None,
     });
-    let dep = build(
+    let sts = build(
         &cr,
         "deadbeef",
         false,
@@ -166,7 +244,10 @@ fn build_projects_artifact_store_credentials_envfrom_when_set() {
         test_support::owner_ref(),
     )
     .unwrap();
-    let env_from = test_support::pod_spec(&dep).containers[0].env_from.as_ref().unwrap();
+    let env_from = test_support::pod_spec_statefulset(&sts).containers[0]
+        .env_from
+        .as_ref()
+        .unwrap();
     assert_eq!(env_from.len(), 1);
     let secret_ref = env_from[0].secret_ref.as_ref().unwrap();
     assert_eq!(secret_ref.name, "demo-writer");
@@ -176,7 +257,7 @@ fn build_projects_artifact_store_credentials_envfrom_when_set() {
 #[test]
 fn build_omits_artifact_store_credentials_envfrom_when_unset() {
     let cr = test_support::cr("demo", "svc-ns");
-    let dep = build(
+    let sts = build(
         &cr,
         "deadbeef",
         false,
@@ -186,7 +267,10 @@ fn build_omits_artifact_store_credentials_envfrom_when_unset() {
         test_support::owner_ref(),
     )
     .unwrap();
-    let env_from = test_support::pod_spec(&dep).containers[0].env_from.as_ref().unwrap();
+    let env_from = test_support::pod_spec_statefulset(&sts).containers[0]
+        .env_from
+        .as_ref()
+        .unwrap();
     assert!(env_from.is_empty());
 }
 
@@ -206,7 +290,7 @@ fn build_artifact_store_credentials_envfrom_precedes_user_envfrom() {
         }),
         config_map_ref: None,
     });
-    let dep = build(
+    let sts = build(
         &cr,
         "deadbeef",
         false,
@@ -216,7 +300,10 @@ fn build_artifact_store_credentials_envfrom_precedes_user_envfrom() {
         test_support::owner_ref(),
     )
     .unwrap();
-    let env_from = test_support::pod_spec(&dep).containers[0].env_from.as_ref().unwrap();
+    let env_from = test_support::pod_spec_statefulset(&sts).containers[0]
+        .env_from
+        .as_ref()
+        .unwrap();
     assert_eq!(env_from.len(), 2);
     assert_eq!(env_from[0].secret_ref.as_ref().unwrap().name, "demo-writer");
     assert_eq!(env_from[1].secret_ref.as_ref().unwrap().name, "user-extras");
@@ -248,7 +335,7 @@ fn build_propagates_scheduling_fields_into_pod_spec() {
             }]
         }
     }));
-    let dep = build(
+    let sts = build(
         &cr,
         "deadbeef",
         false,
@@ -258,7 +345,7 @@ fn build_propagates_scheduling_fields_into_pod_spec() {
         test_support::owner_ref(),
     )
     .unwrap();
-    let pod = test_support::pod_spec(&dep);
+    let pod = test_support::pod_spec_statefulset(&sts);
     assert_eq!(
         pod.node_selector.as_ref().unwrap().get("zone").map(String::as_str),
         Some("eu-west-1a")
@@ -285,7 +372,7 @@ fn build_omits_dsn_env_when_runtime_is_artifact_only() {
         "pg",
         "demo-cluster-pg-runtime-credentials",
     )];
-    let dep = build(
+    let sts = build(
         &cr,
         "abc",
         false,
@@ -295,7 +382,10 @@ fn build_omits_dsn_env_when_runtime_is_artifact_only() {
         test_support::owner_ref(),
     )
     .unwrap();
-    let env = test_support::pod_spec(&dep).containers[0].env.as_ref().unwrap();
+    let env = test_support::pod_spec_statefulset(&sts).containers[0]
+        .env
+        .as_ref()
+        .unwrap();
     let names: Vec<&str> = env.iter().map(|e| e.name.as_str()).collect();
     assert!(
         !names.contains(&"MARS_RUNTIME_PASSWORD"),
@@ -314,7 +404,7 @@ fn build_projects_dsn_env_when_live_db_needed() {
         "pg",
         "demo-cluster-pg-runtime-credentials",
     )];
-    let dep = build(
+    let sts = build(
         &cr,
         "abc",
         false,
@@ -324,7 +414,10 @@ fn build_projects_dsn_env_when_live_db_needed() {
         test_support::owner_ref(),
     )
     .unwrap();
-    let env = test_support::pod_spec(&dep).containers[0].env.as_ref().unwrap();
+    let env = test_support::pod_spec_statefulset(&sts).containers[0]
+        .env
+        .as_ref()
+        .unwrap();
     let names: Vec<&str> = env.iter().map(|e| e.name.as_str()).collect();
     assert!(names.contains(&"MARS_RUNTIME_PASSWORD"), "got {names:?}");
     assert!(names.contains(&"MARS_RUNTIME_PASSWORD_PG"), "got {names:?}");
@@ -337,7 +430,7 @@ fn build_projects_dsn_env_when_live_db_needed() {
 #[test]
 fn build_sets_read_only_root_fs_and_mounts_tmp_emptydir() {
     let cr = test_support::cr("demo", "svc-ns");
-    let dep = build(
+    let sts = build(
         &cr,
         "abc",
         false,
@@ -347,7 +440,7 @@ fn build_sets_read_only_root_fs_and_mounts_tmp_emptydir() {
         test_support::owner_ref(),
     )
     .unwrap();
-    let pod = test_support::pod_spec(&dep);
+    let pod = test_support::pod_spec_statefulset(&sts);
     let container = &pod.containers[0];
     let sc = container.security_context.as_ref().unwrap();
     assert_eq!(sc.read_only_root_filesystem, Some(true));
@@ -366,7 +459,7 @@ fn build_sets_read_only_root_fs_and_mounts_tmp_emptydir() {
 #[test]
 fn build_emits_startup_probe_with_default_budget() {
     let cr = test_support::cr("demo", "svc-ns");
-    let dep = build(
+    let sts = build(
         &cr,
         "abc",
         false,
@@ -376,7 +469,7 @@ fn build_emits_startup_probe_with_default_budget() {
         test_support::owner_ref(),
     )
     .unwrap();
-    let container = &test_support::pod_spec(&dep).containers[0];
+    let container = &test_support::pod_spec_statefulset(&sts).containers[0];
     let probe = container.startup_probe.as_ref().unwrap();
     let http_get = probe.http_get.as_ref().unwrap();
     assert_eq!(http_get.path.as_deref(), Some("/readyz"));
@@ -389,7 +482,7 @@ fn build_readiness_probe_uses_tight_failure_threshold() {
     // startup absorbs cold-fetch so readiness must page quickly when a
     // running pod stops being ready.
     let cr = test_support::cr("demo", "svc-ns");
-    let dep = build(
+    let sts = build(
         &cr,
         "abc",
         false,
@@ -399,7 +492,7 @@ fn build_readiness_probe_uses_tight_failure_threshold() {
         test_support::owner_ref(),
     )
     .unwrap();
-    let container = &test_support::pod_spec(&dep).containers[0];
+    let container = &test_support::pod_spec_statefulset(&sts).containers[0];
     let probe = container.readiness_probe.as_ref().unwrap();
     assert_eq!(probe.period_seconds, Some(5));
     assert_eq!(probe.failure_threshold, Some(3));
@@ -408,7 +501,7 @@ fn build_readiness_probe_uses_tight_failure_threshold() {
 #[test]
 fn build_emits_prestop_sleep_and_termination_grace() {
     let cr = test_support::cr("demo", "svc-ns");
-    let dep = build(
+    let sts = build(
         &cr,
         "abc",
         false,
@@ -418,7 +511,7 @@ fn build_emits_prestop_sleep_and_termination_grace() {
         test_support::owner_ref(),
     )
     .unwrap();
-    let pod = test_support::pod_spec(&dep);
+    let pod = test_support::pod_spec_statefulset(&sts);
     assert_eq!(pod.termination_grace_period_seconds, Some(60));
     let lifecycle = pod.containers[0].lifecycle.as_ref().unwrap();
     let pre_stop = lifecycle.pre_stop.as_ref().unwrap();
@@ -431,7 +524,7 @@ fn build_emits_prestop_sleep_and_termination_grace() {
 fn build_omits_lifecycle_when_pre_stop_sleep_zero() {
     let mut cr = test_support::cr("demo", "svc-ns");
     cr.spec.runtime.lifecycle.pre_stop_sleep_seconds = 0;
-    let dep = build(
+    let sts = build(
         &cr,
         "abc",
         false,
@@ -441,7 +534,7 @@ fn build_omits_lifecycle_when_pre_stop_sleep_zero() {
         test_support::owner_ref(),
     )
     .unwrap();
-    let container = &test_support::pod_spec(&dep).containers[0];
+    let container = &test_support::pod_spec_statefulset(&sts).containers[0];
     assert!(container.lifecycle.is_none());
 }
 
@@ -452,7 +545,7 @@ fn build_honours_overridden_startup_and_lifecycle_knobs() {
     cr.spec.runtime.startup_probe.failure_threshold = 150;
     cr.spec.runtime.lifecycle.pre_stop_sleep_seconds = 25;
     cr.spec.runtime.lifecycle.termination_grace_period_seconds = 120;
-    let dep = build(
+    let sts = build(
         &cr,
         "abc",
         false,
@@ -462,7 +555,7 @@ fn build_honours_overridden_startup_and_lifecycle_knobs() {
         test_support::owner_ref(),
     )
     .unwrap();
-    let pod = test_support::pod_spec(&dep);
+    let pod = test_support::pod_spec_statefulset(&sts);
     let container = &pod.containers[0];
     let probe = container.startup_probe.as_ref().unwrap();
     assert_eq!(probe.period_seconds, Some(2));
@@ -489,7 +582,7 @@ fn build_dsn_env_matches_compiler_when_both_serve_live_db() {
         test_support::runtime_credential("pg-main", "demo-cluster-pg-main-runtime-credentials"),
         test_support::runtime_credential("pg-warm", "demo-cluster-pg-warm-runtime-credentials"),
     ];
-    let runtime_dep = build(
+    let runtime_sts = build(
         &cr,
         "abc",
         false,
@@ -508,7 +601,10 @@ fn build_dsn_env_matches_compiler_when_both_serve_live_db() {
         test_support::owner_ref(),
     )
     .unwrap();
-    let runtime_env = test_support::pod_spec(&runtime_dep).containers[0].env.as_ref().unwrap();
+    let runtime_env = test_support::pod_spec_statefulset(&runtime_sts).containers[0]
+        .env
+        .as_ref()
+        .unwrap();
     let compiler_env = test_support::pod_spec(&compiler_kids.deployment).containers[0]
         .env
         .as_ref()

@@ -4,7 +4,7 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use k8s_openapi::api::apps::v1::Deployment;
+use k8s_openapi::api::apps::v1::{Deployment, StatefulSet};
 use k8s_openapi::api::core::v1::PodSpec;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::{ObjectMeta, OwnerReference};
 
@@ -34,6 +34,16 @@ pub(crate) fn pod_spec(dep: &Deployment) -> &PodSpec {
     dep.spec
         .as_ref()
         .expect("deployment has spec")
+        .template
+        .spec
+        .as_ref()
+        .expect("pod template has spec")
+}
+
+pub(crate) fn pod_spec_statefulset(sts: &StatefulSet) -> &PodSpec {
+    sts.spec
+        .as_ref()
+        .expect("statefulset has spec")
         .template
         .spec
         .as_ref()

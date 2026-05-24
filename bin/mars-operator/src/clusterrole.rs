@@ -83,7 +83,7 @@ const RULES: &[Section] = &[
         rules: &[
             Rule {
                 api_groups: &["apps"],
-                resources: &["deployments"],
+                resources: &["deployments", "statefulsets"],
                 verbs: &["get", "list", "watch", "create", "update", "patch", "delete"],
             },
             Rule {

@@ -44,6 +44,15 @@ pub(crate) fn runtime_service_name(svc: &str) -> String {
     format!("{svc}-runtime")
 }
 
+/// Headless governing service for the runtime StatefulSet. Kubernetes
+/// requires `spec.serviceName` on a StatefulSet point at a headless service
+/// (`clusterIP: None`) that owns per-pod DNS identity. Client load-balanced
+/// traffic continues to go through the regular ClusterIP service
+/// (`runtime_service_name`).
+pub(crate) fn runtime_governing_service_name(svc: &str) -> String {
+    format!("{svc}-runtime-headless")
+}
+
 pub(crate) fn compiler_service_name(svc: &str) -> String {
     format!("{svc}-compiler")
 }

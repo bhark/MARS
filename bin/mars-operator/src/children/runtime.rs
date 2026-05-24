@@ -1,13 +1,18 @@
-//! Runtime Deployment. Uses a generic ephemeral volume (per-pod PVC carved
-//! from the configured StorageClass) for the local cache.
+//! Runtime StatefulSet. Uses `volumeClaimTemplates` for the per-pod local
+//! cache so the SSD cache (`/cache`) survives pod restart on the same node.
+//! Pairs with a headless governing Service (`runtime_governing_service_name`)
+//! providing per-pod DNS identity; client traffic still flows through the
+//! regular ClusterIP runtime Service.
 
 use std::collections::BTreeMap;
 
-use k8s_openapi::api::apps::v1::{Deployment, DeploymentSpec};
+use k8s_openapi::api::apps::v1::{
+    StatefulSet, StatefulSetPersistentVolumeClaimRetentionPolicy, StatefulSetSpec, StatefulSetUpdateStrategy,
+};
 use k8s_openapi::api::core::v1::{
-    ConfigMapVolumeSource, Container, ContainerPort, EphemeralVolumeSource, HTTPGetAction, Lifecycle, LifecycleHandler,
-    PersistentVolumeClaimSpec, PersistentVolumeClaimTemplate, PersistentVolumeClaimVolumeSource, PodSpec,
-    PodTemplateSpec, Probe, SleepAction, Volume, VolumeMount, VolumeResourceRequirements,
+    ConfigMapVolumeSource, Container, ContainerPort, HTTPGetAction, Lifecycle, LifecycleHandler, PersistentVolumeClaim,
+    PersistentVolumeClaimSpec, PersistentVolumeClaimVolumeSource, PodSpec, PodTemplateSpec, Probe, SleepAction, Volume,
+    VolumeMount, VolumeResourceRequirements,
 };
 use k8s_openapi::apimachinery::pkg::api::resource::Quantity;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::{LabelSelector, ObjectMeta, OwnerReference};
@@ -15,7 +20,7 @@ use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 
 use crate::children::labels::{
     self, COMPONENT_RUNTIME, CONFIG_CHECKSUM_ANNOTATION, artifact_store_pvc_name, config_map_name,
-    runtime_deployment_name,
+    runtime_deployment_name, runtime_governing_service_name,
 };
 use crate::children::pod::{
     container_security_context, env_vars, extra_volume_mounts, extra_volumes, merge_env_from, optional_affinity,
@@ -26,6 +31,10 @@ use crate::children::runtime_credentials::RuntimeCredential;
 use crate::crd::spec::MarsService;
 use crate::error::Result;
 
+/// Cache volume name. Stable across reconciles - changing it would orphan
+/// the in-cluster PVCs created by previous reconciles.
+const CACHE_VOLUME: &str = "cache";
+
 pub(crate) fn build(
     cr: &MarsService,
     config_checksum: &str,
@@ -34,7 +43,7 @@ pub(crate) fn build(
     image: &str,
     runtime_credentials: &[RuntimeCredential],
     owner_ref: OwnerReference,
-) -> Result<Deployment> {
+) -> Result<StatefulSet> {
     let svc = cr
         .metadata
         .name
@@ -43,45 +52,14 @@ pub(crate) fn build(
     let ns = cr.metadata.namespace.clone();
     let labels_map = labels::labels(&svc, COMPONENT_RUNTIME);
 
-    let mut volumes = vec![
-        Volume {
-            name: "config".into(),
-            config_map: Some(ConfigMapVolumeSource {
-                name: config_map_name(&svc),
-                ..Default::default()
-            }),
+    let mut volumes = vec![Volume {
+        name: "config".into(),
+        config_map: Some(ConfigMapVolumeSource {
+            name: config_map_name(&svc),
             ..Default::default()
-        },
-        Volume {
-            name: "cache".into(),
-            ephemeral: Some(EphemeralVolumeSource {
-                volume_claim_template: Some(PersistentVolumeClaimTemplate {
-                    metadata: Some(ObjectMeta {
-                        labels: Some(labels_map.clone()),
-                        ..Default::default()
-                    }),
-                    spec: PersistentVolumeClaimSpec {
-                        access_modes: Some(vec!["ReadWriteOnce".into()]),
-                        storage_class_name: if cr.spec.runtime.cache.storage_class.is_empty() {
-                            None
-                        } else {
-                            Some(cr.spec.runtime.cache.storage_class.clone())
-                        },
-                        resources: Some(VolumeResourceRequirements {
-                            requests: Some({
-                                let mut m: BTreeMap<String, Quantity> = BTreeMap::new();
-                                m.insert("storage".into(), Quantity(cr.spec.runtime.cache.size_limit.clone()));
-                                m
-                            }),
-                            ..Default::default()
-                        }),
-                        ..Default::default()
-                    },
-                }),
-            }),
-            ..Default::default()
-        },
-    ];
+        }),
+        ..Default::default()
+    }];
 
     let mut mounts = vec![
         VolumeMount {
@@ -92,7 +70,7 @@ pub(crate) fn build(
             ..Default::default()
         },
         VolumeMount {
-            name: "cache".into(),
+            name: CACHE_VOLUME.into(),
             mount_path: "/cache".into(),
             ..Default::default()
         },
@@ -207,7 +185,33 @@ pub(crate) fn build(
     let mut annotations = BTreeMap::new();
     annotations.insert(CONFIG_CHECKSUM_ANNOTATION.into(), config_checksum.to_string());
 
-    let deployment = Deployment {
+    let cache_pvc_template = PersistentVolumeClaim {
+        metadata: ObjectMeta {
+            name: Some(CACHE_VOLUME.into()),
+            labels: Some(labels_map.clone()),
+            ..Default::default()
+        },
+        spec: Some(PersistentVolumeClaimSpec {
+            access_modes: Some(vec!["ReadWriteOnce".into()]),
+            storage_class_name: if cr.spec.runtime.cache.storage_class.is_empty() {
+                None
+            } else {
+                Some(cr.spec.runtime.cache.storage_class.clone())
+            },
+            resources: Some(VolumeResourceRequirements {
+                requests: Some({
+                    let mut m: BTreeMap<String, Quantity> = BTreeMap::new();
+                    m.insert("storage".into(), Quantity(cr.spec.runtime.cache.size_limit.clone()));
+                    m
+                }),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+
+    let statefulset = StatefulSet {
         metadata: ObjectMeta {
             name: Some(runtime_deployment_name(&svc)),
             namespace: ns,
@@ -215,12 +219,27 @@ pub(crate) fn build(
             owner_references: Some(vec![owner_ref]),
             ..Default::default()
         },
-        spec: Some(DeploymentSpec {
+        spec: Some(StatefulSetSpec {
             replicas: Some(cr.spec.runtime.replicas),
+            service_name: Some(runtime_governing_service_name(&svc)),
             selector: LabelSelector {
                 match_labels: Some(labels::selector(&svc, COMPONENT_RUNTIME)),
                 ..Default::default()
             },
+            update_strategy: Some(StatefulSetUpdateStrategy {
+                type_: Some("RollingUpdate".into()),
+                ..Default::default()
+            }),
+            // Retain on scale-down keeps the cache PVC around so a subsequent
+            // scale-up reuses the warm cache. Retain on delete leaves PVCs
+            // for explicit cleanup; the operator's own owner-reference on the
+            // StatefulSet itself still cascades on MarsService delete since
+            // the StatefulSet (not the PVCs) holds the owner ref.
+            persistent_volume_claim_retention_policy: Some(StatefulSetPersistentVolumeClaimRetentionPolicy {
+                when_deleted: Some("Retain".into()),
+                when_scaled: Some("Retain".into()),
+            }),
+            volume_claim_templates: Some(vec![cache_pvc_template]),
             template: PodTemplateSpec {
                 metadata: Some(ObjectMeta {
                     labels: Some(labels_map),
@@ -243,7 +262,7 @@ pub(crate) fn build(
         ..Default::default()
     };
 
-    Ok(deployment)
+    Ok(statefulset)
 }
 
 /// runtime gets DSN secrets only when it serves live-PG endpoints (wfs / ogc

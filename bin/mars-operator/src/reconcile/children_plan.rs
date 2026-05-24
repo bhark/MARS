@@ -4,7 +4,7 @@
 //! optional ServiceMonitor siblings, optional PDB) live here as data on
 //! the plan struct.
 
-use k8s_openapi::api::apps::v1::Deployment;
+use k8s_openapi::api::apps::v1::StatefulSet;
 use k8s_openapi::api::core::v1::{ConfigMap, PersistentVolumeClaim, Service};
 use k8s_openapi::api::policy::v1::PodDisruptionBudget;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::OwnerReference;
@@ -35,8 +35,9 @@ pub(crate) struct ChildrenPlan {
     compiler_service: Service,
     compiler_service_monitor: Option<ServiceMonitor>,
     compiler_pdb: Option<PodDisruptionBudget>,
-    runtime_deployment: Deployment,
+    runtime_statefulset: StatefulSet,
     runtime_service: Service,
+    runtime_governing_service: Service,
     runtime_service_monitor: Option<ServiceMonitor>,
     runtime_pdb: Option<PodDisruptionBudget>,
 }
@@ -68,7 +69,7 @@ impl ChildrenPlan {
         let compiler_service_monitor = service_monitor::build_compiler(cr, owner_ref.clone())?;
         let compiler_pdb = pdb::build_compiler(cr, owner_ref.clone())?;
 
-        let runtime_deployment = runtime::build(
+        let runtime_statefulset = runtime::build(
             cr,
             &checksum,
             fs_store,
@@ -78,6 +79,7 @@ impl ChildrenPlan {
             owner_ref.clone(),
         )?;
         let runtime_service = service::build(cr, owner_ref.clone())?;
+        let runtime_governing_service = service::build_governing(cr, owner_ref.clone())?;
         let runtime_service_monitor = service_monitor::build_runtime(cr, owner_ref.clone())?;
         let runtime_pdb = pdb::build(cr, owner_ref)?;
 
@@ -88,8 +90,9 @@ impl ChildrenPlan {
             compiler_service,
             compiler_service_monitor,
             compiler_pdb,
-            runtime_deployment,
+            runtime_statefulset,
             runtime_service,
+            runtime_governing_service,
             runtime_service_monitor,
             runtime_pdb,
         })
@@ -115,7 +118,15 @@ impl ChildrenPlan {
         .await?;
         apply::compiler_pdb(ctx, ns, svc_name, self.compiler_pdb.as_ref()).await?;
 
-        apply::deployment(ctx, ns, &self.runtime_deployment).await?;
+        // legacy runtime was a Deployment under the same name. apply the
+        // governing headless Service first (StatefulSet `serviceName` must
+        // resolve before pods schedule), GC the stale Deployment, then SSA
+        // the StatefulSet. order matters - applying the StatefulSet before
+        // the governing Service exists is valid but logs warnings, and GC
+        // before apply prevents the old ReplicaSet from racing for endpoints.
+        apply::service(ctx, ns, &self.runtime_governing_service).await?;
+        apply::delete_legacy_runtime_deployment(ctx, ns, &labels::runtime_deployment_name(svc_name)).await?;
+        apply::stateful_set(ctx, ns, &self.runtime_statefulset).await?;
         apply::service(ctx, ns, &self.runtime_service).await?;
         apply::service_monitor(
             ctx,

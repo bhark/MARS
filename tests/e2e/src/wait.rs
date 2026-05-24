@@ -2,7 +2,7 @@
 //! until either the predicate returns Some, or the deadline is hit.
 
 use anyhow::{Result, anyhow};
-use k8s_openapi::api::apps::v1::Deployment;
+use k8s_openapi::api::apps::v1::{Deployment, StatefulSet};
 use kube::Client;
 use kube::api::Api;
 use std::future::Future;
@@ -42,6 +42,30 @@ pub async fn deployment_ready(client: Arc<Client>, ns: &str, name: &str, timeout
         let spec_replicas = dep.spec.as_ref().and_then(|s| s.replicas).unwrap_or(1);
         let ready = dep.status.as_ref().and_then(|s| s.ready_replicas).unwrap_or(0);
         if ready >= spec_replicas { Ok(Some(())) } else { Ok(None) }
+    })
+    .await
+}
+
+pub async fn statefulset_ready(client: Arc<Client>, ns: &str, name: &str, timeout: Duration) -> Result<()> {
+    let api: Api<StatefulSet> = Api::namespaced((*client).clone(), ns);
+    until(&format!("statefulset {ns}/{name} ready"), timeout, || async {
+        let sts = api.get(name).await?;
+        let spec_replicas = sts.spec.as_ref().and_then(|s| s.replicas).unwrap_or(1);
+        let status = match sts.status.as_ref() {
+            Some(s) => s,
+            None => return Ok(None),
+        };
+        let ready = status.ready_replicas.unwrap_or(0);
+        let updated = status.updated_replicas.unwrap_or(0);
+        let revisions_aligned = matches!(
+            (status.current_revision.as_deref(), status.update_revision.as_deref()),
+            (Some(cur), Some(upd)) if cur == upd,
+        );
+        if ready >= spec_replicas && updated >= spec_replicas && revisions_aligned {
+            Ok(Some(()))
+        } else {
+            Ok(None)
+        }
     })
     .await
 }

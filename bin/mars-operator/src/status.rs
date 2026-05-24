@@ -2,7 +2,7 @@
 //! so callers (the user, ArgoCD, the chart smoke test) see a faithful Ready
 //! signal rather than the raw replica counts.
 
-use k8s_openapi::api::apps::v1::Deployment;
+use k8s_openapi::api::apps::v1::{Deployment, StatefulSet};
 
 use crate::conditions::{condition, merge_conditions, raw_condition, stamp_observed_generation};
 use crate::crd::spec::{Condition, DefinitionObserved, DefinitionStatus, MarsServiceStatus};
@@ -33,6 +33,35 @@ pub(crate) fn deployment_ready(d: &Deployment) -> bool {
         .unwrap_or(false);
     if !available_ok {
         return false;
+    }
+    true
+}
+
+/// kubectl-rollout-status semantics for StatefulSet: observed generation
+/// caught up, updated/ready/available replicas match spec, and the
+/// current-revision pointer has advanced to the new updateRevision.
+pub(crate) fn stateful_set_ready(s: &StatefulSet) -> bool {
+    let Some(status) = &s.status else {
+        return false;
+    };
+    let spec_replicas = s.spec.as_ref().and_then(|spec| spec.replicas).unwrap_or(1);
+    let generation = s.metadata.generation.unwrap_or(0);
+
+    if status.observed_generation.unwrap_or(0) < generation {
+        return false;
+    }
+    if status.updated_replicas.unwrap_or(0) < spec_replicas {
+        return false;
+    }
+    if status.ready_replicas.unwrap_or(0) < spec_replicas {
+        return false;
+    }
+    // current_revision lags update_revision while a rolling update is in
+    // flight; both align only once every pod has been recreated with the
+    // new template.
+    match (status.current_revision.as_deref(), status.update_revision.as_deref()) {
+        (Some(cur), Some(upd)) if cur == upd => {}
+        _ => return false,
     }
     true
 }

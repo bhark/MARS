@@ -7,7 +7,7 @@ mod children_plan;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use k8s_openapi::api::apps::v1::Deployment;
+use k8s_openapi::api::apps::v1::{Deployment, StatefulSet};
 use kube::api::Api;
 use kube::runtime::controller::Action;
 use serde_json::Value as JsonValue;
@@ -192,11 +192,12 @@ async fn reconcile_inner(cr: Arc<MarsService>, ctx: Arc<Ctx>) -> Result<Action> 
     plan.apply(&ctx, &ns, &svc_name).await?;
 
     let dep_api: Api<Deployment> = Api::namespaced(ctx.client.clone(), &ns);
+    let sts_api: Api<StatefulSet> = Api::namespaced(ctx.client.clone(), &ns);
     let compiler_dep = dep_api.get_opt(&labels::compiler_deployment_name(&svc_name)).await?;
-    let runtime_dep = dep_api.get_opt(&labels::runtime_deployment_name(&svc_name)).await?;
+    let runtime_sts = sts_api.get_opt(&labels::runtime_deployment_name(&svc_name)).await?;
 
     let compiler_ready = compiler_dep.as_ref().map(status::deployment_ready).unwrap_or(false);
-    let runtime_ready = runtime_dep.as_ref().map(status::deployment_ready).unwrap_or(false);
+    let runtime_ready = runtime_sts.as_ref().map(status::stateful_set_ready).unwrap_or(false);
 
     let pvc_drift = detect_pvc_drift(&ctx, &ns, &svc_name, &cr).await?;
     let pvc_drift_msg = pvc_drift.as_deref();

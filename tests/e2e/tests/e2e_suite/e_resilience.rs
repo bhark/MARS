@@ -1,9 +1,10 @@
 //! runtime restart resilience under multi-replica: bring up 2 runtime pods,
-//! capture a render, delete one pod, wait for the ReplicaSet to recreate it,
+//! capture a render, delete one pod, wait for the StatefulSet to recreate it,
 //! and assert the post-restart render matches within the existing render
 //! tolerance. catches manifest-reload regressions and validates that the
 //! horizontally-scaled runtime tier actually shares a consistent view of the
-//! artifact store.
+//! artifact store, plus that the cache volumeClaimTemplate survives the pod
+//! restart (the new pod reattaches to the same per-pod PVC).
 
 use anyhow::{Result, anyhow};
 use k8s_openapi::api::core::v1::Pod;
@@ -37,9 +38,9 @@ async fn runtime_survives_pod_restart() -> Result<()> {
     }
     let baseline_bytes = baseline.body.to_vec();
 
-    // pick any runtime pod and delete it. the ReplicaSet recreates a fresh
-    // one; the new pod loads the manifest from the artifact store (its cache
-    // PVC is ephemeral per pod).
+    // pick any runtime pod and delete it. the StatefulSet recreates a fresh
+    // pod with the same ordinal, which reattaches to the same per-pod PVC
+    // (the cache volumeClaimTemplate survives pod restart).
     let pods: Api<Pod> = Api::namespaced((*client).clone(), ns);
     let listed = pods.list(&ListParams::default().labels(RUNTIME_SELECTOR)).await?;
     let victim = listed
@@ -49,9 +50,10 @@ async fn runtime_survives_pod_restart() -> Result<()> {
         .ok_or_else(|| anyhow!("no runtime pods matched selector {RUNTIME_SELECTOR}"))?;
     pods.delete(&victim, &DeleteParams::default()).await?;
 
-    // wait for the Deployment to settle back to 2 ready replicas. the
-    // ephemeral cache means cold S3 fetch; tolerate a generous deadline.
-    wait::deployment_ready(client.clone(), ns, "mars-e2e-runtime", Duration::from_secs(300)).await?;
+    // wait for the StatefulSet to settle back to 2 ready replicas. the cache
+    // PVC is preserved across pod restart but the manifest still loads from
+    // the artifact store; tolerate a generous deadline.
+    wait::statefulset_ready(client.clone(), ns, "mars-e2e-runtime", Duration::from_secs(300)).await?;
     wait::until(
         "runtime /readyz returns 200 post-restart",
         Duration::from_secs(300),

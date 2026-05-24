@@ -6,7 +6,7 @@
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
-use k8s_openapi::api::apps::v1::Deployment;
+use k8s_openapi::api::apps::v1::{Deployment, StatefulSet};
 use k8s_openapi::api::core::v1::{ConfigMap, PersistentVolumeClaim, Service};
 use k8s_openapi::api::policy::v1::PodDisruptionBudget;
 use kube::api::{Api, Patch, PatchParams};
@@ -61,6 +61,33 @@ pub(crate) async fn deployment(ctx: &Ctx, ns: &str, dep: &Deployment) -> Result<
     )
     .await?;
     Ok(())
+}
+
+pub(crate) async fn stateful_set(ctx: &Ctx, ns: &str, sts: &StatefulSet) -> Result<()> {
+    let api: Api<StatefulSet> = Api::namespaced(ctx.client.clone(), ns);
+    let name = sts.metadata.name.as_deref().unwrap_or("");
+    api.patch(
+        name,
+        &PatchParams::apply(crate::controller::FIELD_MANAGER).force(),
+        &Patch::Apply(sts),
+    )
+    .await?;
+    Ok(())
+}
+
+/// Upgrade-path GC: prior versions managed the runtime as a Deployment under
+/// the same name (`<svc>-runtime`). Once the operator switches it to a
+/// StatefulSet the old Deployment is orphaned (different kind, same name).
+/// We delete it explicitly so pods rendered by the stale ReplicaSet don't
+/// race the StatefulSet for the runtime Service's endpoints. Idempotent:
+/// 404 is the steady-state.
+pub(crate) async fn delete_legacy_runtime_deployment(ctx: &Ctx, ns: &str, name: &str) -> Result<()> {
+    let api: Api<Deployment> = Api::namespaced(ctx.client.clone(), ns);
+    match api.delete(name, &Default::default()).await {
+        Ok(_) => Ok(()),
+        Err(kube::Error::Api(e)) if e.code == 404 => Ok(()),
+        Err(e) => Err(e.into()),
+    }
 }
 
 pub(crate) async fn service(ctx: &Ctx, ns: &str, svc: &Service) -> Result<()> {

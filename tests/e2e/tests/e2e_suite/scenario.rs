@@ -139,13 +139,13 @@ impl Scenario {
         .await
         .context("apply MarsService manifest")?;
 
-        // wait for the operator-rendered runtime Deployment to have ready
+        // wait for the operator-rendered runtime StatefulSet to have ready
         // replicas before returning. otherwise per-test `wait::until` loops
         // hit the api-server service proxy while the Service still has no
         // endpoints, producing a 503 ERROR log per poll. names follow the
         // child-builder convention `{svc}-{role}` (bin/mars-operator/src/
         // children/labels.rs).
-        wait::deployment_ready(client.clone(), &ns.name, "mars-e2e-runtime", Duration::from_secs(300)).await?;
+        wait::statefulset_ready(client.clone(), &ns.name, "mars-e2e-runtime", Duration::from_secs(300)).await?;
 
         Ok(Self {
             client,
@@ -249,7 +249,7 @@ impl Scenario {
             name: BOOTSTRAP_CLUSTER_NAME.into(),
         });
 
-        wait::deployment_ready(
+        wait::statefulset_ready(
             client.clone(),
             &ns.name,
             &format!("{BOOTSTRAP_SERVICE_NAME}-runtime"),
@@ -304,11 +304,8 @@ async fn cleanup_one(client: Arc<kube::Client>, c: Cleanup) {
             }
         }
         Cleanup::MarsServiceCluster { name } => {
-            let mut ar = ApiResource::from_gvk(&GroupVersionKind::gvk(
-                "mars.forn.dk",
-                "v1alpha1",
-                "MarsServiceCluster",
-            ));
+            let mut ar =
+                ApiResource::from_gvk(&GroupVersionKind::gvk("mars.forn.dk", "v1alpha1", "MarsServiceCluster"));
             ar.plural = "marsserviceclusters".into();
             let api: Api<DynamicObject> = Api::all_with((*client).clone(), &ar);
             // foreground propagation + poll-for-404: the operator finalizer

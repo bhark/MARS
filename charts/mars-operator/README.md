@@ -1,8 +1,16 @@
 # mars-operator
 
 A Kubernetes operator that reconciles `MarsService` custom resources into a
-ConfigMap, the compiler/runtime Deployments, their PVCs, and the runtime
-Service. One CR = one logical MARS service in a namespace.
+ConfigMap, a compiler Deployment, a runtime StatefulSet, their PVCs, and the
+runtime Services (a client-facing ClusterIP plus a headless governing Service
+for per-pod identity). One CR = one logical MARS service in a namespace.
+
+The runtime is a StatefulSet (not a Deployment) so each pod's local SSD
+cache rides on a `volumeClaimTemplate`. The PVC survives pod restart, so a
+rolling update reuses the warm cache instead of paying a cold artifact-store
+fetch. The retention policy is `Retain` on both scale-down and delete; PVCs
+are not GC'd by the StatefulSet itself, only by namespace cascade when the
+MarsService is removed.
 
 The operator supports two install scopes via `operator.scope`:
 
@@ -21,8 +29,8 @@ The operator supports two install scopes via `operator.scope`:
 - The `mars-operator` Deployment (single binary, leader-elected, runs as
   non-root user `65532`).
 - A ClusterRole/Binding granting the operator the watches and writes it needs
-  on `MarsService`, child Deployments/Services/ConfigMaps/PVCs, leader-election
-  Leases, and Events.
+  on `MarsService`, child Deployments/StatefulSets/Services/ConfigMaps/PVCs/
+  Secrets, leader-election Leases, and Events.
 - The `MarsService` CRD (apiVersion `mars.forn.dk/v1alpha1`).
 - A `ClusterIP` Service exposing `/metrics` on port `9090`.
 

@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use futures_util::StreamExt;
-use k8s_openapi::api::apps::v1::Deployment;
+use k8s_openapi::api::apps::v1::{Deployment, StatefulSet};
 use k8s_openapi::api::batch::v1::Job;
 use k8s_openapi::api::core::v1::{ConfigMap, PersistentVolumeClaim, Service, ServiceAccount};
 use kube::Client;
@@ -98,6 +98,7 @@ pub(crate) async fn run(cli: Cli) -> Result<()> {
     let crs: Api<MarsService> = scoped_api(&client, watch_ns);
     let cms: Api<ConfigMap> = scoped_api(&client, watch_ns);
     let deps: Api<Deployment> = scoped_api(&client, watch_ns);
+    let stsets: Api<StatefulSet> = scoped_api(&client, watch_ns);
     let svcs: Api<Service> = scoped_api(&client, watch_ns);
     let pvcs: Api<PersistentVolumeClaim> = scoped_api(&client, watch_ns);
     let jobs: Api<Job> = scoped_api(&client, watch_ns);
@@ -109,6 +110,7 @@ pub(crate) async fn run(cli: Cli) -> Result<()> {
     let controller = Controller::new(crs, WatcherConfig::default())
         .owns(cms, WatcherConfig::default())
         .owns(deps, WatcherConfig::default())
+        .owns(stsets, WatcherConfig::default())
         .owns(svcs, WatcherConfig::default())
         .owns(pvcs, WatcherConfig::default())
         .owns(jobs, WatcherConfig::default())
