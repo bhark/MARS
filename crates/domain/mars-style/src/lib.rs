@@ -9,6 +9,7 @@ mod label;
 mod layer;
 mod marker;
 mod numeric;
+mod raster;
 mod scaled;
 mod stroke;
 mod style;
@@ -22,6 +23,7 @@ pub use label::{
 pub use layer::{LayerGeomKind, LayerKind, default_placement};
 pub use marker::{MarkerShape, MarkerSymbol};
 pub use numeric::NumericField;
+pub use raster::{ChannelSelection, ColorMap, ColorMapMode, ColorMapStop, ContrastEnhancement, RasterSymbol};
 pub use scaled::ScaledSize;
 pub use stroke::{BlendMode, GeomTransform, LineCap, LineJoin, MarkerAngleMode, StrokeGap};
 pub use style::{FillSpec, ResolvedMarker, ResolvedStyle, Style};
