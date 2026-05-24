@@ -54,19 +54,15 @@ async fn marsservice_bootstrap_ready_propagates() -> Result<()> {
     let client = mars_e2e_kind::cluster::client().await?;
     let service_ar = api_resource("MarsService", "marsservices");
 
-    wait::until(
-        "MarsService BootstrapReady=True",
-        Duration::from_secs(180),
-        || async {
-            let api: Api<DynamicObject> = Api::namespaced_with((*client).clone(), ns, &service_ar);
-            let cr = api.get("mars-e2e").await?;
-            let cond = bootstrap_ready_condition(&cr);
-            match cond {
-                Some(("True", _)) => Ok(Some(())),
-                _ => Ok(None),
-            }
-        },
-    )
+    wait::until("MarsService BootstrapReady=True", Duration::from_secs(180), || async {
+        let api: Api<DynamicObject> = Api::namespaced_with((*client).clone(), ns, &service_ar);
+        let cr = api.get("mars-e2e").await?;
+        let cond = bootstrap_ready_condition(&cr);
+        match cond {
+            Some(("True", _)) => Ok(Some(())),
+            _ => Ok(None),
+        }
+    })
     .await
     .context("waiting for MarsService BootstrapReady=True")?;
 

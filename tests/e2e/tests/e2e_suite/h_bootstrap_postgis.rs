@@ -13,7 +13,9 @@ use k8s_openapi::api::batch::v1::Job;
 use k8s_openapi::api::core::v1::{Container, EnvVar, Pod, PodSpec, PodTemplateSpec, Secret};
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use kube::Api;
-use kube::api::{ApiResource, DeleteParams, DynamicObject, GroupVersionKind, ListParams, Patch, PatchParams, PostParams};
+use kube::api::{
+    ApiResource, DeleteParams, DynamicObject, GroupVersionKind, ListParams, Patch, PatchParams, PostParams,
+};
 use mars_e2e_kind::wait;
 use serde_json::json;
 use std::sync::Arc;
@@ -50,18 +52,14 @@ async fn bootstrap_happy_path_provisions_postgres() -> Result<()> {
     .await
     .context("cluster BootstrapReady=True")?;
 
-    wait::until(
-        "MarsService BootstrapReady=True",
-        Duration::from_secs(180),
-        || async {
-            let api: Api<DynamicObject> = service_api(&client, &scenario.ns.name);
-            let cr = api.get(BOOTSTRAP_SERVICE_NAME).await?;
-            Ok(match bootstrap_ready_condition(&cr) {
-                Some(("True", _)) => Some(()),
-                _ => None,
-            })
-        },
-    )
+    wait::until("MarsService BootstrapReady=True", Duration::from_secs(180), || async {
+        let api: Api<DynamicObject> = service_api(&client, &scenario.ns.name);
+        let cr = api.get(BOOTSTRAP_SERVICE_NAME).await?;
+        Ok(match bootstrap_ready_condition(&cr) {
+            Some(("True", _)) => Some(()),
+            _ => None,
+        })
+    })
     .await
     .context("service BootstrapReady=True")?;
 
@@ -95,9 +93,7 @@ async fn runtime_pod_consumes_mirrored_runtime_password() -> Result<()> {
     let pods: Api<Pod> = Api::namespaced((*client).clone(), ns);
     // operator labels children with (instance=<svc>, component=runtime|compiler|bootstrap)
     // per bin/mars-operator/src/children/labels.rs:74.
-    let selector = format!(
-        "app.kubernetes.io/instance={BOOTSTRAP_SERVICE_NAME},app.kubernetes.io/component=runtime"
-    );
+    let selector = format!("app.kubernetes.io/instance={BOOTSTRAP_SERVICE_NAME},app.kubernetes.io/component=runtime");
     let lp = ListParams::default().labels(&selector);
     let list = pods.list(&lp).await?;
     if list.items.is_empty() {
@@ -105,19 +101,17 @@ async fn runtime_pod_consumes_mirrored_runtime_password() -> Result<()> {
     }
 
     for pod in &list.items {
-        let containers = pod
-            .spec
-            .as_ref()
-            .map(|s| s.containers.as_slice())
-            .unwrap_or(&[]);
+        let containers = pod.spec.as_ref().map(|s| s.containers.as_slice()).unwrap_or(&[]);
         let env = containers
             .iter()
             .flat_map(|c| c.env.iter().flatten())
             .collect::<Vec<&EnvVar>>();
-        let var = env
-            .iter()
-            .find(|v| v.name == "MARS_RUNTIME_PASSWORD")
-            .ok_or_else(|| anyhow!("MARS_RUNTIME_PASSWORD not set on pod {}", pod.metadata.name.as_deref().unwrap_or("?")))?;
+        let var = env.iter().find(|v| v.name == "MARS_RUNTIME_PASSWORD").ok_or_else(|| {
+            anyhow!(
+                "MARS_RUNTIME_PASSWORD not set on pod {}",
+                pod.metadata.name.as_deref().unwrap_or("?")
+            )
+        })?;
         let sref = var
             .value_from
             .as_ref()
@@ -130,7 +124,10 @@ async fn runtime_pod_consumes_mirrored_runtime_password() -> Result<()> {
             ));
         }
         if sref.key != "password" {
-            return Err(anyhow!("MARS_RUNTIME_PASSWORD secretKeyRef.key={} expected 'password'", sref.key));
+            return Err(anyhow!(
+                "MARS_RUNTIME_PASSWORD secretKeyRef.key={} expected 'password'",
+                sref.key
+            ));
         }
     }
 
@@ -204,14 +201,9 @@ async fn admin_secret_rotation_drives_new_bootstrap_job() -> Result<()> {
     .await?;
 
     // bootstrap Jobs land in the operator namespace
-    wait::job_succeeded(
-        client.clone(),
-        OPERATOR_NS,
-        &new_job,
-        Duration::from_secs(180),
-    )
-    .await
-    .with_context(|| format!("rotated bootstrap Job {OPERATOR_NS}/{new_job} did not succeed"))?;
+    wait::job_succeeded(client.clone(), OPERATOR_NS, &new_job, Duration::from_secs(180))
+        .await
+        .with_context(|| format!("rotated bootstrap Job {OPERATOR_NS}/{new_job} did not succeed"))?;
 
     Ok(())
 }
@@ -358,9 +350,7 @@ async fn run_assert_sql(client: Arc<kube::Client>, ns: &str, name: &str, sql: &s
             ttl_seconds_after_finished: Some(120),
             template: PodTemplateSpec {
                 metadata: Some(ObjectMeta {
-                    labels: Some(
-                        [("app.kubernetes.io/name".into(), name.into())].into_iter().collect(),
-                    ),
+                    labels: Some([("app.kubernetes.io/name".into(), name.into())].into_iter().collect()),
                     ..Default::default()
                 }),
                 spec: Some(PodSpec {
@@ -405,21 +395,13 @@ async fn run_assert_sql(client: Arc<kube::Client>, ns: &str, name: &str, sql: &s
 }
 
 fn cluster_api(client: &Arc<kube::Client>) -> Api<DynamicObject> {
-    let mut ar = ApiResource::from_gvk(&GroupVersionKind::gvk(
-        "mars.forn.dk",
-        "v1alpha1",
-        "MarsServiceCluster",
-    ));
+    let mut ar = ApiResource::from_gvk(&GroupVersionKind::gvk("mars.forn.dk", "v1alpha1", "MarsServiceCluster"));
     ar.plural = "marsserviceclusters".into();
     Api::all_with((**client).clone(), &ar)
 }
 
 fn service_api(client: &Arc<kube::Client>, ns: &str) -> Api<DynamicObject> {
-    let mut ar = ApiResource::from_gvk(&GroupVersionKind::gvk(
-        "mars.forn.dk",
-        "v1alpha1",
-        "MarsService",
-    ));
+    let mut ar = ApiResource::from_gvk(&GroupVersionKind::gvk("mars.forn.dk", "v1alpha1", "MarsService"));
     ar.plural = "marsservices".into();
     Api::namespaced_with((**client).clone(), ns, &ar)
 }
