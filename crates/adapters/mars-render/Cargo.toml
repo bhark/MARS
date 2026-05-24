@@ -31,9 +31,10 @@ wide               = { workspace = true }
 bytemuck           = { workspace = true }
 
 [dev-dependencies]
-png              = { workspace = true }
-jpeg-decoder     = { workspace = true }
-criterion        = { workspace = true }
+png               = { workspace = true }
+jpeg-decoder      = { workspace = true }
+criterion         = { workspace = true }
+mars-test-support = { workspace = true }
 
 [[bench]]
 name    = "draw_encode"
