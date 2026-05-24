@@ -106,7 +106,7 @@ pub(crate) fn compose_config(
 
     // service-level compression preset wins over cluster default.
     if let Some(comp) = svc.spec.compression {
-        render.compression = comp.into();
+        render.compression = comp;
     }
 
     let deployment = Deployment {

@@ -37,7 +37,7 @@ tokio              = { workspace = true }
 tokio-stream       = { workspace = true }
 tokio-util         = { workspace = true }
 tracing            = { workspace = true }
-mars-config        = { workspace = true }
+mars-config        = { workspace = true, features = ["schema"] }
 mars-config-cue    = { workspace = true }
 mars-definition-source             = { workspace = true }
 mars-definition-source-configmap   = { workspace = true }

@@ -480,19 +480,17 @@ spec:
                 type: object
               compression:
                 description: |-
-                  PNG encoder tuning. `fast` (default) optimises encode latency;
-                  `balanced` and `compact` trade higher encode CPU for noticeably
-                  smaller payloads, useful when CDN egress dominates the cost profile.
-
-                  Cluster-wide default lives at `MarsServiceCluster.spec.defaults.render
-                  .compression` (nested under the opaque render block on that CR); this
-                  per-service field overrides it. When both are unset the runtime
-                  default is `fast`.
+                  PNG encoder preset. `fast` keeps fdeflate's ultra-fast path paired with
+                  the upstream adaptive filter heuristic - sub-millisecond encode for
+                  typical tile sizes. `balanced` and `compact` switch to `Filter::NoFilter`
+                  (which the adaptive heuristic cannot select but is optimal for
+                  vector-rendered map content) and crank deflate, trading encode CPU
+                  for noticeably smaller payloads. Choose `balanced` or `compact` when
+                  CDN egress dominates the cost profile.
                 enum:
                 - fast
                 - balanced
                 - compact
-                - null
                 nullable: true
                 type: string
               definition:

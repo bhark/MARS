@@ -198,7 +198,7 @@ fn compression_default_is_fast_when_unset_everywhere() {
 #[test]
 fn service_compression_overrides_cluster_default() {
     let mut svc = svc_with(vec!["kf_postgis".into()], None);
-    svc.spec.compression = Some(crate::crd::spec::Compression::Compact);
+    svc.spec.compression = Some(mars_config::Compression::Compact);
     let mut cluster = minimal_cluster();
     cluster.spec.defaults.render = Some(json!({ "compression": "balanced" }));
     let cfg = compose_config(&svc, &cluster, minimal_def()).expect("ok");
