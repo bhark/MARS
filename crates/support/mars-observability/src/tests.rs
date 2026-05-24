@@ -19,6 +19,9 @@ fn metrics_round_trip() {
     m.inc_local_cache_request(cache_outcome::HIT);
     m.inc_local_cache_request(cache_outcome::MISS);
     m.inc_local_cache_request(cache_outcome::ERROR);
+    m.inc_decode_cache(decode_cache_kind::PAGE, decode_cache_outcome::HIT);
+    m.inc_decode_cache(decode_cache_kind::CLASS, decode_cache_outcome::MISS);
+    m.inc_decode_cache(decode_cache_kind::COMPUTED, decode_cache_outcome::EVICTION);
     m.observe_store_origin_request(adapter::STORE_S3, store_op::GET, Duration::from_millis(11));
     m.observe_render_admission_wait(Duration::from_micros(250));
     m.add_render_in_flight_pixels(256_000);
@@ -33,6 +36,11 @@ fn metrics_round_trip() {
     assert!(text.contains("outcome=\"hit\""));
     assert!(text.contains("outcome=\"miss\""));
     assert!(text.contains("outcome=\"error\""));
+    assert!(text.contains("mars_decode_cache_requests_total"));
+    assert!(text.contains("kind=\"page\""));
+    assert!(text.contains("kind=\"class\""));
+    assert!(text.contains("kind=\"computed\""));
+    assert!(text.contains("outcome=\"eviction\""));
     assert!(text.contains("mars_store_origin_request_seconds"));
     assert!(text.contains("op=\"get\""));
     assert!(text.contains("mars_render_admission_wait_seconds"));

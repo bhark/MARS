@@ -6,24 +6,29 @@
 //! `DecodedPage` also carries the `ClassResolver` and the per-slot
 //! `rendered_slots` mask so the label pass can resolve style refs and
 //! enforce FollowGeometry survival without reopening the artifact.
+//!
+//! the heavy decoded structures (`SpatialIndex`, per-slot `FeatureGeom`s,
+//! `ClassResolver`, `ComputedAttrs`) sit behind a bounded LRU keyed by
+//! `ContentHash` (see [`cache`]); warm-cache renders skip the per-page
+//! `decode_one_geom` storm that used to dominate the decode stage.
+
+mod cache;
 
 use std::sync::Arc;
 
 use bytes::Bytes;
-use mars_artifact::{
-    ArtifactReader, AttrValue, FeatureGeom, GeometryPayload, SectionKind, SpatialIndex, decode_class_assignment,
-    decode_computed_fill, decode_one_geom, decode_row, decode_style_refs,
-};
+use mars_artifact::{AttrValue, FeatureGeom};
 use mars_expr::{AttributeAccess, Literal};
 use mars_render_plan::RenderPlan;
 use mars_render_port::DrawOp;
 use mars_style::{Colour, FillPaint, FillSpec, Stylesheet};
-use mars_types::{BindingMetadata, LayerId, PageEntry};
+use mars_types::{BindingMetadata, ContentHash, LayerId, PageEntry};
 
 use crate::RuntimeError;
 
-use super::map_artifact_err;
 use super::project::{bbox_native, bbox_to_f32, feature_to_drawops, pixel_extent, project_paired_features};
+
+pub(in crate::render) use cache::ClassResolver;
 
 /// per-page render output. `rendered_slots[i]` is true when slot `i`'s
 /// geometry survived the spatial-index hit-test for this page; the runtime
@@ -34,81 +39,11 @@ use super::project::{bbox_native, bbox_to_f32, feature_to_drawops, pixel_extent,
 pub(super) struct DecodedPage {
     pub(super) ops: Vec<DrawOp>,
     pub(super) rendered_slots: Vec<bool>,
-    pub(super) class: Option<ClassResolver>,
+    pub(super) class: Option<Arc<ClassResolver>>,
     /// features whose class chain resolved to no stylesheet entry. caller
     /// reports to the unstyled counter once per page so we don't pay metric
     /// overhead per slot on the hot path.
     pub(super) unstyled_count: u64,
-}
-
-/// resolves `feature_idx -> Style` by direct slot indexing on a dense
-/// `Vec<Option<u16>>`, then looking the class index up in the page-local
-/// style_refs table to get a stylesheet entry name.
-pub(super) struct ClassResolver {
-    /// indexed by per-page slot; `None` when the slot has no class.
-    by_slot: Vec<Option<u16>>,
-    /// `class_index` indexes into this list to get a stylesheet ref name.
-    style_refs: Vec<String>,
-}
-
-impl ClassResolver {
-    fn open(bytes: Bytes, page_feature_count: usize) -> Result<Self, RuntimeError> {
-        let reader = ArtifactReader::open(bytes).map_err(map_artifact_err)?;
-        let class_bytes = reader.section(SectionKind::ClassAssignment).map_err(map_artifact_err)?;
-        let style_refs_bytes = reader.section(SectionKind::StyleRefs).map_err(map_artifact_err)?;
-        let assignments = decode_class_assignment(&class_bytes).map_err(map_artifact_err)?;
-        let style_refs = decode_style_refs(&style_refs_bytes).map_err(map_artifact_err)?;
-        let mut by_slot: Vec<Option<u16>> = vec![None; page_feature_count];
-        for (slot, cls) in assignments {
-            let s = slot as usize;
-            if s < by_slot.len() {
-                by_slot[s] = Some(cls);
-            }
-        }
-        Ok(Self { by_slot, style_refs })
-    }
-
-    fn style_ref_for(&self, feature_idx: u32) -> Option<&str> {
-        let cls = (*self.by_slot.get(feature_idx as usize)?)? as usize;
-        self.style_refs.get(cls).map(String::as_str)
-    }
-
-    fn class_idx_for(&self, feature_idx: u32) -> Option<u16> {
-        *self.by_slot.get(feature_idx as usize)?
-    }
-
-    pub(super) fn style_refs(&self) -> &[String] {
-        &self.style_refs
-    }
-}
-
-/// per-page computed-attr lookup: dense `Vec<Option<[u8; 4]>>` indexed by
-/// page-local slot. populated from the `ComputedAttrs` section the compiler
-/// emits when at least one class on the layer has a `FillSpec::Computed`
-/// style. absent slots fall back to the renderer's defensive stub
-/// (transparent solid) so a missing entry never crashes the pipeline.
-struct ComputedAttrs {
-    fill_by_slot: Vec<Option<[u8; 4]>>,
-}
-
-impl ComputedAttrs {
-    fn open(bytes: Bytes, page_feature_count: usize) -> Result<Self, RuntimeError> {
-        let reader = ArtifactReader::open(bytes).map_err(map_artifact_err)?;
-        let section = reader.section(SectionKind::ComputedAttrs).map_err(map_artifact_err)?;
-        let entries = decode_computed_fill(&section).map_err(map_artifact_err)?;
-        let mut fill_by_slot: Vec<Option<[u8; 4]>> = vec![None; page_feature_count];
-        for (slot, rgba) in entries {
-            let i = slot as usize;
-            if i < fill_by_slot.len() {
-                fill_by_slot[i] = Some(rgba);
-            }
-        }
-        Ok(Self { fill_by_slot })
-    }
-
-    fn fill_for(&self, slot: u32) -> Option<[u8; 4]> {
-        *self.fill_by_slot.get(slot as usize)?
-    }
 }
 
 /// minimal `AttributeAccess` over a decoded row. linear lookup; rows carry a
@@ -129,11 +64,15 @@ impl AttributeAccess for AttrRow {
     }
 }
 
+/// content-hash-tagged sidecar input. the hash drives cache invalidation; the
+/// bytes drive first-miss decode.
+pub(super) type SidecarInput<'a> = (&'a ContentHash, Bytes);
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn decode_page_to_ops(
     bytes: Bytes,
-    class_bytes: Option<Bytes>,
-    computed_bytes: Option<Bytes>,
+    class_input: Option<SidecarInput<'_>>,
+    computed_input: Option<SidecarInput<'_>>,
     page: &PageEntry,
     plan: &RenderPlan,
     binding: &BindingMetadata,
@@ -142,21 +81,19 @@ pub(super) fn decode_page_to_ops(
     same_crs: bool,
     class_active: &[bool],
     denom: u64,
+    metrics: &mars_observability::Metrics,
 ) -> Result<DecodedPage, RuntimeError> {
-    let reader = ArtifactReader::open(bytes).map_err(map_artifact_err)?;
-    let spatial_bytes = reader.section(SectionKind::SpatialIndex).map_err(map_artifact_err)?;
-    let geom_bytes = reader.section(SectionKind::GeometryPayload).map_err(map_artifact_err)?;
-    let idx = SpatialIndex::open(spatial_bytes).map_err(map_artifact_err)?;
-    let page_feature_count = idx.len() as usize;
-    let class = match class_bytes {
-        Some(b) => Some(ClassResolver::open(b, page_feature_count)?),
+    let decoded = cache::get_or_decode_page(metrics, &page.content_hash, bytes)?;
+    let page_feature_count = decoded.features.len();
+    let class = match class_input {
+        Some((hash, b)) => Some(cache::get_or_decode_class(metrics, hash, b, page_feature_count)?),
         None => None,
     };
-    let computed = match computed_bytes {
-        Some(b) => Some(ComputedAttrs::open(b, page_feature_count)?),
+    let computed = match computed_input {
+        Some((hash, b)) => Some(cache::get_or_decode_computed(metrics, hash, b, page_feature_count)?),
         None => None,
     };
-    if idx.is_empty() {
+    if decoded.spatial.is_empty() {
         return Ok(DecodedPage {
             ops: Vec::new(),
             rendered_slots: Vec::new(),
@@ -167,7 +104,7 @@ pub(super) fn decode_page_to_ops(
     let qbb = bbox_native(plan.bbox, &plan.crs, &binding.native_crs)?;
     let qbb_f32 = bbox_to_f32(qbb);
     let mut slots: Vec<u32> = Vec::new();
-    idx.query(qbb_f32, &mut slots);
+    decoded.spatial.query(qbb_f32, &mut slots);
     if slots.is_empty() {
         // page bbox claimed intersection but the R-tree disagrees; bail out.
         let _ = page;
@@ -188,31 +125,21 @@ pub(super) fn decode_page_to_ops(
         }
     }
 
-    // resolve each surviving slot in O(1) against the fixed-stride feature
-    // index; pairs (slot, feature) so the class lookup below can join.
-    // decode_geometry_at_slots loses slot identity, hence the direct lookup.
-    let payload = GeometryPayload::open(&geom_bytes).map_err(map_artifact_err)?;
-    let coord_area = payload.coord_area();
-    let payload_count = payload.len();
+    // resolve each surviving slot in O(1) against the cached per-slot
+    // geometry table; pairs (slot, feature) so the class lookup below can
+    // join.
     let mut paired: Vec<(u32, FeatureGeom)> = Vec::with_capacity(slots.len());
     for &slot in &slots {
         // spatial index promises in-range slots; this guard surfaces a
         // typed error if the artifact and index ever disagree.
-        if (slot as usize) >= payload_count {
+        let i = slot as usize;
+        if i >= page_feature_count {
             continue;
         }
-        let entry = payload.entry_at(slot).map_err(map_artifact_err)?;
-        let geom = decode_one_geom(coord_area, &entry).map_err(map_artifact_err)?;
-        paired.push((
-            slot,
-            FeatureGeom {
-                // ids live in the FeatureIds section now; rendering does
-                // not consult user_id, so 0 is the safe default.
-                user_id: 0,
-                bbox: entry.bbox,
-                geom,
-            },
-        ));
+        // clone is shallow over decoded geometries: GeomKind owns Vecs but
+        // clone is the only way to extract from the shared Arc without
+        // forcing project_paired_features through a borrow lifetime.
+        paired.push((slot, decoded.features[i].clone()));
     }
 
     // attribute-driven style fields: open the attributes section once per page
@@ -225,25 +152,15 @@ pub(super) fn decode_page_to_ops(
         .values()
         .any(|passes| passes.iter().any(mars_style::Style::needs_attributes));
     let needs_attrs = needs_attrs_style || plan.overrides.filter.is_some();
-    // Bytes -> &[u8] re-open: ArtifactReader is cheap and the bytes are mmap.
-    let attrs_reader = if needs_attrs {
-        Some(reader)
-    } else {
-        drop(reader);
-        None
-    };
 
     // per-request FILTER: drop slots whose attribute row does not satisfy
     // the predicate. runs pre-projection so we never pay reproj for features
     // we're about to discard. branch outside the loop on filter presence so
     // the static-style hot path pays nothing.
     if let Some(expr) = plan.overrides.filter.as_ref() {
-        let reader_ref = attrs_reader.as_ref();
+        let reader = &decoded.reader;
         paired.retain(|(slot, _)| {
-            let pairs = match reader_ref.and_then(|r| r.attributes_by_slot(*slot).ok().flatten()) {
-                Some(b) => decode_row(b).unwrap_or_default(),
-                None => Vec::new(),
-            };
+            let pairs = cache::attributes_for_slot(reader, *slot);
             let row = AttrRow::new(pairs);
             // 3vl: only an explicit `Bool(true)` keeps the slot; null /
             // unknown ident / type error all drop. matches sql `WHERE`
@@ -317,12 +234,11 @@ pub(super) fn decode_page_to_ops(
         // this feature.
         let mut attr_row: Option<AttrRow> = None;
         let row_needs = passes.iter().any(mars_style::Style::needs_attributes);
-        if row_needs
-            && let Some(ref r) = attrs_reader
-            && let Ok(Some(bytes)) = r.attributes_by_slot(slot)
-            && let Ok(pairs) = decode_row(bytes)
-        {
-            attr_row = Some(AttrRow::new(pairs));
+        if needs_attrs && row_needs {
+            let pairs = cache::attributes_for_slot(&decoded.reader, slot);
+            if !pairs.is_empty() {
+                attr_row = Some(AttrRow::new(pairs));
+            }
         }
         // ordered multi-pass emit: one DrawOp per pass, declared order. each
         // pass resolves against the request denom before crossing the

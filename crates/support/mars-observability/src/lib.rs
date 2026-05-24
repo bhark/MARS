@@ -26,8 +26,9 @@ mod metric_names;
 use inner::MetricsInner;
 
 pub use metric_names::{
-    adapter, binding_rebuild_failure_reason, binding_rebuild_kind, cache_outcome, features_op, metrics,
-    paint_subsystem, rebalance_outcome, reject_reason, render_stage, status_class, store_op, truncate_reason,
+    adapter, binding_rebuild_failure_reason, binding_rebuild_kind, cache_outcome, decode_cache_kind,
+    decode_cache_outcome, features_op, metrics, paint_subsystem, rebalance_outcome, reject_reason, render_stage,
+    status_class, store_op, truncate_reason,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -461,6 +462,16 @@ impl Metrics {
         self.inner
             .local_cache_requests_total
             .with_label_values(&[outcome])
+            .inc();
+    }
+
+    /// Increment the decoded-page LRU outcome counter. `kind` MUST be one of
+    /// the constants in [`decode_cache_kind`] and `outcome` one of
+    /// [`decode_cache_outcome`].
+    pub fn inc_decode_cache(&self, kind: &str, outcome: &str) {
+        self.inner
+            .decode_cache_requests_total
+            .with_label_values(&[kind, outcome])
             .inc();
     }
 

@@ -402,7 +402,15 @@ async fn render_layer_pages(
                     None => None,
                 };
                 metrics.observe_render_stage(mars_observability::render_stage::FETCH, fetch_started.elapsed());
-                Ok::<_, RuntimeError>((entry, page_bytes, class_bytes, label_bytes, computed_bytes))
+                Ok::<_, RuntimeError>((
+                    entry,
+                    page_bytes,
+                    class_entry,
+                    class_bytes,
+                    label_bytes,
+                    computed_entry,
+                    computed_bytes,
+                ))
             }
             .instrument(fetch_span)
         });
@@ -415,7 +423,7 @@ async fn render_layer_pages(
     };
     let same_crs = binding.native_crs.as_str() == plan.crs.as_str();
     while let Some(res) = stream.next().await {
-        let (entry, page_bytes, class_bytes, label_bytes, computed_bytes) = res?;
+        let (entry, page_bytes, class_entry, class_bytes, label_bytes, computed_entry, computed_bytes) = res?;
         let decode_span = info_span!(
             "render.layer.decode",
             name = %layer_id,
@@ -423,6 +431,14 @@ async fn render_layer_pages(
         );
         let _decode_enter = decode_span.enter();
         let decode_started = std::time::Instant::now();
+        let class_input = match (class_entry.as_ref(), class_bytes) {
+            (Some(e), Some(b)) => Some((&e.content_hash, b)),
+            _ => None,
+        };
+        let computed_input = match (computed_entry.as_ref(), computed_bytes) {
+            (Some(e), Some(b)) => Some((&e.content_hash, b)),
+            _ => None,
+        };
         let DecodedPage {
             ops: mut page_ops,
             rendered_slots,
@@ -430,8 +446,8 @@ async fn render_layer_pages(
             unstyled_count,
         } = decode_page_to_ops(
             page_bytes,
-            class_bytes,
-            computed_bytes,
+            class_input,
+            computed_input,
             &entry,
             plan,
             binding,
@@ -440,6 +456,7 @@ async fn render_layer_pages(
             same_crs,
             class_active,
             u64::from(denom),
+            &deps.metrics,
         )?;
         deps.metrics
             .observe_render_stage(mars_observability::render_stage::DECODE, decode_started.elapsed());
@@ -457,7 +474,7 @@ async fn render_layer_pages(
                 bytes,
                 plan,
                 binding,
-                class.as_ref(),
+                class.as_deref(),
                 &state.stylesheet,
                 same_crs,
                 survival_filter,

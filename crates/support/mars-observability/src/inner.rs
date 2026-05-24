@@ -37,6 +37,7 @@ pub(crate) struct MetricsInner {
     pub(crate) render_stage_seconds: HistogramVec,
     pub(crate) render_paint_subsystem_seconds: HistogramVec,
     pub(crate) local_cache_requests_total: IntCounterVec,
+    pub(crate) decode_cache_requests_total: IntCounterVec,
     pub(crate) store_origin_request_seconds: HistogramVec,
     pub(crate) render_admission_wait_seconds: Histogram,
     pub(crate) render_in_flight_pixels: IntGauge,
@@ -109,6 +110,7 @@ impl Metrics {
             render_stage_seconds,
             render_paint_subsystem_seconds,
             local_cache_requests_total,
+            decode_cache_requests_total,
             store_origin_request_seconds,
             render_admission_wait_seconds,
             render_in_flight_pixels,
@@ -150,6 +152,7 @@ impl Metrics {
                 render_stage_seconds,
                 render_paint_subsystem_seconds,
                 local_cache_requests_total,
+                decode_cache_requests_total,
                 store_origin_request_seconds,
                 render_admission_wait_seconds,
                 render_in_flight_pixels,
@@ -259,6 +262,7 @@ struct RenderMetrics {
     render_stage_seconds: HistogramVec,
     render_paint_subsystem_seconds: HistogramVec,
     local_cache_requests_total: IntCounterVec,
+    decode_cache_requests_total: IntCounterVec,
     store_origin_request_seconds: HistogramVec,
     render_admission_wait_seconds: Histogram,
     render_in_flight_pixels: IntGauge,
@@ -477,6 +481,13 @@ fn build_render_metrics(registry: &Registry, options: &MetricsOptions) -> Result
         ),
         &["outcome"],
     )?;
+    let decode_cache_requests_total = IntCounterVec::new(
+        Opts::new(
+            metrics::DECODE_CACHE_REQUESTS_TOTAL,
+            "total decoded-page LRU outcomes (hit | miss | eviction) labelled by kind (page | class | computed)",
+        ),
+        &["kind", "outcome"],
+    )?;
     // buckets cover sub-ms warm-cache fast paths through to multi-second
     // cold S3 fetches that exhaust the retry budget.
     let store_origin_request_seconds = HistogramVec::new(
@@ -551,6 +562,7 @@ fn build_render_metrics(registry: &Registry, options: &MetricsOptions) -> Result
     registry.register(Box::new(render_stage_seconds.clone()))?;
     registry.register(Box::new(render_paint_subsystem_seconds.clone()))?;
     registry.register(Box::new(local_cache_requests_total.clone()))?;
+    registry.register(Box::new(decode_cache_requests_total.clone()))?;
     registry.register(Box::new(store_origin_request_seconds.clone()))?;
     registry.register(Box::new(render_admission_wait_seconds.clone()))?;
     registry.register(Box::new(render_in_flight_pixels.clone()))?;
@@ -585,6 +597,7 @@ fn build_render_metrics(registry: &Registry, options: &MetricsOptions) -> Result
         render_stage_seconds,
         render_paint_subsystem_seconds,
         local_cache_requests_total,
+        decode_cache_requests_total,
         store_origin_request_seconds,
         render_admission_wait_seconds,
         render_in_flight_pixels,

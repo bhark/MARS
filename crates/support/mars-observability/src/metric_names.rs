@@ -87,6 +87,13 @@ pub mod metrics {
     /// from a warm one (mostly hit) without log parsing.
     pub const LOCAL_CACHE_REQUESTS_TOTAL: &str = "mars_local_cache_requests_total";
 
+    /// Counter labelled by `kind` ("page" | "class" | "computed") and
+    /// `outcome` ("hit" | "miss" | "eviction") tracking the decoded-page LRU
+    /// cache in the runtime render path. Warm-cache renders are dominated by
+    /// hit rate on this cache; the eviction count surfaces capacity pressure
+    /// before the hit rate visibly drops.
+    pub const DECODE_CACHE_REQUESTS_TOTAL: &str = "mars_decode_cache_requests_total";
+
     /// Histogram labelled by `adapter` and `op` tracking the wall-clock
     /// duration of one origin (upstream object-store) request. Observed
     /// across the retry loop so the histogram reflects client-observed
@@ -208,6 +215,26 @@ pub mod cache_outcome {
     pub const HIT: &str = "hit";
     pub const MISS: &str = "miss";
     pub const ERROR: &str = "error";
+}
+
+/// Bounded label values for `mars_decode_cache_requests_total{kind}`. One
+/// per cached decoded-section family in the runtime render path.
+pub mod decode_cache_kind {
+    /// page-level: `SpatialIndex` + per-slot `FeatureGeom` table for the
+    /// geometry artifact addressed by `PageEntry::content_hash`.
+    pub const PAGE: &str = "page";
+    /// class sidecar: decoded `ClassResolver` (per-slot class index + style
+    /// refs table).
+    pub const CLASS: &str = "class";
+    /// computed-attrs sidecar: decoded per-slot computed fill rgba.
+    pub const COMPUTED: &str = "computed";
+}
+
+/// Bounded label values for `mars_decode_cache_requests_total{outcome}`.
+pub mod decode_cache_outcome {
+    pub const HIT: &str = "hit";
+    pub const MISS: &str = "miss";
+    pub const EVICTION: &str = "eviction";
 }
 
 /// Bounded label values for `mars_store_origin_request_seconds{op}`. Only
