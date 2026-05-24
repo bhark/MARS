@@ -54,6 +54,23 @@ pub struct ArtifactStore {
     /// individual flags so the chosen profile is internally consistent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub compatibility: Option<StoreCompatibility>,
+    /// Azure storage-account name. Required for `type: azure` unless
+    /// `use_emulator` is set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
+    /// Azure container name. Required for `type: azure`. (`bucket` stays
+    /// the s3/gcs term; azure keeps its native `container` here so the
+    /// schema reads naturally per backend.)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub container: Option<String>,
+    /// Azure-only: target the local Azurite emulator instead of real Azure.
+    /// Mutually exclusive with `account` (overrides it when set).
+    #[serde(default)]
+    pub use_emulator: bool,
+    /// GCS service-account JSON key file path. Overrides the default
+    /// credential chain (env / ADC / metadata) when set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub service_account_path: Option<String>,
 }
 
 /// Named compatibility profile for object-store backends that diverge from

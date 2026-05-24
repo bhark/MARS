@@ -28,7 +28,9 @@ use mars_source::Source;
 use mars_source_postgres::{PgConfig, PgSource, ReplicationTopology};
 use mars_source_vectorfile::VectorFileSource;
 use mars_store::{ManifestStore, ObjectStore};
+use mars_store_azure::{AzureConfig, AzurePublisher, AzureStore};
 use mars_store_fs::{FsPublisher, FsStore};
+use mars_store_gcs::{GcsConfig, GcsPublisher, GcsStore};
 use mars_store_s3::{S3Config, S3Publisher, S3Store};
 
 /// Locate the unique postgis source. Compiler / all-in-one mode requires
@@ -165,7 +167,7 @@ pub async fn build_sources(cfg: &Config, pg_main: Option<Arc<PgSource>>) -> Resu
 }
 
 /// Build the artifact object store and the manifest publisher from the
-/// `artifacts.store` block. Supports `fs` and `s3`.
+/// `artifacts.store` block. Supports `fs`, `s3`, `gcs`, and `azure`.
 ///
 /// Both halves come back together because they normally share a backend
 /// configuration; constructing them independently would re-validate the
@@ -240,6 +242,81 @@ pub fn build_store_and_publisher(
             let store: Arc<dyn ObjectStore> = Arc::new(store_inner.with_metrics(metrics.clone()));
             Ok((store, publisher))
         }
-        other => Err(anyhow!("artifacts.store.type='{other}' unsupported; use 'fs' or 's3'")),
+        "gcs" => {
+            let bucket = cfg
+                .artifacts
+                .store
+                .bucket
+                .clone()
+                .ok_or_else(|| anyhow!("artifacts.store.bucket required for type=gcs"))?;
+            let endpoint_is_plaintext = cfg
+                .artifacts
+                .store
+                .endpoint
+                .as_deref()
+                .is_some_and(|e| e.starts_with("http://"));
+            if endpoint_is_plaintext && !cfg.artifacts.store.allow_http {
+                return Err(anyhow!(
+                    "artifacts.store.endpoint uses http://; set artifacts.store.allow_http=true to permit plaintext"
+                ));
+            }
+            // gcs credentials follow the standard chain (GOOGLE_APPLICATION_CREDENTIALS,
+            // ADC, metadata) when no explicit path is supplied.
+            let gcs = GcsConfig {
+                bucket,
+                prefix: cfg.artifacts.store.prefix.clone().unwrap_or_default(),
+                endpoint: cfg.artifacts.store.endpoint.clone(),
+                service_account_path: cfg.artifacts.store.service_account_path.clone(),
+                service_account_key: None,
+                allow_http: endpoint_is_plaintext,
+            };
+            let store_inner = GcsStore::from_config(&gcs).context("open gcs store")?;
+            let publisher: Arc<dyn ManifestStore> = Arc::new(GcsPublisher::from_store(&store_inner));
+            let store: Arc<dyn ObjectStore> = Arc::new(store_inner.with_metrics(metrics.clone()));
+            Ok((store, publisher))
+        }
+        "azure" => {
+            let container = cfg
+                .artifacts
+                .store
+                .container
+                .clone()
+                .ok_or_else(|| anyhow!("artifacts.store.container required for type=azure"))?;
+            let use_emulator = cfg.artifacts.store.use_emulator;
+            if !use_emulator && cfg.artifacts.store.account.as_deref().is_none_or(str::is_empty) {
+                return Err(anyhow!(
+                    "artifacts.store.account required for type=azure unless use_emulator=true"
+                ));
+            }
+            let endpoint_is_plaintext = cfg
+                .artifacts
+                .store
+                .endpoint
+                .as_deref()
+                .is_some_and(|e| e.starts_with("http://"));
+            if endpoint_is_plaintext && !cfg.artifacts.store.allow_http {
+                return Err(anyhow!(
+                    "artifacts.store.endpoint uses http://; set artifacts.store.allow_http=true to permit plaintext"
+                ));
+            }
+            // azure credentials follow the standard chain (env, managed identity,
+            // workload identity, az-cli cache) when no explicit access key is set.
+            let access_key = std::env::var("AZURE_STORAGE_ACCESS_KEY").ok().filter(|s| !s.is_empty());
+            let azure = AzureConfig {
+                account: cfg.artifacts.store.account.clone(),
+                container,
+                prefix: cfg.artifacts.store.prefix.clone().unwrap_or_default(),
+                access_key,
+                use_emulator,
+                endpoint: cfg.artifacts.store.endpoint.clone(),
+            };
+            let store_inner = AzureStore::from_config(&azure).context("open azure store")?;
+            let publisher: Arc<dyn ManifestStore> = Arc::new(AzurePublisher::from_store(&store_inner));
+            let store: Arc<dyn ObjectStore> = Arc::new(store_inner.with_metrics(metrics.clone()));
+            Ok((store, publisher))
+        }
+        other => Err(anyhow!(
+            "artifacts.store.type='{other}' unsupported; use 'fs', 's3', 'gcs', or 'azure'"
+        )),
     }
 }
