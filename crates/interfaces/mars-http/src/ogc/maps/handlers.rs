@@ -13,12 +13,12 @@ use mars_runtime::RuntimeError;
 use serde::Deserialize;
 use tracing::Instrument;
 
+use crate::cache_support::{apply_validators, body_etag as metadata_etag, if_none_match_hits, not_modified_response};
 use crate::middleware::{ResolvedPublicUrl, request_id};
 use crate::ogc::maps::cache::map_etag;
 use crate::ogc::maps::errors::{
     ogc_maps_collection_not_found, ogc_maps_error_response, ogc_maps_runtime_error_response,
 };
-use crate::cache_support::{apply_validators, body_etag as metadata_etag, if_none_match_hits, not_modified_response};
 use crate::state::AppState;
 
 const OPENAPI_JSON: &str = "application/vnd.oai.openapi+json;version=3.0";
