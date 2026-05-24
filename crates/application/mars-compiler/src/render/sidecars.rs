@@ -7,6 +7,7 @@ use bytes::Bytes;
 use mars_artifact::{ArtifactKind, ArtifactWriter, LabelCandidate, compute_content_hash};
 use mars_style::{Colour, FillSpec};
 use mars_types::{Bbox, LayerSidecarEntry, LayerSidecarKind, PageEntry};
+use rayon::prelude::*;
 
 use crate::class_eval::{
     ClassPredicate, LabelSpec, RowAttrs, assign_class, class_predicate_from_plan, emit_label_candidate,
@@ -15,6 +16,19 @@ use crate::plan::{LayerPlan, LevelPlan};
 use crate::{CompilerError, Deps};
 
 use super::KeyedRow;
+
+// below this row count the rayon spawn overhead dominates per-row class /
+// polylabel work; stay sequential for small pages.
+const PARALLEL_ROW_THRESHOLD: usize = 64;
+
+// per-row class-eval output, accumulated in slot order before being merged
+// into the layer-level vectors. polygon-anchor (polylabel) lives behind
+// `label`, so this struct is the unit of work parallelism targets.
+struct RowEvalOutput {
+    assignment: Option<(u32, u16)>,
+    computed_fill: Option<(u32, [u8; 4])>,
+    label: Option<LabelCandidate>,
+}
 
 /// For each layer plan: evaluate class assignments against `rows`, emit a
 /// label candidate per row whose attrs match, and write per-layer class /
@@ -91,23 +105,32 @@ pub(super) async fn emit_layer_sidecars(
             layer_label_spec.as_ref()
         };
 
-        for (slot, r) in rows.iter().enumerate() {
-            let slot_u32 = u32::try_from(slot).map_err(|_| CompilerError::InvariantViolation {
+        // pre-flight slot bound: a u32 page index domain caps page rows, so
+        // overflow can be detected once instead of per row inside the worker
+        // closure (which has to return CompilerError).
+        if u32::try_from(rows.len()).is_err() {
+            return Err(CompilerError::InvariantViolation {
                 what: "page slot overflow",
-            })?;
+            });
+        }
+
+        let eval_row = |slot: usize, r: &KeyedRow| -> Result<RowEvalOutput, CompilerError> {
+            let slot_u32 = slot as u32;
             let attrs = RowAttrs::new(r.attrs.as_ref());
             let class_idx = assign_class(&when_clauses, &attrs);
+            let mut assignment = None;
+            let mut computed_fill_out = None;
             if let Some(idx) = class_idx {
-                assignments.push((slot_u32, idx));
+                assignment = Some((slot_u32, idx));
                 if layer_has_computed_fill
                     && let Some(class) = layer.classes.get(idx as usize)
                     && let Some(rgba) = resolve_computed_fill(layer, class, &attrs, r.feature.user_id)?
                 {
-                    computed_fill.push((slot_u32, rgba));
+                    computed_fill_out = Some((slot_u32, rgba));
                 }
             }
-            if let Some(spec) = label_spec_for(class_idx)
-                && let Some(c) = emit_label_candidate(
+            let label = label_spec_for(class_idx).and_then(|spec| {
+                emit_label_candidate(
                     &r.feature,
                     Some(slot_u32),
                     &attrs,
@@ -115,7 +138,37 @@ pub(super) async fn emit_layer_sidecars(
                     layer.label_survival,
                     level.label_min_priority,
                 )
-            {
+            });
+            Ok(RowEvalOutput {
+                assignment,
+                computed_fill: computed_fill_out,
+                label,
+            })
+        };
+
+        // polylabel + computed-fill eval dominates per-row cost on polygon
+        // layers; parallelise above the threshold. par_iter().collect()
+        // preserves slot order so downstream merge is deterministic.
+        let row_outputs: Vec<RowEvalOutput> = if rows.len() >= PARALLEL_ROW_THRESHOLD {
+            rows.par_iter()
+                .enumerate()
+                .map(|(slot, r)| eval_row(slot, r))
+                .collect::<Result<Vec<_>, _>>()?
+        } else {
+            rows.iter()
+                .enumerate()
+                .map(|(slot, r)| eval_row(slot, r))
+                .collect::<Result<Vec<_>, _>>()?
+        };
+
+        for out in row_outputs {
+            if let Some(a) = out.assignment {
+                assignments.push(a);
+            }
+            if let Some(cf) = out.computed_fill {
+                computed_fill.push(cf);
+            }
+            if let Some(c) = out.label {
                 labels.push(c);
             }
         }
@@ -138,11 +191,11 @@ pub(super) async fn emit_layer_sidecars(
         // pruned features keep the Independent-survival contract: evaluate
         // their class too so per-class labels stick when the geometry was
         // dropped by the level's size filter.
-        for r in pruned {
+        let eval_pruned = |r: &KeyedRow| -> Option<LabelCandidate> {
             let attrs = RowAttrs::new(r.attrs.as_ref());
             let class_idx = assign_class(&when_clauses, &attrs);
-            if let Some(spec) = label_spec_for(class_idx)
-                && let Some(c) = emit_label_candidate(
+            label_spec_for(class_idx).and_then(|spec| {
+                emit_label_candidate(
                     &r.feature,
                     None,
                     &attrs,
@@ -150,9 +203,12 @@ pub(super) async fn emit_layer_sidecars(
                     layer.label_survival,
                     level.label_min_priority,
                 )
-            {
-                labels.push(c);
-            }
+            })
+        };
+        if pruned.len() >= PARALLEL_ROW_THRESHOLD {
+            labels.par_extend(pruned.par_iter().filter_map(eval_pruned));
+        } else {
+            labels.extend(pruned.iter().filter_map(eval_pruned));
         }
 
         let class_bytes = build_class_artifact(&assignments, &style_refs_full, page.spatial_bbox)?;

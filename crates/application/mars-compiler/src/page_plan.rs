@@ -20,6 +20,7 @@ use std::path::Path;
 use futures_util::StreamExt;
 use mars_source::{CompileSession, FeatureId, RowSummary, SourceRowKey};
 use mars_types::{Bbox, DecimationLevel, HilbertKey, PageId};
+use rayon::prelude::*;
 
 use crate::CompilerError;
 use crate::decimate::passes_min_size_bbox;
@@ -136,12 +137,14 @@ pub async fn compute_page_plan(
     let combined_bbox = bbox_acc.into_bbox();
 
     // assign hilbert keys against the combined bbox - matches the rebuild
-    // path's bbox-midpoint formulation (rebuild.rs key derivation).
-    for r in rows.iter_mut() {
+    // path's bbox-midpoint formulation (rebuild.rs key derivation). pure
+    // CPU per row; rayon par_iter_mut preserves slice order so the sidecar
+    // arena push below stays in pass-1 stream order.
+    rows.par_iter_mut().for_each(|r| {
         let cx = (f64::from(r.bbox[0]) + f64::from(r.bbox[2])) / 2.0;
         let cy = (f64::from(r.bbox[1]) + f64::from(r.bbox[3])) / 2.0;
         r.hilbert_key = key_from_centroid(cx, cy, combined_bbox);
-    }
+    });
 
     // sidecar entries: (feature_id, hilbert_key) for every unfiltered row.
     // arena is on-disk and kind-tagged; pass 2 drains once.
@@ -151,31 +154,36 @@ pub async fn compute_page_plan(
     }
     let sidecar_arena = arena_writer.finish()?;
 
-    let mut levels: Vec<LevelPagePlan> = Vec::with_capacity(binding.levels.len());
-    for level in &binding.levels {
-        let mut level_rows: Vec<PlanRow> = rows
-            .iter()
-            .filter(|r| passes_min_size_bbox(r.bbox, level.geometry_min_size_m))
-            .cloned()
-            .collect();
-        // (hilbert_key, feature_id_bytes, row_key). row_key is unique within
-        // the snapshot, so this triple is strictly sortable; pass-2 page sort
-        // shares the same prefix `(hilbert_key, feature_id_bytes)`. boundary
-        // ties on the prefix shuffle within their page (today they shuffle
-        // across runs anyway - pass-1 md5 vs pass-2 BLAKE3 disagree); the
-        // page assignment itself stays deterministic.
-        level_rows.sort_by(|a, b| {
-            a.hilbert_key
-                .cmp(&b.hilbert_key)
-                .then_with(|| a.feature_id.sort_key_bytes().cmp(&b.feature_id.sort_key_bytes()))
-                .then_with(|| a.row_key.cmp(&b.row_key))
-        });
-        let pages = sweep_pages(&level_rows, binding.page_size_target_bytes);
-        levels.push(LevelPagePlan {
-            level: level.level,
-            pages,
-        });
-    }
+    // per-level fanout is embarrassingly parallel: each level filters and
+    // sorts its own copy of `rows` and emits page boundaries via
+    // `sweep_pages`. par_iter().collect() preserves binding.levels order so
+    // downstream consumers see the same level sequence.
+    //
+    // (hilbert_key, feature_id_bytes, row_key) - row_key is unique within
+    // the snapshot, so the sort triple is strictly sortable; pass-2 page
+    // sort shares the same prefix.
+    let levels: Vec<LevelPagePlan> = binding
+        .levels
+        .par_iter()
+        .map(|level| {
+            let mut level_rows: Vec<PlanRow> = rows
+                .iter()
+                .filter(|r| passes_min_size_bbox(r.bbox, level.geometry_min_size_m))
+                .cloned()
+                .collect();
+            level_rows.sort_by(|a, b| {
+                a.hilbert_key
+                    .cmp(&b.hilbert_key)
+                    .then_with(|| a.feature_id.sort_key_bytes().cmp(&b.feature_id.sort_key_bytes()))
+                    .then_with(|| a.row_key.cmp(&b.row_key))
+            });
+            let pages = sweep_pages(&level_rows, binding.page_size_target_bytes);
+            LevelPagePlan {
+                level: level.level,
+                pages,
+            }
+        })
+        .collect();
 
     let plan = PagePlan {
         combined_bbox,

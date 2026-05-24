@@ -10,6 +10,11 @@
 
 use mars_artifact::{Coord, FeatureGeom, GeomKind};
 use mars_config::SimplifierKind;
+use rayon::prelude::*;
+
+// below this part count the rayon spawn overhead dominates the per-part
+// douglas-peucker work; stay sequential for small multi-* geometries.
+const PARALLEL_PART_THRESHOLD: usize = 8;
 
 /// keep features whose bbox diagonal in canonical-CRS units is at least
 /// `min_size_m`. `min_size_m == 0.0` keeps every feature. used to skip the
@@ -65,16 +70,39 @@ pub fn simplify_naive(geom: &GeomKind, tolerance_m: f64) -> GeomKind {
     match geom {
         GeomKind::Point(_) | GeomKind::MultiPoint(_) => geom.clone(),
         GeomKind::LineString(line) => GeomKind::LineString(simplify_line(line, tolerance_m)),
-        GeomKind::MultiLineString(parts) => {
-            GeomKind::MultiLineString(parts.iter().map(|p| simplify_line(p, tolerance_m)).collect())
-        }
-        GeomKind::Polygon(rings) => GeomKind::Polygon(rings.iter().map(|r| simplify_ring(r, tolerance_m)).collect()),
-        GeomKind::MultiPolygon(polys) => GeomKind::MultiPolygon(
-            polys
-                .iter()
-                .map(|rings| rings.iter().map(|r| simplify_ring(r, tolerance_m)).collect())
-                .collect(),
-        ),
+        GeomKind::MultiLineString(parts) => GeomKind::MultiLineString(simplify_parts(parts, tolerance_m)),
+        GeomKind::Polygon(rings) => GeomKind::Polygon(simplify_rings(rings, tolerance_m)),
+        GeomKind::MultiPolygon(polys) => GeomKind::MultiPolygon(simplify_multipoly(polys, tolerance_m)),
+    }
+}
+
+// per-part simplify; parallel above the threshold to amortise spawn cost,
+// sequential below it. rayon `collect` preserves input order so output stays
+// byte-stable.
+fn simplify_parts(parts: &[Vec<Coord>], tolerance_m: f64) -> Vec<Vec<Coord>> {
+    if parts.len() >= PARALLEL_PART_THRESHOLD {
+        parts.par_iter().map(|p| simplify_line(p, tolerance_m)).collect()
+    } else {
+        parts.iter().map(|p| simplify_line(p, tolerance_m)).collect()
+    }
+}
+
+fn simplify_rings(rings: &[Vec<Coord>], tolerance_m: f64) -> Vec<Vec<Coord>> {
+    if rings.len() >= PARALLEL_PART_THRESHOLD {
+        rings.par_iter().map(|r| simplify_ring(r, tolerance_m)).collect()
+    } else {
+        rings.iter().map(|r| simplify_ring(r, tolerance_m)).collect()
+    }
+}
+
+fn simplify_multipoly(polys: &[Vec<Vec<Coord>>], tolerance_m: f64) -> Vec<Vec<Vec<Coord>>> {
+    if polys.len() >= PARALLEL_PART_THRESHOLD {
+        polys
+            .par_iter()
+            .map(|rings| simplify_rings(rings, tolerance_m))
+            .collect()
+    } else {
+        polys.iter().map(|rings| simplify_rings(rings, tolerance_m)).collect()
     }
 }
 
