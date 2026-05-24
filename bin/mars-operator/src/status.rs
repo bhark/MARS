@@ -56,7 +56,7 @@ pub(crate) struct StatusInputs<'a> {
     pub(crate) children_message: &'a str,
     pub(crate) compiler_ready: bool,
     pub(crate) runtime_ready: bool,
-    pub(crate) degraded: Option<&'a str>,
+    pub(crate) degraded: Option<Degraded<'a>>,
     /// Conditions from the live CR's status (if any). Used so `compute`
     /// preserves `last_transition_time` across reconciles that re-assert the
     /// same status value, per K8s convention.
@@ -121,6 +121,33 @@ pub(crate) struct ObservedDefinition<'a> {
     pub(crate) revision: &'a str,
 }
 
+/// A degraded condition carries both a typed reason and a human message.
+/// The reason vocabulary is small and stable; consumers (alerts, ArgoCD)
+/// route off it without parsing the message.
+#[derive(Clone, Copy)]
+pub(crate) struct Degraded<'a> {
+    pub(crate) reason: DegradedReason,
+    pub(crate) message: &'a str,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum DegradedReason {
+    /// runtime.replicas > 1 with fs-store + RWO PVC.
+    ArtifactStoreAccessMode,
+    /// desired PVC storage differs from the live PVC; PVCs are
+    /// create-only in v1 and Kubernetes blocks shrinks outright.
+    PvcImmutable,
+}
+
+impl DegradedReason {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::ArtifactStoreAccessMode => "ArtifactStoreAccessMode",
+            Self::PvcImmutable => "PvcImmutable",
+        }
+    }
+}
+
 pub(crate) fn compute(inputs: StatusInputs<'_>) -> MarsServiceStatus {
     let mut conditions = Vec::new();
     conditions.push(resolution_condition("CatalogResolved", inputs.catalog));
@@ -170,15 +197,14 @@ pub(crate) fn compute(inputs: StatusInputs<'_>) -> MarsServiceStatus {
             "runtime rolling out"
         },
     ));
-    let degraded_msg = inputs.degraded.unwrap_or("");
+    let (degraded_reason, degraded_msg) = match inputs.degraded {
+        Some(d) => (d.reason.as_str(), d.message),
+        None => ("Healthy", ""),
+    };
     conditions.push(condition(
         "Degraded",
         inputs.degraded.is_some(),
-        if inputs.degraded.is_some() {
-            "Violation"
-        } else {
-            "Healthy"
-        },
+        degraded_reason,
         degraded_msg,
     ));
 

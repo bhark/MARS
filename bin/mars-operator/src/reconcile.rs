@@ -25,7 +25,7 @@ use crate::metrics::Metrics;
 use crate::owner::owner_reference;
 use crate::poller::PollerManager;
 use crate::reconcile::children_plan::ChildrenPlan;
-use crate::status::{self, ObservedDefinition, Resolution, ResolutionReason, StatusInputs};
+use crate::status::{self, Degraded, DegradedReason, ObservedDefinition, Resolution, ResolutionReason, StatusInputs};
 
 pub(crate) struct Ctx {
     pub(crate) client: kube::Client,
@@ -157,7 +157,10 @@ async fn reconcile_inner(cr: Arc<MarsService>, ctx: Arc<Ctx>) -> Result<Action> 
             children_message: "skipped: degraded",
             compiler_ready: false,
             runtime_ready: false,
-            degraded: Some(&reason),
+            degraded: Some(Degraded {
+                reason: DegradedReason::ArtifactStoreAccessMode,
+                message: &reason,
+            }),
             prev_conditions: prior_conditions(&cr),
         });
         apply::patch_status(&ctx, &svc_name, &ns, status_body).await?;
@@ -195,6 +198,9 @@ async fn reconcile_inner(cr: Arc<MarsService>, ctx: Arc<Ctx>) -> Result<Action> 
     let compiler_ready = compiler_dep.as_ref().map(status::deployment_ready).unwrap_or(false);
     let runtime_ready = runtime_dep.as_ref().map(status::deployment_ready).unwrap_or(false);
 
+    let pvc_drift = detect_pvc_drift(&ctx, &ns, &svc_name, &cr).await?;
+    let pvc_drift_msg = pvc_drift.as_deref();
+
     let status_body = status::compute(StatusInputs {
         observed_generation: generation,
         catalog: Resolution::Resolved,
@@ -207,7 +213,10 @@ async fn reconcile_inner(cr: Arc<MarsService>, ctx: Arc<Ctx>) -> Result<Action> 
         children_message: "all children applied",
         compiler_ready,
         runtime_ready,
-        degraded: None,
+        degraded: pvc_drift_msg.map(|message| Degraded {
+            reason: DegradedReason::PvcImmutable,
+            message,
+        }),
         prev_conditions: prior_conditions(&cr),
     });
     apply::patch_status(&ctx, &svc_name, &ns, status_body).await?;
@@ -256,6 +265,56 @@ fn detect_fs_store(effective_cfg: &JsonValue) -> bool {
         .and_then(|s| s.get("type"))
         .and_then(|v| v.as_str())
         == Some("fs")
+}
+
+/// Compare desired PVC storage requests against the live PVCs. PVCs are
+/// `apply::pvc` create-only in v1 (and Kubernetes outright rejects shrinks),
+/// so a `compiler.storage.cacheSize` / `workSize` bump otherwise silently
+/// no-ops. Surface the drift on the Degraded condition with a remediation
+/// hint instead.
+async fn detect_pvc_drift(ctx: &Ctx, ns: &str, svc_name: &str, cr: &MarsService) -> Result<Option<String>> {
+    use k8s_openapi::api::core::v1::PersistentVolumeClaim;
+    let api: Api<PersistentVolumeClaim> = Api::namespaced(ctx.client.clone(), ns);
+    let cache_observed = api.get_opt(&labels::compiler_cache_pvc_name(svc_name)).await?;
+    let work_observed = api.get_opt(&labels::compiler_work_pvc_name(svc_name)).await?;
+    Ok(pvc_drift_message(
+        &[
+            ("cacheSize", &cr.spec.compiler.storage.cache_size, cache_observed.as_ref()),
+            ("workSize", &cr.spec.compiler.storage.work_size, work_observed.as_ref()),
+        ],
+    ))
+}
+
+/// Pure drift comparator. Returns a single combined message when any of the
+/// (field, desired, live) tuples disagree, or `None` when every live PVC's
+/// `spec.resources.requests.storage` matches the desired Quantity (or the
+/// PVC does not yet exist - first reconcile).
+pub(crate) fn pvc_drift_message(
+    pvcs: &[(&str, &String, Option<&k8s_openapi::api::core::v1::PersistentVolumeClaim>)],
+) -> Option<String> {
+    let mut drifts = Vec::new();
+    for (field, desired, observed) in pvcs {
+        let Some(live) = observed else { continue };
+        let live_size = live
+            .spec
+            .as_ref()
+            .and_then(|s| s.resources.as_ref())
+            .and_then(|r| r.requests.as_ref())
+            .and_then(|m| m.get("storage"))
+            .map(|q| q.0.as_str())
+            .unwrap_or("");
+        if live_size != desired.as_str() {
+            drifts.push(format!("{field}: current={live_size}, desired={desired}"));
+        }
+    }
+    if drifts.is_empty() {
+        None
+    } else {
+        Some(format!(
+            "PVC storage is immutable in Kubernetes. To resize, delete the PVC (data loss) or recreate the MarsService. {}",
+            drifts.join("; ")
+        ))
+    }
 }
 
 /// fs store + multi-replica runtime requires RWX access. The operator owns
