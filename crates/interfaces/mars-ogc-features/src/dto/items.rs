@@ -1,7 +1,7 @@
 //! GeoJSON FeatureCollection envelope metadata.
 //!
 //! The body of the items response is streamed by the encoder
-//! (`mars_wfs::encode::geojson::write_feature_collection_geojson`). This
+//! (`mars_feature_encode::geojson::write_feature_collection_geojson`). This
 //! module exists for the typed metadata fields - `numberMatched`,
 //! `numberReturned`, `links` - that callers may need to manipulate
 //! independently of the on-wire byte stream (e.g. for paging-link

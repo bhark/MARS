@@ -19,7 +19,7 @@ mars-expr       = { workspace = true }
 mars-features   = { workspace = true }
 mars-source     = { workspace = true }
 mars-proj       = { workspace = true }
-mars-wfs        = { workspace = true }
+mars-feature-encode = { workspace = true }
 mars-ogc-common = { workspace = true }
 mars-ows-common = { workspace = true }
 serde           = { workspace = true, features = ["derive"] }
