@@ -22,6 +22,7 @@ use mars_types::CrsCode;
 pub(crate) mod flatgeobuf;
 pub(crate) mod geojson;
 pub(crate) mod geopackage;
+pub(crate) mod geoparquet;
 pub(crate) mod shapefile;
 
 use crate::BindingPlan;
@@ -78,6 +79,7 @@ impl Registry {
         r.decoders.push(Box::new(geojson::GeoJsonDecoder));
         r.decoders.push(Box::new(shapefile::ShapefileDecoder));
         r.decoders.push(Box::new(geopackage::GeoPackageDecoder));
+        r.decoders.push(Box::new(geoparquet::GeoParquetDecoder));
         r
     }
 

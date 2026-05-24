@@ -37,6 +37,12 @@ pub enum VectorFileFormat {
     /// it, then iterates the configured feature table emitting OGC WKB +
     /// attribute rows.
     GeoPackage,
+    /// OGC GeoParquet 1.x (`.parquet`). Apache Parquet with a GeoArrow
+    /// metadata key declaring per-column geometry encoding (WKB).
+    /// Cloud-native columnar; the adapter exploits row-group statistics
+    /// to skip work but does not push spatial predicates today (the
+    /// port-level binding carries no per-call bbox).
+    GeoParquet,
 }
 
 /// Source binding for a layer. Points at one of the configured

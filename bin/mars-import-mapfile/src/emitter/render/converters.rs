@@ -213,6 +213,7 @@ pub(super) fn parse_vectorfile_format(s: &str) -> VectorFileFormat {
         "geo_json" => VectorFileFormat::GeoJson,
         "shapefile" => VectorFileFormat::Shapefile,
         "geo_package" => VectorFileFormat::GeoPackage,
+        "geo_parquet" => VectorFileFormat::GeoParquet,
         other => {
             warn!(format = %other, "unknown vectorfile format from importer; defaulting to geo_json");
             VectorFileFormat::GeoJson

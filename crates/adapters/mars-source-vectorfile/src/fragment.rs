@@ -128,6 +128,7 @@ fn parse_format(s: &str) -> Result<VectorFileFormat, FragmentError> {
         "geo_json" | "geojson" | "json" => Ok(VectorFileFormat::GeoJson),
         "shapefile" | "shp" | "shz" => Ok(VectorFileFormat::Shapefile),
         "geo_package" | "geopackage" | "gpkg" => Ok(VectorFileFormat::GeoPackage),
+        "geo_parquet" | "geoparquet" | "parquet" => Ok(VectorFileFormat::GeoParquet),
         other => Err(FragmentError::UnknownFormat(other.to_string())),
     }
 }
@@ -149,6 +150,7 @@ fn infer_from_extension(uri: &str) -> Option<VectorFileFormat> {
         "fgb" => Some(VectorFileFormat::FlatGeobuf),
         "geojson" | "json" => Some(VectorFileFormat::GeoJson),
         "gpkg" => Some(VectorFileFormat::GeoPackage),
+        "parquet" | "geoparquet" => Some(VectorFileFormat::GeoParquet),
         // raw .shp surfaces as shapefile so the downstream archive check
         // can return UnsupportedRawShapefile with a precise message.
         "shp" => Some(VectorFileFormat::Shapefile),

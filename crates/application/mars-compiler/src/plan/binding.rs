@@ -67,6 +67,7 @@ pub(super) fn resolve_binding_source(binding: &SourceBinding) -> Result<(String,
                 mars_config::VectorFileFormat::GeoJson => "geo_json",
                 mars_config::VectorFileFormat::Shapefile => "shapefile",
                 mars_config::VectorFileFormat::GeoPackage => "geo_package",
+                mars_config::VectorFileFormat::GeoParquet => "geo_parquet",
             };
             let locator = format!("{uri}#format={fmt_tok}&source_crs={}", source_crs.as_str());
             // BindingId must be path-safe; hash the locator so URIs with colons /

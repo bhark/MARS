@@ -1,10 +1,11 @@
 //! Object-store-backed adapter for `mars-source`.
 //!
-//! Pulls vector-file payloads (FlatGeobuf, GeoJSON, zipped Shapefile)
-//! from any object_store scheme (`s3://`, `gs://`, `file://`, `https://`),
-//! caches them on disk keyed by `(uri, etag)`, decodes them through a
-//! pluggable [`decoder`] registry, and reprojects every row's geometry
-//! from the per-binding `source_crs` to the configured `Source.native_crs`.
+//! Pulls vector-file payloads (FlatGeobuf, GeoJSON, zipped Shapefile,
+//! GeoPackage, GeoParquet) from any object_store scheme (`s3://`, `gs://`,
+//! `file://`, `https://`), caches them on disk keyed by `(uri, etag)`,
+//! decodes them through a pluggable [`decoder`] registry, and reprojects
+//! every row's geometry from the per-binding `source_crs` to the
+//! configured `Source.native_crs`.
 //!
 //! Snapshot-only: this adapter intentionally does not implement
 //! `ChangeFeed`. Vector-file bindings are refreshed by re-running the

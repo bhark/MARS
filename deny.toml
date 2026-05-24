@@ -14,7 +14,13 @@ version = 2
 # warning under the v2 defaults.
 yanked       = "deny"
 unmaintained = "all"
-ignore       = []
+ignore       = [
+    # paste 1.0.15 is unmaintained (RUSTSEC-2024-0436); pulled in by parquet
+    # 58 -> the GeoParquet reader path. No CVE attached - author retired the
+    # crate. Upstream parquet has not switched to `pastey` yet. Revisit on
+    # the next parquet bump.
+    "RUSTSEC-2024-0436",
+]
 
 [licenses]
 version = 2

@@ -7,7 +7,7 @@ repository.workspace   = true
 authors.workspace      = true
 publish.workspace      = true
 rust-version.workspace = true
-description = "Object-store-backed vector-file adapter for mars-source. Pure-Rust decoders for FlatGeobuf, GeoJSON, and zipped Shapefile, with on-disk cache, etag change feed, and per-binding CRS reprojection."
+description = "Object-store-backed vector-file adapter for mars-source. Pure-Rust decoders for FlatGeobuf, GeoJSON, zipped Shapefile, GeoPackage, and GeoParquet, with on-disk cache, etag change feed, and per-binding CRS reprojection."
 
 [lints]
 workspace = true
@@ -19,6 +19,8 @@ mars-expr     = { workspace = true }
 mars-config   = { workspace = true }
 mars-proj     = { workspace = true }
 
+arrow-array   = { workspace = true }
+arrow-schema  = { workspace = true }
 async-trait   = { workspace = true }
 bytes         = { workspace = true }
 fallible-streaming-iterator = { workspace = true }
@@ -26,10 +28,14 @@ flatgeobuf    = { workspace = true }
 futures-core  = { workspace = true }
 geo-types     = { workspace = true }
 futures-util  = { workspace = true }
+geoarrow-array = { workspace = true }
+geoarrow-schema = { workspace = true }
+geoparquet    = { workspace = true }
 geozero       = { workspace = true }
 hashlink      = { workspace = true }
 object_store  = { workspace = true }
 parking_lot   = { workspace = true }
+parquet       = { workspace = true }
 rand          = { workspace = true }
 rusqlite      = { workspace = true }
 serde         = { workspace = true }

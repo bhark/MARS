@@ -2,6 +2,8 @@
 //! via `#[path = "common/mod.rs"] mod common;` to avoid the implicit-mod
 //! unused-warning issue when individual fns aren't called by every file.
 
+#![allow(dead_code)]
+
 use std::sync::Arc;
 
 use bytes::Bytes;
@@ -85,6 +87,7 @@ pub(crate) fn binding_for(
         VectorFileFormat::GeoJson => "geo_json",
         VectorFileFormat::Shapefile => "shapefile",
         VectorFileFormat::GeoPackage => "geo_package",
+        VectorFileFormat::GeoParquet => "geo_parquet",
     };
     let from = format!("{}{}#format={}&source_crs={}", server.uri(), path, fmt_tag, source_crs);
     SourceBinding::new(
