@@ -30,7 +30,7 @@ pub(crate) fn draw(
     } else {
         None
     };
-    let path = offset_path.as_ref().unwrap_or(tsk_path);
+    let path: &tiny_skia::Path = offset_path.as_ref().map(|p| p.as_path()).unwrap_or(tsk_path);
 
     match (stroke.dash.as_deref(), stroke.dash_colors.as_deref()) {
         // per-segment colour cycle: render one pass per colour, distributing
