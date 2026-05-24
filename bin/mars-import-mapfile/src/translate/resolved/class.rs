@@ -30,7 +30,7 @@ pub(crate) struct ResolvedClass {
     pub style_type: String,
     pub style_name: String,
     /// One [`SinglePass`] per parsed STYLE block, in declared order. Length
-    /// 1 emits a single named [`StyleDef`] entry; length 2+ emits a
+    /// 1 emits a single named `StyleDef` entry; length 2+ emits a
     /// `ClassStyleAttach::Passes` inline on the class.
     pub passes: Vec<SinglePass>,
     pub label: Option<ResolvedLabel>,

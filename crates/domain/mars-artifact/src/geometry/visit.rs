@@ -28,8 +28,9 @@ pub trait GeomVisitor {
     fn end_part(&mut self);
 }
 
-/// Visitor counterpart of [`decode_one_geom`]. Decodes the same wire format
-/// but emits visitor events instead of materialising a [`GeomKind`]. Generic
+/// Visitor counterpart of [`super::decode::decode_one_geom`]. Decodes the
+/// same wire format but emits visitor events instead of materialising a
+/// [`super::GeomKind`]. Generic
 /// over the visitor so the inner varint loop monomorphises per impl - using
 /// `&mut dyn GeomVisitor` here would erase the dispatch and undo the win.
 pub fn visit_one_geom<V: GeomVisitor>(

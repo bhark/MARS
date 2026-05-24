@@ -6,7 +6,7 @@
 //! `enable_get_feature_info`, we resolve the same `(binding, level)` the
 //! render path would, expand the click into a 1-pixel bbox in the binding's
 //! native CRS, query the page R-tree, and look up attribute rows by
-//! feature_id via [`mars_artifact::ArtifactReader::attributes_by_feature_id`].
+//! slot via [`mars_artifact::ArtifactReader::attributes_by_slot`].
 //!
 //! the hit set uses the spatial index's bbox criterion. point-in-polygon
 //! refinement against decoded geometry is a follow-up; for v1 the bbox-only

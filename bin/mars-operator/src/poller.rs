@@ -3,8 +3,9 @@
 //! [`PollerManager`] owns one background tokio task per `MarsService` CR-UID
 //! whose `DefinitionSpec` requires polling (`gitRef` / `s3Ref`). The task
 //! drives the adapter's [`DefinitionSource::watch`] stream and forwards every
-//! [`Change`] event into a `tokio::sync::mpsc::Sender<ReconcileTrigger>` the
-//! controller fans into `Controller::reconcile_on`.
+//! [`mars_definition_source::Change`] event into a
+//! `tokio::sync::mpsc::Sender<ReconcileTrigger>` the controller fans into
+//! `Controller::reconcile_on`.
 //!
 //! Lifecycle rules:
 //! * `register` is idempotent. Called on every reconcile pass.

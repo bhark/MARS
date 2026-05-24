@@ -6,7 +6,7 @@
 //! per-binding scratch dir. Subsequent rows for an already-spilled page
 //! are appended directly to its file. On page completion, the file is
 //! drained back into a `Vec<KeyedRow>` and passed to the unchanged
-//! [`crate::render::flush_one_page`] path. The dir is removed on drop.
+//! `crate::render::flush::flush_one_page` path. The dir is removed on drop.
 //!
 //! Format: per file, a 4-byte magic `b"MSPL"` and a u16 version, followed
 //! by length-implicit row records. Each record is a 1-byte kind tag

@@ -94,7 +94,7 @@ struct State {
 }
 
 impl OciDefinitionSource {
-    /// Build the adapter. `registry` is the host[:port] (no scheme; https is
+    /// Build the adapter. `registry` is the `host[:port]` (no scheme; https is
     /// always used unless `plain_http` is set via [`OciAuth`]). `repository`
     /// is the path component (e.g. `dagi/config`). `reference` is a tag
     /// (`v1.2.3`, `latest`) or a digest (`sha256:...`). `interval = None`

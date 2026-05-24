@@ -5,9 +5,9 @@
 //!   and         := not ( AND not )*
 //!   not         := NOT not | predicate
 //!   predicate   := additive postfix?
-//!   postfix     := IS [NOT] NULL
-//!                | [NOT] IN '(' literal_list ')'
-//!                | [NOT] LIKE string
+//!   postfix     := IS \[NOT\] NULL
+//!                | \[NOT\] IN '(' literal_list ')'
+//!                | \[NOT\] LIKE string
 //!                | ('~' | '~*') string
 //!                | cmp_op additive
 //!   additive    := multiplicative ( ('+'|'-') multiplicative )*

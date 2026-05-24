@@ -17,7 +17,7 @@ use std::fmt;
 pub struct PublicUrl {
     /// `http` or `https`.
     pub scheme: String,
-    /// Host[:port]. No scheme, no path.
+    /// `Host[:port]`. No scheme, no path.
     pub host: String,
     /// Optional path prefix the ingress mounts MARS under. Empty or starts
     /// with `/`. No trailing `/`. Use [`PublicUrl::new`] to construct so the

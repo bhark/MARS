@@ -61,8 +61,8 @@ pub struct BindingPlan {
     /// Per-binding adapter-side DSN override. Postgis-only;
     /// vector-file bindings always set this to `None`. When set, the
     /// adapter routes this binding's snapshot/rebuild queries to the
-    /// override DSN's pool. Mirrors
-    /// [`mars_config::SourceBinding::dsn`].
+    /// override DSN's pool. Mirrors the per-binding `dsn` override on
+    /// `mars_config::SourceBinding`.
     pub dsn: Option<String>,
     /// Per-binding dimension projections lifted from the owning layer's
     /// `dimensions:` config. Adapters fold these into the SELECT so each

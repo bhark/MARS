@@ -35,7 +35,7 @@ pub(crate) struct ParsedGetMap {
 }
 
 /// Option-heavy GetFeatureInfo shape produced by
-/// [`crate::parse::get_feature_info`].
+/// [`crate::parse::parse_get_feature_info`].
 #[derive(Debug, Default, Clone)]
 pub(crate) struct ParsedGetFeatureInfo {
     pub viewport: ParsedViewport,
@@ -47,7 +47,7 @@ pub(crate) struct ParsedGetFeatureInfo {
 }
 
 /// Option-heavy GetLegendGraphic shape produced by
-/// [`crate::parse::get_legend`].
+/// [`crate::parse::parse_get_legend_graphic`].
 #[derive(Debug, Default, Clone)]
 pub(crate) struct ParsedGetLegend {
     pub layer: Option<String>,

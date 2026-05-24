@@ -4,7 +4,7 @@
 //! - logic: AND/OR/NOT (also && / || / !)
 //! - cmp: `=`, `!=`, `<>`, `<`, `<=`, `>`, `>=` and the MapServer keyword
 //!   aliases eq / ne / lt / le / gt / ge
-//! - postfix predicates: IN (..), NOT IN (..), LIKE 'pat', IS [NOT] NULL,
+//! - postfix predicates: IN (..), NOT IN (..), LIKE 'pat', IS \[NOT\] NULL,
 //!   regex `~` / `~*` (and the `=~` alias), pattern as `'str'` or `/pat/[i]`
 //! - arithmetic: `+`, `-`, `*`, `/`, `%` with sql-style precedence
 //! - function calls against `mars_expr::functions` (length, upper, lower, abs,

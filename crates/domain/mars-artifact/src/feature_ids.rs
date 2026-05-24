@@ -7,8 +7,8 @@
 //! - Body, dispatched on kind:
 //!     - I64    : `count * 8` bytes, fixed-stride i64 little-endian.
 //!     - Uuid   : `count * 16` bytes, raw rfc 4122 byte form.
-//!     - String : `(count + 1) * 4` bytes of u32 offsets (offsets[i] is the
-//!       start of slot `i`'s utf-8 bytes, offsets[count] is the end of the
+//!     - String : `(count + 1) * 4` bytes of u32 offsets (`offsets[i]` is the
+//!       start of slot `i`'s utf-8 bytes, `offsets[count]` is the end of the
 //!       blob) followed by the concatenated utf-8 bytes.
 //!
 //! Determinism: identical (kind, ids) inputs produce byte-identical output.

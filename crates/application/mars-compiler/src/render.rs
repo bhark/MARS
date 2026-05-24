@@ -42,9 +42,9 @@ use mars_types::{BindingMetadata, LayerSidecarEntry, PageEntry};
 /// unchanged.
 #[derive(Debug, Default)]
 pub struct RebuildOutcome {
-    /// Pages whose content was rewritten this cycle. Keyed by [`PageKey`]
-    /// via [`PageEntry::key`]; callers replace any entry in the prior
-    /// manifest with the same key.
+    /// Pages whose content was rewritten this cycle. Keyed by
+    /// [`mars_types::PageKey`] via [`PageEntry::key`]; callers replace any
+    /// entry in the prior manifest with the same key.
     pub replacement_pages: Vec<PageEntry>,
     /// Pages that became empty after the rebuild and should be dropped
     /// from the manifest. A missing page is a missing page;

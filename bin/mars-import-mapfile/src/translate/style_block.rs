@@ -4,7 +4,7 @@
 //! [`StyleBlock`]. Each parsed block becomes one emitted [`SinglePass`] via
 //! [`style_block_to_pass`]; the class-level emitter chooses between a
 //! single-pass `Ref` and a multi-pass `Passes` attach. Class-level dedup of
-//! the emitted single-pass [`StyleDef`] uses [`canonical_signature`].
+//! the emitted single-pass `StyleDef` uses [`canonical_signature`].
 
 use std::collections::HashMap;
 
@@ -56,7 +56,7 @@ pub(crate) struct StyleBlock {
     pub(crate) size_attribute: Option<String>,
     /// STYLE.OPACITY <0..100> -> style-wide alpha in [0.0, 1.0].
     pub(crate) opacity: Option<f32>,
-    /// STYLE.OFFSET <x> [<y>] -> perpendicular stroke offset in pixels.
+    /// STYLE.OFFSET `<x> [<y>]` -> perpendicular stroke offset in pixels.
     /// mapserver passes (offset_px, -99) for parallel double-strokes; we
     /// honour the first arg as the perpendicular offset.
     pub(crate) offset_px: Option<f32>,
@@ -220,7 +220,7 @@ pub(crate) fn parse_style_block(body: &[Token]) -> StyleBlock {
 }
 
 /// Per-block resolution result: one parsed [`StyleBlock`] lowered into the
-/// shape a single [`StyleDef`] (or one entry of a `passes:` list) needs. The
+/// shape a single `StyleDef` (or one entry of a `passes:` list) needs. The
 /// `unimplemented` bag carries directive names that survived parsing but were
 /// dropped during symbol resolution; `resolve_class` merges it (alongside the
 /// parser-side `StyleBlock.unimplemented`) into the class-level bag.

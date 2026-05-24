@@ -9,8 +9,8 @@
 //!
 //! invariants - "no trailing slash on the stored base" and "leading
 //! slashes on child suffixes collapse to one" - are owned by the
-//! constructor and [`Self::join`] so concatenation is uniform across
-//! call sites.
+//! constructor and [`ProtocolBase::join`] so concatenation is uniform
+//! across call sites.
 
 /// resolved within-protocol base URL. carries a fully-qualified protocol
 /// base (`https://host/ogc/styles`) or the empty string for relative URLs;

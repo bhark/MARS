@@ -1,6 +1,6 @@
 //! Manifest-bound image registry: decoded RGBA bitmaps keyed by name,
-//! refreshed atomically alongside the rest of [`RuntimeState`] on each
-//! manifest swap.
+//! refreshed atomically alongside the rest of [`crate::state::RuntimeState`]
+//! on each manifest swap.
 //!
 //! Lives in mars-runtime (not in the renderer adapter) because the lifetime
 //! is owned by manifest swaps. The renderer holds an `Arc<dyn ImageRegistry>`

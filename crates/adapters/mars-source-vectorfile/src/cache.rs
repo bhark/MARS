@@ -64,7 +64,7 @@ impl CacheState {
 }
 
 /// Identifies a cache entry by its on-disk path components. mirrors the
-/// three segments produced by [`DiskCache::entry_path`] so an evicted
+/// three segments produced by `DiskCache::entry_path` so an evicted
 /// key maps back to a unique file without re-hashing the original uri.
 #[derive(Debug, Clone, Hash, Eq, PartialEq)]
 struct EntryKey {

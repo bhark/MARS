@@ -65,7 +65,7 @@ fn validate_dimensions(layer: &Layer) -> Result<(), ConfigError> {
 
 /// raster coherence: kind == "raster" iff raster: is set. raster layers may
 /// not carry vector sources/classes/label. raster spec must be well-formed
-/// (opacity in [0,1], non-empty locator, positive tile size).
+/// (opacity in 0..=1, non-empty locator, positive tile size).
 fn validate_kind_raster_coherence(layer: &Layer) -> Result<(), ConfigError> {
     let is_raster_kind = layer.kind.as_str() == "raster";
     match (is_raster_kind, layer.raster.as_ref()) {

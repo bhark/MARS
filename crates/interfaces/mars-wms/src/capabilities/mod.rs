@@ -322,7 +322,7 @@ pub(super) struct StyleAd {
 /// Derive the advertised class-name list for a layer. Empty class names get
 /// a stable `class-{idx}` fallback so capabilities, `STYLES=` validation,
 /// and LegendURL all reference the same identifier. Single source of truth
-/// shared by [`WmsConfig::from_config`] and [`style_advertisements`].
+/// shared by [`crate::WmsConfig::from_config`] and [`style_advertisements`].
 pub(crate) fn derive_class_names(layer: &mars_config::Layer) -> Vec<String> {
     layer
         .classes
@@ -418,7 +418,7 @@ fn split_group_path(path: &str) -> Vec<&str> {
     path.split('/').map(str::trim).filter(|s| !s.is_empty()).collect()
 }
 
-/// Build a [`LayerNode`] tree where each [`Layer.group`] path inserts the
+/// Build a [`LayerNode`] tree where each `Layer.group` path inserts the
 /// layer as a leaf at the resolved depth. Layers without a group hang off
 /// the root.
 pub(super) fn build_layer_tree<'a>(layers: &'a [mars_config::Layer]) -> LayerNode<'a> {

@@ -397,7 +397,7 @@ impl Metrics {
     /// constants in [`render_stage`] so label cardinality stays bounded.
     ///
     /// Under the `bench` feature an additional `case` label is attached,
-    /// drawn from [`bench_case::current`] (tokio task-local) with a
+    /// drawn from `bench_case::current` (tokio task-local) with a
     /// thread-local fallback for observations made on the rayon pool.
     /// Unset case resolves to `"default"`.
     pub fn observe_render_stage(&self, stage: &str, duration: Duration) {

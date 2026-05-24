@@ -105,7 +105,7 @@ pub struct Compiler {
     /// in [`Self::run_cycle_once`]. Hydrated lazily on first observation
     /// per binding from `prior.bindings[*].cycles_since_reconcile`, so the
     /// cadence survives leader handover / process restart; written back
-    /// into each cycle's manifest via [`stages::cycle::merge`].
+    /// into each cycle's manifest via `stages::cycle::merge`.
     ///
     /// `parking_lot::Mutex` rather than `tokio::sync::RwLock`: the
     /// critical section is purely sync (no `.await` under the guard) and

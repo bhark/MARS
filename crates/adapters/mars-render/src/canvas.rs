@@ -8,7 +8,7 @@ pub(crate) fn colour_to_tsk(c: Colour) -> Color {
     Color::from_rgba8(c.r, c.g, c.b, c.a)
 }
 
-/// returns `c` with alpha multiplied by `scale` (clamped to [0,1]). used to
+/// returns `c` with alpha multiplied by `scale` (clamped to 0..=1). used to
 /// emulate AGG sub-pixel stroke widths: a width of 0.15 renders as a 1px
 /// stroke at 15% alpha rather than a full-intensity 1px line.
 pub(crate) fn scaled_alpha(c: Colour, scale: f32) -> Color {
@@ -17,7 +17,7 @@ pub(crate) fn scaled_alpha(c: Colour, scale: f32) -> Color {
     Color::from_rgba8(c.r, c.g, c.b, a)
 }
 
-/// returns `c` with alpha multiplied by `scale` (clamped to [0,1]). same idea
+/// returns `c` with alpha multiplied by `scale` (clamped to 0..=1). same idea
 /// as `scaled_alpha` but yields a `Colour` so callers can re-thread the
 /// result through `FillPaint::Hatch::colour` or further-scaled paths.
 pub(crate) fn scaled_alpha_colour(c: Colour, scale: f32) -> Colour {

@@ -5,7 +5,7 @@
 //! `(ascent + descent) * line_spacing`.
 //!
 //! every line is shaped via [`crate::measure`] exactly once. block-level
-//! metrics agree with [`crate::TextMetrics`]: `advance_x` is the widest
+//! metrics agree with [`crate::ShapedRun`]: `advance_x` is the widest
 //! line, `ascent` is the first line's ascent above the block origin, and
 //! `descent` covers every subsequent line down to the last baseline + its
 //! descent. that contract keeps the runtime collision pass and the

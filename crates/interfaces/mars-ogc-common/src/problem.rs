@@ -1,5 +1,5 @@
 //! Shared scaffolding for RFC 7807 `application/problem+json` type URIs across
-//! the OGC API family error enums. The [`problem_type_uris!`] macro emits one
+//! the OGC API family error enums. The `problem_type_uris!` macro emits one
 //! private const per (name, slug) pair plus a `type_uri` inherent method on
 //! the error enum, eliminating the boilerplate that each interface crate would
 //! otherwise repeat.

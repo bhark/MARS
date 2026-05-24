@@ -185,7 +185,7 @@ pub(crate) struct AzureRef {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct OciRef {
-    /// Registry host[:port] without a scheme.
+    /// Registry `host[:port]` without a scheme.
     pub(crate) registry: String,
     /// Repository path (e.g. `org/mars-defs`).
     pub(crate) repository: String,

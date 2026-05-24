@@ -1,7 +1,7 @@
-//! [`BootstrapPlan`] orchestrator. walks the validated [`Config`], dedups
-//! [`BindingPlan`]s by their resolved [`BindingId`], and emits one
-//! [`LayerPlan`] per `(layer_id, binding_id)` pair. raster layers are
-//! lifted to metadata-only [`RasterLayerEntry`] rows in one pass.
+//! `BootstrapPlan` orchestrator. walks the validated `Config`, dedups
+//! `BindingPlan`s by their resolved `BindingId`, and emits one
+//! `LayerPlan` per `(layer_id, binding_id)` pair. raster layers are
+//! lifted to metadata-only `RasterLayerEntry` rows in one pass.
 
 use mars_config::{Config, SourceId};
 use mars_types::RasterLayerEntry;

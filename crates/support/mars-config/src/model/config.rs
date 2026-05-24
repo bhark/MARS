@@ -167,7 +167,7 @@ impl RenderDefinition {
 
     /// Validate the render-side fields and resolve derived state (band
     /// routing) on the layers. Excludes any check that depends on a `Source`
-    /// catalog - those run on the composed [`Config`] via [`crate::validate`].
+    /// catalog - those run on the composed [`Config`] via [`crate::validate()`].
     pub fn validate(&mut self) -> Result<(), ConfigError> {
         crate::validate::validate_render_definition(self)
     }
@@ -186,7 +186,7 @@ impl Deployment {
 
     /// Validate the deployment-side fields. Excludes any check that depends
     /// on the render definition (layers, styles, scales) - those run on the
-    /// composed [`Config`] via [`crate::validate`].
+    /// composed [`Config`] via [`crate::validate()`].
     pub fn validate(&self) -> Result<(), ConfigError> {
         crate::validate::validate_deployment(self)
     }

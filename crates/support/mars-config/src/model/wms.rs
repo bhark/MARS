@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 
 /// `(name, href)` pair for `<AuthorityURL>` elements. Used at both the
 /// service/root-layer scope (via [`ServiceWms::authorities`]) and per-layer
-/// scope (via [`LayerWms::authorities`]).
+/// scope (via [`super::LayerOws::authorities`]).
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct AuthorityRef {

@@ -1,4 +1,4 @@
-//! GetMap resolver. Lowers a [`super::ParsedGetMap`] into a validated
+//! GetMap resolver. Lowers a [`crate::parse::ParsedGetMap`] into a validated
 //! [`ResolvedGetMap`] carrying a [`mars_runtime::RenderPlan`]. WMS 1.3.0 and
 //! OGC API - Maps funnel into the same `Runtime::render` call after this
 //! resolver, so the per-field rules here MUST mirror

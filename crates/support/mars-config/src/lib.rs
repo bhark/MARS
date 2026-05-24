@@ -11,7 +11,7 @@
 //! boundary where it belongs. CUE module dirs are dispatched at the bin
 //! layer via `mars-config-cue`.
 //!
-//! [`validate`] then performs cross-cutting checks that exceed serde's reach:
+//! [`validate()`] then performs cross-cutting checks that exceed serde's reach:
 //! style refs resolve, source bindings reference known scale bands, and
 //! every class `when:` string parses via [`mars_expr::parse`].
 
