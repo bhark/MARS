@@ -30,7 +30,7 @@ jobs:
     steps:
       - id: set
         run: |
-          echo 'targets=[{"target":"x86_64-unknown-linux-gnu","runner":"ubuntu-22.04"},{"target":"aarch64-unknown-linux-gnu","runner":"ubuntu-22.04-arm"}]' >> "$GITHUB_OUTPUT"
+          echo 'targets=[{"target":"x86_64-unknown-linux-gnu","runner":"ubuntu-22.04","os":"linux"},{"target":"aarch64-unknown-linux-gnu","runner":"ubuntu-22.04-arm","os":"linux"},{"target":"x86_64-apple-darwin","runner":"macos-13","os":"macos"},{"target":"aarch64-apple-darwin","runner":"macos-14","os":"macos"}]' >> "$GITHUB_OUTPUT"
 
   # build the release binaries up front, exactly once, and upload them as
   # an artifact. downstream jobs (verify-e2e, binary, container) pull from
@@ -53,10 +53,15 @@ jobs:
       - uses: Swatinem/rust-cache@23869a5bd66c73db3c0ac40331f3206eb23791dc # v2.9.1
         with:
           shared-key: release-${{ matrix.target }}
-      - name: install proj build deps
+      - name: install proj build deps (linux)
+        if: matrix.os == 'linux'
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq build-essential clang cmake pkg-config libsqlite3-dev sqlite3
+      - name: install proj build deps (macos)
+        if: matrix.os == 'macos'
+        run: |
+          brew install proj cmake pkg-config sqlite
       - uses: taiki-e/install-action@f48d2f8ba2b452934c948b7be1a768079c3632ff # v2.79.6
         with:
           tool: cargo-edit
