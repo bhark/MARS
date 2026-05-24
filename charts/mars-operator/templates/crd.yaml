@@ -1582,7 +1582,7 @@ spec:
                         description: Tag (`v1`, `latest`) or digest (`sha256:...`).
                         type: string
                       registry:
-                        description: Registry host[:port] without a scheme.
+                        description: Registry `host[:port]` without a scheme.
                         type: string
                       repository:
                         description: Repository path (e.g. `org/mars-defs`).
