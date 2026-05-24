@@ -258,7 +258,7 @@ pub async fn handle_ogc_features_items(
         };
 
         let started = std::time::Instant::now();
-        let page = match feature_source.query_items(&binding, &resolved.query).await {
+        let mut page = match feature_source.query_items(&binding, &resolved.query).await {
             Ok(p) => p,
             Err(e) => {
                 tracing::error!(error = %e, "ogc_features query_items failed");
@@ -271,6 +271,14 @@ pub async fn handle_ogc_features_items(
             }
         };
         let _query_duration = started.elapsed();
+
+        // numberMatched is opt-in: extra COUNT(*) round-trip per request
+        if state.ogc_features_cfg.count_matched {
+            match feature_source.count_matched(&binding, &resolved.query.filter).await {
+                Ok(total) => page.matched_total = total,
+                Err(e) => tracing::warn!(error = %e, "ogc_features count_matched failed; omitting numberMatched"),
+            }
+        }
 
         let rows = match reproject_rows(page.rows, &native_crs, &resolved.query.crs_out) {
             Ok(r) => r,

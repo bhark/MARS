@@ -247,6 +247,7 @@ pub(crate) fn test_ogc_features_cfg_disabled() -> OgcFeaturesConfig {
         metadata_cache_max_age_seconds: 300,
         items_cache_max_age_seconds: 60,
         html: true,
+        count_matched: false,
     }
 }
 

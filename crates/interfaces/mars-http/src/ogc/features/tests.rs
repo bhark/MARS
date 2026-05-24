@@ -98,6 +98,7 @@ pub(crate) fn enabled_ogc_features_cfg() -> OgcFeaturesConfig {
         metadata_cache_max_age_seconds: 300,
         items_cache_max_age_seconds: 60,
         html: true,
+        count_matched: false,
     }
 }
 
@@ -459,6 +460,32 @@ async fn unknown_collection_is_404() {
     let app = router_with_features(make_rows());
     let resp = app.oneshot(get("/ogc/features/collections/ghost")).await.unwrap();
     assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn items_omits_number_matched_when_count_matched_disabled() {
+    let app = router_with_features(make_rows());
+    let resp = app.oneshot(get("/ogc/features/collections/poi/items")).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let json = body_json(resp).await;
+    assert!(json.get("numberMatched").is_none(), "json: {json}");
+}
+
+#[tokio::test]
+async fn items_includes_number_matched_when_count_matched_enabled() {
+    let rows = make_rows();
+    let expected = rows.len() as u64;
+    let mut cfg = enabled_ogc_features_cfg();
+    cfg.count_matched = true;
+    let app = router_with_features_cfg(rows, cfg);
+    let resp = app.oneshot(get("/ogc/features/collections/poi/items")).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let json = body_json(resp).await;
+    assert_eq!(
+        json.get("numberMatched").and_then(Value::as_u64),
+        Some(expected),
+        "json: {json}",
+    );
 }
 
 #[tokio::test]
