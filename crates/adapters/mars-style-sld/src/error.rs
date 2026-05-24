@@ -19,12 +19,18 @@ pub enum SldError {
 
     /// Known SLD/SE feature the importer does not yet support. The `what`
     /// payload carries a stable identifier (e.g. `"RasterSymbolizer"`,
-    /// `"ogc:Function/strConcat"`, `"fes:BBOX"`) so callers can branch on
-    /// it. The library only returns this when a caller opts into strict
-    /// mode; lenient parsing demotes the same case to an
-    /// [`SldWarning`] and drops the offending element.
+    /// `"fes:BBOX"`) so callers can branch on it. The library only returns
+    /// this when a caller opts into strict mode; lenient parsing demotes
+    /// the same case to an [`SldWarning`] and drops the offending element.
     #[error("unsupported SLD feature: {what}")]
     Unsupported { what: String },
+
+    /// ogc:Function call whose name is outside the importer's curated
+    /// vocabulary. Distinguished from [`SldError::Unsupported`] so callers
+    /// (and downstream policy) can treat function-vocab gaps differently
+    /// from structurally-unsupported features.
+    #[error("unsupported ogc:Function `{name}`")]
+    UnsupportedFunction { name: String },
 
     /// Structural problems past the parse layer (e.g. `Mark` without a
     /// `WellKnownName`). Not the right place for unsupported-feature signals.

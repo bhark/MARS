@@ -470,34 +470,167 @@ fn ident_starting_with_digit_rejected() {
 }
 
 #[test]
-fn function_call_in_outer_filter_is_unsupported() {
+fn function_call_unknown_name_is_unsupported_function() {
     let f = Filter {
         expr: FilterExpr::Function(FunctionCall {
-            name: "strConcat".into(),
+            name: "interpolateColor".into(),
             args: vec![],
         }),
     };
     let err = lower(&f).unwrap_err();
-    let SldError::Unsupported { what } = err else {
-        panic!("expected Unsupported, got {err:?}");
+    let SldError::UnsupportedFunction { name } = err else {
+        panic!("expected UnsupportedFunction, got {err:?}");
     };
-    assert_eq!(what, "ogc:Function/strConcat");
+    assert_eq!(name, "interpolateColor");
 }
 
 #[test]
-fn function_call_in_operand_is_unsupported() {
+fn function_call_in_operand_unknown_name_is_unsupported_function() {
     let f = cmp(
         FilterExpr::PropertyIsEqualTo,
         prop("x"),
         FilterOperand::Function(FunctionCall {
-            name: "abs".into(),
+            name: "geomFromWkt".into(),
             args: vec![],
         }),
     );
-    let SldError::Unsupported { what } = lower(&f).unwrap_err() else {
-        panic!("expected Unsupported");
+    let SldError::UnsupportedFunction { name } = lower(&f).unwrap_err() else {
+        panic!("expected UnsupportedFunction");
     };
-    assert_eq!(what, "ogc:Function/abs");
+    assert_eq!(name, "geomFromWkt");
+}
+
+#[test]
+fn function_call_supported_math_abs_lowers() {
+    let f = cmp(
+        FilterExpr::PropertyIsEqualTo,
+        FilterOperand::Function(FunctionCall {
+            name: "abs".into(),
+            args: vec![prop("x")],
+        }),
+        lit("5"),
+    );
+    let (out, _) = lower(&f).unwrap();
+    assert_eq!(out, "abs(x) = 5");
+    assert_round_trips(&out);
+}
+
+#[test]
+fn function_call_supported_string_strconcat_lowers() {
+    let f = cmp(
+        FilterExpr::PropertyIsEqualTo,
+        FilterOperand::Function(FunctionCall {
+            name: "strConcat".into(),
+            args: vec![prop("a"), prop("b")],
+        }),
+        lit("foo"),
+    );
+    let (out, _) = lower(&f).unwrap();
+    assert_eq!(out, "concat(a, b) = 'foo'");
+    assert_round_trips(&out);
+}
+
+#[test]
+fn function_call_supported_strlength_strtoupper_strtolower_strsubstring() {
+    // strLength → length
+    let f = cmp(
+        FilterExpr::PropertyIsEqualTo,
+        FilterOperand::Function(FunctionCall {
+            name: "strLength".into(),
+            args: vec![prop("name")],
+        }),
+        lit("5"),
+    );
+    let (out, _) = lower(&f).unwrap();
+    assert_eq!(out, "length(name) = 5");
+    assert_round_trips(&out);
+
+    // strToUpper → upper
+    let f = cmp(
+        FilterExpr::PropertyIsEqualTo,
+        FilterOperand::Function(FunctionCall {
+            name: "strToUpper".into(),
+            args: vec![prop("name")],
+        }),
+        lit("FOO"),
+    );
+    let (out, _) = lower(&f).unwrap();
+    assert_eq!(out, "upper(name) = 'FOO'");
+    assert_round_trips(&out);
+
+    // strToLower → lower
+    let f = cmp(
+        FilterExpr::PropertyIsEqualTo,
+        FilterOperand::Function(FunctionCall {
+            name: "strToLower".into(),
+            args: vec![prop("name")],
+        }),
+        lit("foo"),
+    );
+    let (out, _) = lower(&f).unwrap();
+    assert_eq!(out, "lower(name) = 'foo'");
+    assert_round_trips(&out);
+
+    // strSubstring → substring (3-arg form)
+    let f = cmp(
+        FilterExpr::PropertyIsEqualTo,
+        FilterOperand::Function(FunctionCall {
+            name: "strSubstring".into(),
+            args: vec![prop("name"), lit("1"), lit("3")],
+        }),
+        lit("foo"),
+    );
+    let (out, _) = lower(&f).unwrap();
+    assert_eq!(out, "substring(name, 1, 3) = 'foo'");
+    assert_round_trips(&out);
+}
+
+#[test]
+fn function_call_supported_round() {
+    let f = cmp(
+        FilterExpr::PropertyIsEqualTo,
+        FilterOperand::Function(FunctionCall {
+            name: "round".into(),
+            args: vec![prop("x")],
+        }),
+        lit("5"),
+    );
+    let (out, _) = lower(&f).unwrap();
+    assert_eq!(out, "round(x) = 5");
+    assert_round_trips(&out);
+}
+
+#[test]
+fn function_call_name_match_is_case_insensitive() {
+    let f = cmp(
+        FilterExpr::PropertyIsEqualTo,
+        FilterOperand::Function(FunctionCall {
+            name: "STRTOUPPER".into(),
+            args: vec![prop("name")],
+        }),
+        lit("FOO"),
+    );
+    let (out, _) = lower(&f).unwrap();
+    assert_eq!(out, "upper(name) = 'FOO'");
+}
+
+#[test]
+fn function_call_strreplace_not_yet_supported_is_unsupported_function() {
+    // strReplace is part of the SE 1.1 curated string vocabulary but mars-expr
+    // has no replace() builtin yet; surface the typed error so callers know it
+    // is a vocabulary gap rather than a structural rejection.
+    let f = cmp(
+        FilterExpr::PropertyIsEqualTo,
+        FilterOperand::Function(FunctionCall {
+            name: "strReplace".into(),
+            args: vec![prop("name"), lit("a"), lit("b")],
+        }),
+        lit("foo"),
+    );
+    let SldError::UnsupportedFunction { name } = lower(&f).unwrap_err() else {
+        panic!("expected UnsupportedFunction");
+    };
+    assert_eq!(name, "strReplace");
 }
 
 fn arith(

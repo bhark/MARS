@@ -15,10 +15,49 @@
 use mars_expr::{ArithOp, CmpOp, Expr, Literal, LogicOp};
 
 use crate::ast::{
-    BetweenOp, BinaryArith, BinaryCmp, Boundary, Filter, FilterExpr, FilterOperand, LikeOp,
-    LogicOp as AstLogicOp, NotOp, NullOp,
+    BetweenOp, BinaryArith, BinaryCmp, Boundary, Filter, FilterExpr, FilterOperand, FunctionCall,
+    LikeOp, LogicOp as AstLogicOp, NotOp, NullOp,
 };
 use crate::error::{SldError, SldWarning};
+
+// curated ogc:Function vocabulary. each entry maps a SE/SLD function name
+// (case-insensitive) to its mars-expr `functions::REGISTRY` counterpart.
+// arity is re-validated at mars-expr parse time on round-trip, so this
+// table only carries the name mapping; mismatches surface as a typed
+// `Expr::Parse` error from the bin layer's later reparse.
+const FUNCTION_MAP: &[(&str, &str)] = &[
+    // mathematical
+    ("abs", "abs"),
+    ("round", "round"),
+    // string
+    ("strconcat", "concat"),
+    ("strsubstring", "substring"),
+    ("strtoupper", "upper"),
+    ("strtolower", "lower"),
+    ("strlength", "length"),
+];
+
+fn lookup_function(name: &str) -> Option<&'static str> {
+    let lower = name.to_ascii_lowercase();
+    FUNCTION_MAP
+        .iter()
+        .find(|(sld, _)| *sld == lower)
+        .map(|(_, mars)| *mars)
+}
+
+fn lower_function(fc: &FunctionCall) -> Result<Expr, SldError> {
+    let mars_name = lookup_function(&fc.name).ok_or_else(|| SldError::UnsupportedFunction {
+        name: fc.name.clone(),
+    })?;
+    let mut args = Vec::with_capacity(fc.args.len());
+    for arg in &fc.args {
+        args.push(lower_operand(arg)?);
+    }
+    Ok(Expr::Call {
+        name: mars_name.to_string(),
+        args,
+    })
+}
 
 pub(crate) fn lower_filter(
     filter: &Filter,
@@ -43,9 +82,7 @@ fn lower_expr(node: &FilterExpr, element_path: &str, warnings: &mut Vec<SldWarni
         FilterExpr::PropertyIsBetween(b) => lower_between(b),
         FilterExpr::PropertyIsLike(like) => lower_like(like, element_path, warnings),
         FilterExpr::PropertyIsNull(n) => lower_null(n),
-        FilterExpr::Function(fc) => Err(SldError::Unsupported {
-            what: format!("ogc:Function/{}", fc.name),
-        }),
+        FilterExpr::Function(fc) => lower_function(fc),
         FilterExpr::Bbox(_) => unsupported("ogc:BBOX"),
         FilterExpr::Intersects(_) => unsupported("ogc:Intersects"),
         FilterExpr::Contains(_) => unsupported("ogc:Contains"),
@@ -201,9 +238,7 @@ fn lower_operand(op: &FilterOperand) -> Result<Expr, SldError> {
     match op {
         FilterOperand::PropertyName(name) => Ok(Expr::Ident(parse_ident(name)?)),
         FilterOperand::Literal(lit) => Ok(Expr::Literal(infer_literal(lit))),
-        FilterOperand::Function(fc) => Err(SldError::Unsupported {
-            what: format!("ogc:Function/{}", fc.name),
-        }),
+        FilterOperand::Function(fc) => lower_function(fc),
         FilterOperand::Add(b) => lower_arith(ArithOp::Add, b, "ogc:Add"),
         FilterOperand::Sub(b) => lower_arith(ArithOp::Sub, b, "ogc:Sub"),
         FilterOperand::Mul(b) => lower_arith(ArithOp::Mul, b, "ogc:Mul"),

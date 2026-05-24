@@ -75,7 +75,7 @@ fn unsupported_function_in_filter_errors_at_rule_level() {
     // (A10), not the library.
     let xml = include_str!("../tests/fixtures/unsupported_function.sld");
     let err = parse_sld(xml).unwrap_err();
-    assert!(matches!(err, SldError::Unsupported { .. }));
+    assert!(matches!(err, SldError::UnsupportedFunction { .. }));
 }
 
 // integration snapshot harness. each `*.sld` in tests/fixtures/ parses with
