@@ -1,0 +1,25 @@
+[package]
+name        = "mars-feature-encode"
+version.workspace = true
+edition.workspace     = true
+license.workspace     = true
+repository.workspace  = true
+authors.workspace     = true
+publish.workspace     = true
+rust-version.workspace = true
+description = "Shared GeoJSON + GML 3.2 FeatureCollection encoders for MARS feature-serving protocols (WFS, OGC API Features)."
+
+[lints]
+workspace = true
+
+[dependencies]
+mars-types      = { workspace = true }
+mars-features   = { workspace = true }
+mars-ogc-common = { workspace = true }
+quick-xml       = { workspace = true }
+serde_json      = { workspace = true }
+thiserror       = { workspace = true }
+
+[dev-dependencies]
+bytes       = { workspace = true }
+mars-source = { workspace = true }

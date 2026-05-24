@@ -38,8 +38,8 @@ is_domain()   { [[ "$1" == "mars-types" || "$1" == "mars-grid" || "$1" == "mars-
 is_port()     { [[ "$1" == "mars-source" || "$1" == "mars-store" || "$1" == "mars-render-port" || "$1" == "mars-definition-source" || "$1" == "mars-features" ]]; }
 is_adapter()  { [[ "$1" == "mars-source-postgres" || "$1" == "mars-source-vectorfile" || "$1" == "mars-source-xyz" || "$1" == "mars-store-s3" || "$1" == "mars-store-fs" || "$1" == "mars-store-mbtiles" || "$1" == "mars-store-pmtiles" || "$1" == "mars-store-gcs" || "$1" == "mars-store-azure" || "$1" == "mars-render" || "$1" == "mars-definition-source-inline" || "$1" == "mars-definition-source-configmap" || "$1" == "mars-definition-source-git" || "$1" == "mars-definition-source-s3" || "$1" == "mars-config-cue" || "$1" == "mars-style-sld" ]]; }
 is_app()      { [[ "$1" == "mars-compiler" || "$1" == "mars-runtime" ]]; }
-is_interface(){ [[ "$1" == "mars-ows-common" || "$1" == "mars-wms" || "$1" == "mars-wmts" || "$1" == "mars-ogc-tiles" || "$1" == "mars-ogc-maps" || "$1" == "mars-ogc-styles" || "$1" == "mars-ogc-features" || "$1" == "mars-ogc-common" || "$1" == "mars-wfs" || "$1" == "mars-http" ]]; }
-is_support()  { [[ "$1" == "mars-config" || "$1" == "mars-observability" || "$1" == "mars-proj" || "$1" == "mars-text" ]]; }
+is_interface(){ [[ "$1" == "mars-ows-common" || "$1" == "mars-wms" || "$1" == "mars-wmts" || "$1" == "mars-ogc-tiles" || "$1" == "mars-ogc-maps" || "$1" == "mars-ogc-styles" || "$1" == "mars-ogc-features" || "$1" == "mars-ogc-common" || "$1" == "mars-wfs" || "$1" == "mars-feature-encode" || "$1" == "mars-http" ]]; }
+is_support()  { [[ "$1" == "mars-config" || "$1" == "mars-observability" || "$1" == "mars-proj" || "$1" == "mars-text" || "$1" == "mars-store-objectstore-common" || "$1" == "mars-definition-source-common" ]]; }
 is_testing()  { [[ "$1" == "mars-test-support" ]]; }
 
 is_bin() { [[ "$1" == "mars" || "$1" == "mars-import-mapfile" || "$1" == "mars-import-sld" || "$1" == "mars-compile" || "$1" == "mars-bin-shared" || "$1" == "mars-operator" ]]; }
@@ -85,8 +85,9 @@ check_dep_direction() {
         warn "interface crate '$consumer' has workspace dep on '$dep' (interfaces may only depend on domain, ports, application, support, interfaces, testing)"
     elif is_support "$consumer"; then
         is_domain "$dep"  && return 0
+        is_port "$dep"    && return 0
         is_support "$dep" && return 0
-        warn "support crate '$consumer' has workspace dep on '$dep' (support may only depend on domain, support)"
+        warn "support crate '$consumer' has workspace dep on '$dep' (support may only depend on domain, ports, support)"
     elif is_testing "$consumer"; then
         is_domain "$dep"  && return 0
         is_port "$dep"    && return 0

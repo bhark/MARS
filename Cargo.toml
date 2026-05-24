@@ -42,10 +42,13 @@ members = [
     "crates/interfaces/mars-ogc-styles",
     "crates/interfaces/mars-wfs",
     "crates/interfaces/mars-ogc-features",
+    "crates/interfaces/mars-feature-encode",
     "crates/interfaces/mars-http",
     "crates/support/mars-config",
+    "crates/support/mars-definition-source-common",
     "crates/support/mars-observability",
     "crates/support/mars-proj",
+    "crates/support/mars-store-objectstore-common",
     "crates/support/mars-text",
     "crates/testing/mars-test-support",
     "bin/mars",
@@ -130,11 +133,14 @@ mars-ogc-maps       = { path = "crates/interfaces/mars-ogc-maps" }
 mars-ogc-styles     = { path = "crates/interfaces/mars-ogc-styles" }
 mars-wfs            = { path = "crates/interfaces/mars-wfs" }
 mars-ogc-features   = { path = "crates/interfaces/mars-ogc-features" }
+mars-feature-encode = { path = "crates/interfaces/mars-feature-encode" }
 mars-http           = { path = "crates/interfaces/mars-http" }
 # support
 mars-config         = { path = "crates/support/mars-config" }
+mars-definition-source-common = { path = "crates/support/mars-definition-source-common" }
 mars-observability  = { path = "crates/support/mars-observability" }
 mars-proj           = { path = "crates/support/mars-proj" }
+mars-store-objectstore-common = { path = "crates/support/mars-store-objectstore-common" }
 mars-text           = { path = "crates/support/mars-text" }
 # testing
 mars-test-support   = { path = "crates/testing/mars-test-support" }
@@ -243,6 +249,9 @@ tokio-postgres-rustls = "0.13.0"
 tokio-util          = { version = "0.7.18", features = ["rt"] }
 tower               = "0.5.3"
 tower-http          = { version = "0.6.10", features = ["trace", "timeout", "limit", "cors"] }
+# opt-in per-IP rate limit (interfaces.rate_limit). default-features off so we
+# skip the bundled tonic integration; axum-only keeps the dep graph slim.
+tower_governor      = { version = "0.8.0", default-features = false, features = ["axum"] }
 tracing             = "0.1.44"
 utoipa              = { version = "5.5.0", features = ["macros"] }
 tracing-subscriber  = { version = "0.3.23", features = ["env-filter", "json", "fmt"] }
