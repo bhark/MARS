@@ -1,5 +1,5 @@
 //! Request-side prepare layer. Lowers a [`crate::parse::ParsedGetMap`] from
-//! the parser into a [`ResolvedGetMap`] carrying a [`mars_runtime::RenderPlan`]
+//! the parser into a [`ResolvedGetMap`] carrying a [`mars_render_plan::RenderPlan`]
 //! - every default applied, every semantic check made exactly once.
 //!
 //! Bbox axis-order normalisation goes through [`mars_proj::axis_order`] so the

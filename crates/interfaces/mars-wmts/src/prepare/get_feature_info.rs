@@ -6,7 +6,7 @@
 //! operation against the same layer.
 
 use mars_config::ServiceOp;
-use mars_runtime::RenderPlan;
+use mars_render_plan::RenderPlan;
 use mars_types::LayerId;
 
 use super::ParsedGetFeatureInfo;

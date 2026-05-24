@@ -2,7 +2,7 @@
 //! validated [`ResolvedGetMap`]. Composes [`super::viewport::resolve_viewport`]
 //! and folds the EXCEPTIONS= default in one place.
 
-use mars_runtime::RenderPlan;
+use mars_render_plan::RenderPlan;
 
 use super::ParsedGetMap;
 use super::viewport::resolve_viewport;

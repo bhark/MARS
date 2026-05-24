@@ -16,10 +16,11 @@ use bytes::Bytes;
 use futures_util::StreamExt;
 use mars_artifact::{ArtifactReader, AttrValue, GeometryPayload, SectionKind, SpatialIndex, decode_row};
 use mars_config::{Layer, ServiceOp};
+use mars_render_plan::RenderPlan;
 use mars_types::{Bbox, BindingMetadata, FeatureId, FeatureIdKind, LayerId, PageEntry};
 
 use crate::state::RuntimeState;
-use crate::{Deps, RenderPlan, RuntimeError};
+use crate::{Deps, RuntimeError};
 use crate::{fetch::fetch_page, plan as planning};
 
 /// one feature hit from a GFI request, scoped to the originating layer.

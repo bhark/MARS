@@ -19,7 +19,7 @@ use crate::{WmsConfig, WmsError, WmsVersion};
 /// callers that don't care about EXCEPTIONS. Defaults to WMS 1.3.0 semantics
 /// for backward compatibility with callers that haven't yet threaded a
 /// negotiated [`WmsVersion`] in.
-pub fn parse_get_map(query: &str, cfg: &WmsConfig) -> Result<mars_runtime::RenderPlan, WmsError> {
+pub fn parse_get_map(query: &str, cfg: &WmsConfig) -> Result<mars_render_plan::RenderPlan, WmsError> {
     let kvp = parse_kvp(query);
     let version = super::version::negotiate_version(&kvp)?;
     let parsed = parse_get_map_kvp(&kvp, version)?;

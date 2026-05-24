@@ -37,6 +37,7 @@ mars-expr          = { workspace = true }
 mars-source        = { workspace = true }
 mars-store         = { workspace = true }
 mars-render-port   = { workspace = true }
+mars-render-plan   = { workspace = true }
 mars-config        = { workspace = true }
 mars-observability = { workspace = true }
 mars-proj          = { workspace = true }

@@ -17,6 +17,7 @@ mars-config        = { workspace = true }
 mars-grid          = { workspace = true }
 mars-proj          = { workspace = true }
 mars-runtime       = { workspace = true }
+mars-render-plan   = { workspace = true }
 mars-wms           = { workspace = true }
 mars-wmts          = { workspace = true }
 mars-ogc-tiles     = { workspace = true }

@@ -8,9 +8,10 @@
 
 use std::sync::Arc;
 
+use mars_render_plan::RenderPlan;
 use mars_render_port::{Canvas, DrawOp, Pixmap};
 
-use crate::{Deps, RenderPlan, RuntimeError};
+use crate::{Deps, RuntimeError};
 
 /// Encode a fully-transparent image of the plan's dimensions and format.
 pub(crate) fn blank_image_bytes(deps: &Deps, pixel_budget: u32, plan: &RenderPlan) -> Result<Vec<u8>, RuntimeError> {

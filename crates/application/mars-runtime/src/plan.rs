@@ -25,7 +25,7 @@ const PIXEL_SUBSAMPLE_K: f64 = 0.5;
 /// pick the binding and decimation level for `layer` at `request_denom`.
 ///
 /// `m_per_pixel` is the standardised pixel size the caller used to derive
-/// `request_denom` - typically [`crate::OGC_STANDARDIZED_PIXEL_SIZE_M`] or
+/// `request_denom` - typically [`mars_render_plan::OGC_STANDARDIZED_PIXEL_SIZE_M`] or
 /// the value implied by `service.scale_dpi`. Inverting it here keeps the
 /// level-pick threshold consistent with the routing denom.
 ///
@@ -283,7 +283,7 @@ fn bbox_intersects(a: Bbox, b: Bbox) -> bool {
 /// `<scaleHint>` style decisions without going through `Runtime`.
 ///
 /// `m_per_pixel` is the standardised pixel size used to interpret the
-/// denominator. Use [`crate::OGC_STANDARDIZED_PIXEL_SIZE_M`] for OGC-pure
+/// denominator. Use [`mars_render_plan::OGC_STANDARDIZED_PIXEL_SIZE_M`] for OGC-pure
 /// behaviour; pass the value derived from `service.scale_dpi` for parity
 /// with deployments that pin a different DPI (typically 96).
 #[must_use]

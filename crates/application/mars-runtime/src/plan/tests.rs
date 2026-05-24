@@ -218,7 +218,8 @@ fn pick_binding_and_level_picks_first_covering_source() {
     let bindings = vec![binding_meta("a", vec![level(0, 0.0)])];
     let state = state_with(pages, bindings);
     let layer = cfg_layer("layer-a", vec![cfg_source("a", None)]);
-    let resolved = pick_binding_and_level(&layer, 1000, crate::OGC_STANDARDIZED_PIXEL_SIZE_M, &state).unwrap();
+    let resolved =
+        pick_binding_and_level(&layer, 1000, mars_render_plan::OGC_STANDARDIZED_PIXEL_SIZE_M, &state).unwrap();
     assert_eq!(resolved.0.as_str(), "a");
     assert_eq!(resolved.1.get(), 0);
 }
@@ -253,9 +254,10 @@ fn pick_binding_and_level_skips_out_of_window_sources() {
             ),
         ],
     );
-    let at_high = pick_binding_and_level(&layer, 1000, crate::OGC_STANDARDIZED_PIXEL_SIZE_M, &state).unwrap();
+    let at_high =
+        pick_binding_and_level(&layer, 1000, mars_render_plan::OGC_STANDARDIZED_PIXEL_SIZE_M, &state).unwrap();
     assert_eq!(at_high.0.as_str(), "hi");
-    let at_low = pick_binding_and_level(&layer, 5000, crate::OGC_STANDARDIZED_PIXEL_SIZE_M, &state).unwrap();
+    let at_low = pick_binding_and_level(&layer, 5000, mars_render_plan::OGC_STANDARDIZED_PIXEL_SIZE_M, &state).unwrap();
     assert_eq!(at_low.0.as_str(), "lo");
 }
 
@@ -263,7 +265,7 @@ fn pick_binding_and_level_skips_out_of_window_sources() {
 fn pick_binding_and_level_none_when_no_binding_in_manifest() {
     let state = state_with(vec![], vec![]);
     let layer = cfg_layer("layer-a", vec![cfg_source("ghost", None)]);
-    assert!(pick_binding_and_level(&layer, 1000, crate::OGC_STANDARDIZED_PIXEL_SIZE_M, &state).is_none());
+    assert!(pick_binding_and_level(&layer, 1000, mars_render_plan::OGC_STANDARDIZED_PIXEL_SIZE_M, &state).is_none());
 }
 
 #[test]
@@ -305,11 +307,11 @@ fn pick_binding_and_level_selects_tier_by_denom() {
             ),
         ],
     );
-    let r0 = pick_binding_and_level(&layer, 5_000, crate::OGC_STANDARDIZED_PIXEL_SIZE_M, &state).unwrap();
+    let r0 = pick_binding_and_level(&layer, 5_000, mars_render_plan::OGC_STANDARDIZED_PIXEL_SIZE_M, &state).unwrap();
     assert_eq!(r0.0.as_str(), "t0");
-    let r1 = pick_binding_and_level(&layer, 8_500, crate::OGC_STANDARDIZED_PIXEL_SIZE_M, &state).unwrap();
+    let r1 = pick_binding_and_level(&layer, 8_500, mars_render_plan::OGC_STANDARDIZED_PIXEL_SIZE_M, &state).unwrap();
     assert_eq!(r1.0.as_str(), "t1");
-    let r2 = pick_binding_and_level(&layer, 12_000, crate::OGC_STANDARDIZED_PIXEL_SIZE_M, &state).unwrap();
+    let r2 = pick_binding_and_level(&layer, 12_000, mars_render_plan::OGC_STANDARDIZED_PIXEL_SIZE_M, &state).unwrap();
     assert_eq!(r2.0.as_str(), "t2");
 }
 

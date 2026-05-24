@@ -18,9 +18,8 @@ use mars_bin_shared::build_stylesheet;
 use mars_compiler::{Compiler, Deps as CompilerDeps, SourceRegistry};
 use mars_config::{Config, SourceId, config_dir};
 use mars_render::{TinySkiaEncoder, TinySkiaRenderer};
-use mars_runtime::{
-    Deps as RuntimeDeps, Fonts, PerRequestOverrides, RasterSourceRegistry, RenderPlan, Runtime, RuntimeState,
-};
+use mars_render_plan::{PerRequestOverrides, RenderPlan};
+use mars_runtime::{Deps as RuntimeDeps, Fonts, RasterSourceRegistry, Runtime, RuntimeState};
 use mars_source::{LeaderLock, LeaderLockGuard, SourceError};
 use mars_source_postgres::{PgConfig, PgSource};
 use mars_store::ManifestStore;

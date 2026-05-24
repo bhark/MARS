@@ -79,7 +79,7 @@ fn happy_path_z0_bbox_matches_tile_math() {
     assert_eq!(plan.format, ImageFormat::Png);
     assert_eq!(plan.layers, vec![LayerId::new("roads")]);
     // ogc api - tiles inherits the wmts spec-fixed pixel size.
-    assert_eq!(plan.scale_pixel_size_m, mars_runtime::OGC_STANDARDIZED_PIXEL_SIZE_M);
+    assert_eq!(plan.scale_pixel_size_m, mars_render_plan::OGC_STANDARDIZED_PIXEL_SIZE_M);
 }
 
 #[test]

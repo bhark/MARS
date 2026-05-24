@@ -6,7 +6,7 @@
 //! validation and bbox math live in [`crate::prepare::resolve_get_tile`].
 //! That single chokepoint guarantees REST and KVP cache keys never drift.
 
-use mars_runtime::RenderPlan;
+use mars_render_plan::RenderPlan;
 use mars_types::ImageFormat;
 
 use mars_ows_common::nonempty;

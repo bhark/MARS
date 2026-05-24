@@ -3,7 +3,8 @@ use std::sync::Arc;
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use mars_observability::Metrics;
-use mars_runtime::{RenderPlan, Runtime, RuntimeError};
+use mars_render_plan::RenderPlan;
+use mars_runtime::{Runtime, RuntimeError};
 use mars_wms::{ExceptionsFormat, WmsError, WmsVersion};
 use mars_wmts::WmtsError;
 

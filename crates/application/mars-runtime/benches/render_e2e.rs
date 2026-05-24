@@ -19,8 +19,8 @@
 use std::hint::black_box;
 
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
+use mars_render_plan::{OGC_STANDARDIZED_PIXEL_SIZE_M, PerRequestOverrides, RenderPlan};
 use mars_runtime::test_fixtures::{FixtureOptions, REQUEST_CRS, build_fixture_with, build_multi_layer_fixture};
-use mars_runtime::{OGC_STANDARDIZED_PIXEL_SIZE_M, PerRequestOverrides, RenderPlan};
 use mars_style::LabelSurvival;
 use mars_types::{Bbox, CrsCode, ImageFormat};
 

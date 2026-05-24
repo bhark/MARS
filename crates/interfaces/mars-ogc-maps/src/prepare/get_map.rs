@@ -1,5 +1,5 @@
 //! GetMap resolver. Lowers a [`crate::parse::ParsedGetMap`] into a validated
-//! [`ResolvedGetMap`] carrying a [`mars_runtime::RenderPlan`]. WMS 1.3.0 and
+//! [`ResolvedGetMap`] carrying a [`mars_render_plan::RenderPlan`]. WMS 1.3.0 and
 //! OGC API - Maps funnel into the same `Runtime::render` call after this
 //! resolver, so the per-field rules here MUST mirror
 //! `mars_wms::prepare::viewport::resolve_viewport` for the fields they share
@@ -8,7 +8,7 @@
 use mars_config::{Config, ServiceOp};
 use mars_ows_common::viewport::parse_bbox_4tuple;
 use mars_proj::{AxisOrder, axis_order, cached_transformer};
-use mars_runtime::{PerRequestOverrides, RenderPlan};
+use mars_render_plan::{PerRequestOverrides, RenderPlan};
 use mars_types::{Bbox, CrsCode, LayerId};
 
 use crate::parse::{ParsedGetMap, ParsedSubset};

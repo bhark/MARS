@@ -13,9 +13,10 @@ description = "OGC API - Tiles 1.0 (Map Tiles) + OGC API - Common 1.0 metadata b
 workspace = true
 
 [dependencies]
-mars-types      = { workspace = true }
-mars-runtime    = { workspace = true }
-mars-config     = { workspace = true }
+mars-types       = { workspace = true }
+mars-runtime     = { workspace = true }
+mars-render-plan = { workspace = true }
+mars-config      = { workspace = true }
 mars-ows-common = { workspace = true }
 mars-ogc-common = { workspace = true }
 thiserror       = { workspace = true }

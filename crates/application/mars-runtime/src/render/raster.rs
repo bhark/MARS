@@ -10,6 +10,7 @@
 use std::sync::Arc;
 
 use futures_util::StreamExt;
+use mars_render_plan::RenderPlan;
 use mars_render_port::{DrawOp, PixelRect};
 use mars_source::{RasterBinding, SourceError};
 use mars_types::{LayerId, RasterLayerEntry};
@@ -17,7 +18,7 @@ use tracing::{Instrument, info_span};
 
 use crate::decode::decode_to_rgba;
 use crate::state::RuntimeState;
-use crate::{Deps, RenderPlan, RuntimeError};
+use crate::{Deps, RuntimeError};
 
 /// Half the Earth's circumference in metres at the equator (the canonical
 /// Web Mercator world half-extent).

@@ -15,11 +15,12 @@ use mars_artifact::{
     decode_computed_fill, decode_one_geom, decode_row, decode_style_refs,
 };
 use mars_expr::{AttributeAccess, Literal};
+use mars_render_plan::RenderPlan;
 use mars_render_port::DrawOp;
 use mars_style::{Colour, FillPaint, FillSpec, Stylesheet};
 use mars_types::{BindingMetadata, LayerId, PageEntry};
 
-use crate::{RenderPlan, RuntimeError};
+use crate::RuntimeError;
 
 use super::map_artifact_err;
 use super::project::{bbox_native, bbox_to_f32, feature_to_drawops, pixel_extent, project_paired_features};

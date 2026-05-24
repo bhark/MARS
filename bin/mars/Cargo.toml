@@ -41,6 +41,7 @@ mars-config         = { workspace = true }
 mars-config-cue     = { workspace = true }
 mars-observability  = { workspace = true }
 mars-runtime        = { workspace = true }
+mars-render-plan    = { workspace = true }
 mars-compiler       = { workspace = true }
 mars-http           = { workspace = true }
 mars-ows-common     = { workspace = true }
@@ -55,6 +56,7 @@ mars-store-fs       = { workspace = true }
 mars-source         = { workspace = true }
 mars-source-postgres = { workspace = true }
 mars-source-xyz     = { workspace = true }
+mars-source-cog     = { workspace = true }
 mars-render         = { workspace = true }
 mars-artifact       = { workspace = true }
 mars-store          = { workspace = true }

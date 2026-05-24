@@ -15,11 +15,12 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use mars_artifact::{ArtifactReader, LabelShape, SectionKind, decode_label_candidates};
+use mars_render_plan::RenderPlan;
 use mars_render_port::Renderer;
 use mars_style::{Placement, Stylesheet};
 use mars_types::BindingMetadata;
 
-use crate::{RenderPlan, RuntimeError};
+use crate::RuntimeError;
 
 use super::decode::ClassResolver;
 use super::project::world_to_pixel;

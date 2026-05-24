@@ -13,10 +13,11 @@ description = "OGC API - Maps 1.0 (Map Render) + OGC API - Common 1.0 metadata b
 workspace = true
 
 [dependencies]
-mars-types      = { workspace = true }
-mars-runtime    = { workspace = true }
-mars-config     = { workspace = true }
-mars-style      = { workspace = true }
+mars-types       = { workspace = true }
+mars-runtime     = { workspace = true }
+mars-render-plan = { workspace = true }
+mars-config      = { workspace = true }
+mars-style       = { workspace = true }
 mars-expr       = { workspace = true }
 mars-ows-common = { workspace = true }
 mars-ogc-common = { workspace = true }

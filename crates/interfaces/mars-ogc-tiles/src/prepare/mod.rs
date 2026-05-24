@@ -1,5 +1,5 @@
 //! Request-side prepare layer. Lowers `ParsedGetTile` from the parser into
-//! a `ResolvedGetTile` carrying a [`mars_runtime::RenderPlan`] - every
+//! a `ResolvedGetTile` carrying a [`mars_render_plan::RenderPlan`] - every
 //! default applied, every semantic check made exactly once. Bbox math is
 //! delegated to `mars_ows_common::tile_math` so this protocol and WMTS
 //! cannot drift on geometry.

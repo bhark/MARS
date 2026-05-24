@@ -25,13 +25,14 @@ mod raster;
 use futures_util::StreamExt;
 use futures_util::stream::FuturesUnordered;
 use mars_config::{Layer, ScaleWindow};
+use mars_render_plan::RenderPlan;
 use mars_render_port::{Canvas, DrawOp, Renderer};
 use mars_style::{LabelSurvival, LayerGeomKind, Placement, default_placement};
 use mars_types::{BindingMetadata, LayerId, PageEntry};
 use tracing::{Instrument, info_span};
 
 use crate::state::RuntimeState;
-use crate::{Deps, RenderPlan, RuntimeError};
+use crate::{Deps, RuntimeError};
 use crate::{fetch::fetch_page, fetch::fetch_sidecar, plan as planning};
 
 use decode::{DecodedPage, decode_page_to_ops};

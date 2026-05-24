@@ -22,7 +22,9 @@ use mars_types::{
     PageEntry, PageId, PageKey,
 };
 
-use crate::{Deps, Fonts, RenderPlan, Runtime, RuntimeState};
+use mars_render_plan::{OGC_STANDARDIZED_PIXEL_SIZE_M, PerRequestOverrides, RenderPlan};
+
+use crate::{Deps, Fonts, Runtime, RuntimeState};
 
 use super::REQUEST_CRS;
 use super::config::{base_config, default_main_class, default_source_binding};
@@ -47,8 +49,8 @@ impl MultiLayerFixture {
             height: 64,
             crs: CrsCode::new(REQUEST_CRS),
             format: TImageFormat::Png,
-            scale_pixel_size_m: crate::OGC_STANDARDIZED_PIXEL_SIZE_M,
-            overrides: crate::PerRequestOverrides::default(),
+            scale_pixel_size_m: OGC_STANDARDIZED_PIXEL_SIZE_M,
+            overrides: PerRequestOverrides::default(),
         }
     }
 }

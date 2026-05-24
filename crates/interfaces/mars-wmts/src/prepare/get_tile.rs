@@ -5,7 +5,7 @@
 
 use mars_config::ServiceOp;
 use mars_ows_common::tile_math::{self, TileMathError};
-use mars_runtime::RenderPlan;
+use mars_render_plan::{OGC_STANDARDIZED_PIXEL_SIZE_M, PerRequestOverrides, RenderPlan};
 use mars_types::LayerId;
 
 use super::ParsedGetTile;
@@ -101,8 +101,8 @@ pub(crate) fn resolve_get_tile(p: ParsedGetTile, cfg: &WmtsConfig) -> Result<Res
             // WMTS scale denominators are spec-fixed at the OGC standardised
             // pixel size; honouring service.scale_dpi would desync routing
             // from the TileMatrixSet definition.
-            scale_pixel_size_m: mars_runtime::OGC_STANDARDIZED_PIXEL_SIZE_M,
-            overrides: mars_runtime::PerRequestOverrides::default(),
+            scale_pixel_size_m: OGC_STANDARDIZED_PIXEL_SIZE_M,
+            overrides: PerRequestOverrides::default(),
         },
     })
 }

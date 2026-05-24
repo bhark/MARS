@@ -35,7 +35,8 @@ use mars_compiler::{Compiler, Deps as CompilerDeps, SourceRegistry};
 use mars_config::{Config, config_dir};
 use mars_render::{TinySkiaEncoder, TinySkiaRenderer};
 use mars_render_port::{Canvas, DrawOp};
-use mars_runtime::{Deps as RuntimeDeps, PerRequestOverrides, RasterSourceRegistry, RenderPlan, Runtime, RuntimeState};
+use mars_render_plan::{PerRequestOverrides, RenderPlan};
+use mars_runtime::{Deps as RuntimeDeps, RasterSourceRegistry, Runtime, RuntimeState};
 use mars_source_postgres::{PgConfig, PgSource};
 use mars_store::ManifestStore;
 use mars_store_fs::{FsCache, FsPublisher, FsStore};
@@ -126,7 +127,7 @@ struct Captured {
 
 fn cases() -> Vec<Case> {
     let crs_3857 = || CrsCode::new("EPSG:3857");
-    let scale_m = mars_runtime::OGC_STANDARDIZED_PIXEL_SIZE_M;
+    let scale_m = mars_render_plan::OGC_STANDARDIZED_PIXEL_SIZE_M;
     let layers = |names: &[&str]| names.iter().map(|n| LayerId::new(*n)).collect::<Vec<_>>();
 
     vec![

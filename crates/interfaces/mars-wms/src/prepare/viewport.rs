@@ -1,6 +1,6 @@
 //! viewport normalisation: collapse the Option-heavy viewport KVP slice
 //! (LAYERS, CRS, BBOX, WIDTH/HEIGHT, FORMAT, DPI) into a fully-validated
-//! [`mars_runtime::RenderPlan`].
+//! [`mars_render_plan::RenderPlan`].
 //!
 //! shared by `prepare::get_map` and `prepare::get_feature_info`; each op
 //! owns its extension fields (EXCEPTIONS / i,j/info_format/...) around this
@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 use mars_expr::Expr;
 use mars_ows_common::viewport::parse_bbox_4tuple;
 use mars_proj::{AxisOrder, axis_order};
-use mars_runtime::{PerRequestOverrides, RenderPlan};
+use mars_render_plan::{PerRequestOverrides, RenderPlan};
 use mars_style::Colour;
 use mars_types::{Bbox, CrsCode, DimensionName, DimensionValue, ImageFormat, LayerId};
 

@@ -1,6 +1,7 @@
 //! polyline pixel-space projection + arc-length sampling.
 
-use crate::RenderPlan;
+use mars_render_plan::RenderPlan;
+
 use crate::render::project::world_to_pixel;
 
 pub(super) fn project_polyline_to_pixels(

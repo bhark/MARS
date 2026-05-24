@@ -3,10 +3,9 @@
 
 use std::sync::Arc;
 
+use mars_render_plan::RenderPlan;
 use mars_render_port::Renderer;
 use mars_style::{LineAngleMode, ResolvedLabelStyle};
-
-use crate::RenderPlan;
 
 use super::candidate::{PreparedLabel, PreparedPlacement};
 use super::geometry::{effective_angle_rad, filter_for_partials, inside_pixel_canvas, rotated_label_bbox};

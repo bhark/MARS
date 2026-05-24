@@ -8,7 +8,7 @@
 //! bindings. losing that swap silently re-renders the full set; the test
 //! `query_layers_swapped_into_plan_layers` guards against regression.
 
-use mars_runtime::RenderPlan;
+use mars_render_plan::RenderPlan;
 use mars_types::LayerId;
 
 use super::ParsedGetFeatureInfo;

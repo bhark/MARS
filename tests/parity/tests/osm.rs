@@ -25,7 +25,8 @@ use mars_compiler::{Compiler, Deps as CompilerDeps, SourceRegistry};
 use mars_config::{Config, config_dir};
 use mars_parity::diff_pngs_with_radius;
 use mars_render::{TinySkiaEncoder, TinySkiaRenderer};
-use mars_runtime::{Deps as RuntimeDeps, PerRequestOverrides, RasterSourceRegistry, RenderPlan, Runtime, RuntimeState};
+use mars_render_plan::{PerRequestOverrides, RenderPlan};
+use mars_runtime::{Deps as RuntimeDeps, RasterSourceRegistry, Runtime, RuntimeState};
 use mars_source_postgres::{PgConfig, PgSource};
 use mars_store::ManifestStore;
 use mars_store_fs::{FsCache, FsPublisher, FsStore};
@@ -76,7 +77,7 @@ fn layer_ids(names: &[&str]) -> Vec<LayerId> {
 fn cases() -> Vec<Case> {
     let crs_3857 = || CrsCode::new("EPSG:3857");
     let crs_25832 = || CrsCode::new("EPSG:25832");
-    let scale_m = mars_runtime::OGC_STANDARDIZED_PIXEL_SIZE_M;
+    let scale_m = mars_render_plan::OGC_STANDARDIZED_PIXEL_SIZE_M;
 
     // budgets calibrated against tiny-skia vs mapserver/AGG rendering with
     // neighborhood radius 2: typical std cases sit at 8-12% differing under

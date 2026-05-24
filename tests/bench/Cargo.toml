@@ -25,6 +25,7 @@ mars-observability   = { path = "../../crates/support/mars-observability", featu
 mars-render          = { path = "../../crates/adapters/mars-render" }
 mars-runtime         = { path = "../../crates/application/mars-runtime", features = ["bench-internals"] }
 mars-render-port     = { path = "../../crates/ports/mars-render-port" }
+mars-render-plan     = { path = "../../crates/ports/mars-render-plan" }
 mars-source-postgres = { path = "../../crates/adapters/mars-source-postgres" }
 mars-store           = { path = "../../crates/ports/mars-store" }
 mars-store-fs        = { path = "../../crates/adapters/mars-store-fs" }

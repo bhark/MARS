@@ -54,16 +54,16 @@ fn build_single_feature_page(style_ref: &str) -> (Bytes, Bytes, Bbox) {
     (page_bytes, class_bytes, page_bbox)
 }
 
-fn render_plan_for(bbox: Bbox) -> crate::RenderPlan {
-    crate::RenderPlan {
+fn render_plan_for(bbox: Bbox) -> mars_render_plan::RenderPlan {
+    mars_render_plan::RenderPlan {
         layers: vec![LayerId::new("L")],
         bbox,
         width: 64,
         height: 64,
         crs: CrsCode::new("EPSG:25832"),
         format: ImageFormat::Png,
-        scale_pixel_size_m: crate::OGC_STANDARDIZED_PIXEL_SIZE_M,
-        overrides: crate::PerRequestOverrides::default(),
+        scale_pixel_size_m: mars_render_plan::OGC_STANDARDIZED_PIXEL_SIZE_M,
+        overrides: mars_render_plan::PerRequestOverrides::default(),
     }
 }
 

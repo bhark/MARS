@@ -1,11 +1,11 @@
 //! GetTile resolver. Lowers a [`super::ParsedGetTile`] into a validated
-//! [`ResolvedGetTile`] carrying a [`mars_runtime::RenderPlan`].
+//! [`ResolvedGetTile`] carrying a [`mars_render_plan::RenderPlan`].
 //! Bbox math is delegated to `mars_ows_common::tile_math` so the WMTS and
 //! OGC API protocols share the single source of truth.
 
 use mars_config::ServiceOp;
 use mars_ows_common::tile_math::{self, TileMathError};
-use mars_runtime::RenderPlan;
+use mars_render_plan::{OGC_STANDARDIZED_PIXEL_SIZE_M, PerRequestOverrides, RenderPlan};
 use mars_types::LayerId;
 
 use super::ParsedGetTile;
@@ -86,11 +86,11 @@ pub fn resolve_get_tile(p: ParsedGetTile, cfg: &OgcTilesConfig) -> Result<Resolv
             // ogc api - tiles inherits the wmts spec-fixed standardised
             // pixel size; service.scale_dpi cannot override it without
             // desyncing tile routing from the tilematrixset definition.
-            scale_pixel_size_m: mars_runtime::OGC_STANDARDIZED_PIXEL_SIZE_M,
+            scale_pixel_size_m: OGC_STANDARDIZED_PIXEL_SIZE_M,
             // ogc api - tiles 1.0: style is path-encoded (/styles/{id}/map/tiles/...),
             // bg/filter aren't per-tile params (would defeat tile caching); only
             // dimensions are per-request.
-            overrides: mars_runtime::PerRequestOverrides {
+            overrides: PerRequestOverrides {
                 dimensions: p.dimensions,
                 ..Default::default()
             },

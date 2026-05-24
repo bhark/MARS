@@ -31,6 +31,7 @@ mars-compiler       = { path = "../../crates/application/mars-compiler" }
 mars-config         = { path = "../../crates/support/mars-config" }
 mars-observability  = { path = "../../crates/support/mars-observability" }
 mars-render         = { path = "../../crates/adapters/mars-render" }
+mars-render-plan    = { path = "../../crates/ports/mars-render-plan" }
 mars-runtime        = { path = "../../crates/application/mars-runtime" }
 mars-source-postgres = { path = "../../crates/adapters/mars-source-postgres" }
 mars-store          = { path = "../../crates/ports/mars-store" }
