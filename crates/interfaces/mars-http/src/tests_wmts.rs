@@ -133,6 +133,7 @@ async fn wmts_capabilities_etag_changes_with_manifest_body() {
             wfs: test_wfs_cfg_disabled(),
             feature_source: None,
             cors: None,
+            rate_limit: None,
             gfi_templates: GfiTemplates::default(),
             resolver: test_resolver(),
         },
@@ -268,4 +269,72 @@ async fn wmts_invalid_tms_is_400_with_locator() {
     let body = body_str(resp).await;
     assert!(body.contains(r#"exceptionCode="InvalidParameterValue""#));
     assert!(body.contains(r#"locator="tilematrixset""#));
+}
+
+#[tokio::test]
+async fn wmts_get_feature_info_503_without_manifest() {
+    // a syntactically valid GFI parses cleanly; the runtime then responds
+    // NotReady (no manifest loaded), which the handler renders as a 503
+    // OWS ExceptionReport.
+    let app = empty_router();
+    let resp = app
+        .oneshot(
+            Request::builder()
+                .uri(
+                    "/wmts?service=WMTS&version=1.0.0&request=GetFeatureInfo&layer=a&style=&\
+                     format=image/png&tilematrixset=dk_25832&tilematrix=0&tilecol=0&tilerow=0&\
+                     i=128&j=128&infoformat=text/plain",
+                )
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::SERVICE_UNAVAILABLE);
+    let body = body_str(resp).await;
+    assert!(body.contains("ExceptionReport"));
+    assert!(!body.contains("ServiceExceptionReport"));
+}
+
+#[tokio::test]
+async fn wmts_get_feature_info_missing_infoformat_400() {
+    let app = empty_router();
+    let resp = app
+        .oneshot(
+            Request::builder()
+                .uri(
+                    "/wmts?service=WMTS&version=1.0.0&request=GetFeatureInfo&layer=a&style=&\
+                     format=image/png&tilematrixset=dk_25832&tilematrix=0&tilecol=0&tilerow=0&\
+                     i=10&j=10",
+                )
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    let body = body_str(resp).await;
+    assert!(body.contains(r#"exceptionCode="MissingParameterValue""#));
+    assert!(body.contains(r#"locator="infoformat""#));
+}
+
+#[tokio::test]
+async fn wmts_get_feature_info_pixel_out_of_range_400() {
+    let app = empty_router();
+    let resp = app
+        .oneshot(
+            Request::builder()
+                .uri(
+                    "/wmts?service=WMTS&version=1.0.0&request=GetFeatureInfo&layer=a&style=&\
+                     format=image/png&tilematrixset=dk_25832&tilematrix=0&tilecol=0&tilerow=0&\
+                     i=999&j=10&infoformat=text/plain",
+                )
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    let body = body_str(resp).await;
+    assert!(body.contains(r#"exceptionCode="InvalidParameterValue""#));
 }

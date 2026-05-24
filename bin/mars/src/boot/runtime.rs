@@ -159,6 +159,7 @@ pub(crate) async fn run(cfg: Arc<Config>, shutdown: CancellationToken) -> Result
             ogc_features: ogc_features_cfg,
             wfs: wfs_cfg,
             cors: cfg.interfaces.cors.clone(),
+            rate_limit: cfg.interfaces.rate_limit.clone(),
             gfi_templates: mars_wms::GfiTemplates::from_config(&cfg),
             feature_source,
             resolver,

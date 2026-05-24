@@ -35,6 +35,11 @@ pub struct Interfaces {
     /// mounts the configured origin / method allowlist on every route.
     #[serde(default)]
     pub cors: Option<CorsConfig>,
+    /// Optional in-process per-IP rate limit. Absent (the default) disables
+    /// the layer entirely. Intended as a runaway-client safety net; an
+    /// authenticating TLS ingress remains the primary throttle.
+    #[serde(default)]
+    pub rate_limit: Option<RateLimitConfig>,
 }
 
 /// CORS policy. `allow_origins = ["*"]` advertises a wildcard origin;
@@ -60,6 +65,65 @@ pub struct CorsConfig {
 
 fn default_cors_methods() -> Vec<String> {
     vec!["GET".to_owned(), "HEAD".to_owned()]
+}
+
+/// Per-IP token-bucket rate limit applied as a tower middleware. The bucket
+/// refills at `per_ip_rps` tokens per second; up to `burst_size` requests
+/// from the same client IP may pass back-to-back before the limiter kicks
+/// in. Exceeding the bucket yields `429 Too Many Requests` with a
+/// `Retry-After` header populated by the underlying governor.
+///
+/// Client IP is taken from the connection peer; behind a reverse proxy the
+/// peer is the proxy itself, so this layer makes most sense either when
+/// `mars` is exposed directly or when the ingress is itself the protection
+/// boundary and this is an additional safety net against per-pod runaway.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct RateLimitConfig {
+    /// Sustained token replenishment rate, in requests per second per IP.
+    #[serde(default = "default_per_ip_rps")]
+    pub per_ip_rps: u32,
+    /// Maximum burst length before the limiter starts shedding. A value of
+    /// `per_ip_rps` allows ~1 second of bursting; tune higher for spiky
+    /// clients.
+    #[serde(default = "default_burst_size")]
+    pub burst_size: u32,
+}
+
+fn default_per_ip_rps() -> u32 {
+    100
+}
+
+fn default_burst_size() -> u32 {
+    200
+}
+
+impl Default for RateLimitConfig {
+    fn default() -> Self {
+        Self {
+            per_ip_rps: default_per_ip_rps(),
+            burst_size: default_burst_size(),
+        }
+    }
+}
+
+impl RateLimitConfig {
+    /// Cross-cutting validation: both knobs must be positive. Zero rates or
+    /// zero bursts produce a limiter that immediately rejects every request,
+    /// which is never what an operator wants from an opt-in safety net.
+    pub fn validate(&self) -> Result<(), ConfigError> {
+        if self.per_ip_rps == 0 {
+            return Err(ConfigError::Invalid(
+                "interfaces.rate_limit.per_ip_rps must be > 0".into(),
+            ));
+        }
+        if self.burst_size == 0 {
+            return Err(ConfigError::Invalid(
+                "interfaces.rate_limit.burst_size must be > 0".into(),
+            ));
+        }
+        Ok(())
+    }
 }
 
 /// WMS endpoint configuration.

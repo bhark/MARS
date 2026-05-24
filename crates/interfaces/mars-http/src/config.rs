@@ -4,7 +4,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
-use mars_config::CorsConfig;
+use mars_config::{CorsConfig, RateLimitConfig};
 use mars_features::FeatureSource;
 use mars_ogc_features::OgcFeaturesConfig;
 use mars_ogc_maps::OgcMapsConfig;
@@ -47,6 +47,8 @@ pub struct InterfacesConfig {
     /// WFS 2.0. Same enabled-or-unmounted semantics as `ogc_features`.
     pub wfs: WfsConfig,
     pub cors: Option<CorsConfig>,
+    /// Optional per-IP token-bucket rate limit. `None` skips the layer.
+    pub rate_limit: Option<RateLimitConfig>,
     /// Pre-parsed per-layer GFI templates. Empty when no layer carries one.
     pub gfi_templates: GfiTemplates,
     /// Live `FeatureSource` adapter shared between WFS + OGC API Features.

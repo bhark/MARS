@@ -80,6 +80,7 @@ async fn readyz_200_after_swap_state() {
             wfs: test_wfs_cfg_disabled(),
             feature_source: None,
             cors: None,
+            rate_limit: None,
             gfi_templates: GfiTemplates::default(),
             resolver: test_resolver(),
         },

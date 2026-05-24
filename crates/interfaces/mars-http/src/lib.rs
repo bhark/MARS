@@ -55,6 +55,8 @@ use mars_config::CorsConfig;
 use mars_observability::Metrics;
 use mars_runtime::Runtime;
 use tokio_util::sync::CancellationToken;
+use tower_governor::GovernorLayer;
+use tower_governor::governor::GovernorConfigBuilder;
 use tower_http::cors::{AllowOrigin, CorsLayer};
 use tower_http::limit::RequestBodyLimitLayer;
 use tower_http::timeout::TimeoutLayer;
@@ -135,6 +137,7 @@ pub fn router(
         ogc_features: ogc_features_cfg,
         wfs: wfs_cfg,
         cors,
+        rate_limit,
         gfi_templates,
         feature_source,
         resolver,
@@ -265,6 +268,25 @@ pub fn router(
             StatusCode::REQUEST_TIMEOUT,
             REQUEST_TIMEOUT,
         ));
+    if let Some(rl) = rate_limit {
+        // governor's period is "interval between token replenishments". to
+        // express N rps we set the period to 1000/N ms. validation already
+        // rejected zero values, so reaching the None branch implies an
+        // in-process construction bug; silently skipping is preferable to
+        // panicking from the http edge.
+        let period_ms = 1_000u64.checked_div(u64::from(rl.per_ip_rps)).unwrap_or(0);
+        if period_ms > 0
+            && let Some(governor) = GovernorConfigBuilder::default()
+                .per_millisecond(period_ms)
+                .burst_size(rl.burst_size)
+                .finish()
+        {
+            // mounted under cors so cross-origin preflight is not throttled by
+            // the bucket; mounted outside the body-limit / timeout stack so
+            // shedding happens before any per-request state extraction.
+            router = router.layer(GovernorLayer::new(governor));
+        }
+    }
     if let Some(layer) = cors.and_then(build_cors_layer) {
         router = router.layer(layer);
     }

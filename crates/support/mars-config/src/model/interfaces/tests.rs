@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use crate::model::{Interfaces, NamespaceConfig, OgcFeaturesConfig, WfsConfig};
+use crate::model::{Interfaces, NamespaceConfig, OgcFeaturesConfig, RateLimitConfig, WfsConfig};
 use crate::validate::fixtures::minimal_config;
 
 #[test]
@@ -170,6 +170,54 @@ fn wfs_default_namespace_valid_accepted() {
         ..WfsConfig::default()
     };
     cfg.validate().expect("valid namespace should pass");
+}
+
+#[test]
+fn rate_limit_defaults_are_sensible() {
+    let cfg = RateLimitConfig::default();
+    assert_eq!(cfg.per_ip_rps, 100);
+    assert_eq!(cfg.burst_size, 200);
+    cfg.validate().expect("defaults must validate");
+}
+
+#[test]
+fn rate_limit_zero_rps_rejected() {
+    let cfg = RateLimitConfig {
+        per_ip_rps: 0,
+        burst_size: 10,
+    };
+    assert!(cfg.validate().is_err());
+}
+
+#[test]
+fn rate_limit_zero_burst_rejected() {
+    let cfg = RateLimitConfig {
+        per_ip_rps: 10,
+        burst_size: 0,
+    };
+    assert!(cfg.validate().is_err());
+}
+
+#[test]
+fn rate_limit_absent_on_interfaces_default() {
+    let i = Interfaces::default();
+    assert!(i.rate_limit.is_none());
+}
+
+#[test]
+fn rate_limit_yaml_round_trip() {
+    let yaml = concat!("per_ip_rps: 50\n", "burst_size: 75\n");
+    let cfg: RateLimitConfig = serde_yaml_ng::from_str(yaml).expect("rate-limit yaml");
+    assert_eq!(cfg.per_ip_rps, 50);
+    assert_eq!(cfg.burst_size, 75);
+}
+
+#[test]
+fn rate_limit_yaml_uses_defaults_when_fields_omitted() {
+    let yaml = "{}";
+    let cfg: RateLimitConfig = serde_yaml_ng::from_str(yaml).expect("empty rate-limit yaml");
+    assert_eq!(cfg.per_ip_rps, 100);
+    assert_eq!(cfg.burst_size, 200);
 }
 
 #[test]
