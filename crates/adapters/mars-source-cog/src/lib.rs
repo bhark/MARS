@@ -108,6 +108,14 @@ impl CogRasterSource {
         }
     }
 
+    /// Whether plain `http://` cog locators are accepted by this instance.
+    /// Exposed for composition-root tests; production code branches on the
+    /// config value, not the source.
+    #[must_use]
+    pub fn allow_http(&self) -> bool {
+        self.allow_http
+    }
+
     async fn resolve_store(&self, parsed: &ParsedUri) -> Result<Arc<dyn ObjectStore>, SourceError> {
         let key = StoreKey {
             scheme: parsed.scheme.clone(),

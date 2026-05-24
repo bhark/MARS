@@ -164,11 +164,8 @@ pub(crate) fn build_raster_sources(cfg: &Config) -> Result<RasterSourceRegistry>
             mars_config::RasterBackend::Cog => match cog_source.as_ref() {
                 Some(existing) => existing.clone(),
                 None => {
-                    // allow_http stays false by default; cog locators are
-                    // expected to be https/s3/gs/file. A per-render
-                    // `cog_allow_http` knob can land alongside the rest of
-                    // the COG config surface if anyone actually needs it.
-                    let built = Arc::new(CogRasterSource::new(false)) as Arc<dyn RasterSource>;
+                    let built =
+                        Arc::new(CogRasterSource::new(cfg.render.cog_client.allow_http)) as Arc<dyn RasterSource>;
                     cog_source = Some(built.clone());
                     built
                 }

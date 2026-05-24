@@ -66,6 +66,10 @@ pub struct Render {
     /// every XYZ-backed raster collection in the process.
     #[serde(default)]
     pub xyz_client: XyzClient,
+    /// Object-store client knobs for COG raster sources. One adapter is
+    /// shared across every COG-backed raster collection in the process.
+    #[serde(default)]
+    pub cog_client: CogClient,
 }
 
 /// HTTP client configuration for the XYZ raster source adapter. The adapter
@@ -110,6 +114,21 @@ impl XyzClient {
     }
 }
 
+/// Configuration knobs for the COG raster source adapter. COG locators are
+/// usually `s3://` / `gs://` / `https://` and need no extra knobs; this
+/// struct exists to surface the `allow_http` opt-in for plain `http://`
+/// upstreams, mirroring the `vectorfile.allow_http` precedent on the
+/// vector-file source.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct CogClient {
+    /// Allow plain `http://` COG locators (no TLS). Defaults to false; only
+    /// set to true if the operator explicitly intends to fetch tiles over
+    /// an unencrypted channel.
+    #[serde(default)]
+    pub allow_http: bool,
+}
+
 impl Default for Render {
     fn default() -> Self {
         Self {
@@ -120,6 +139,7 @@ impl Default for Render {
             render_pool_size: 0,
             encode_pool_size: 0,
             xyz_client: XyzClient::default(),
+            cog_client: CogClient::default(),
         }
     }
 }

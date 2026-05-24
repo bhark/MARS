@@ -173,3 +173,16 @@ fn artifact_store_compatibility_unknown_profile_errors() {
     let yaml = "type: s3\nbucket: b\ncompatibility: minio\n";
     assert!(serde_yaml_ng::from_str::<ArtifactStore>(yaml).is_err());
 }
+
+#[test]
+fn render_cog_client_defaults_to_secure_https_only() {
+    let r: Render = serde_yaml_ng::from_str("{}").unwrap();
+    assert!(!r.cog_client.allow_http, "cog_client must default to https-only");
+}
+
+#[test]
+fn render_cog_client_allow_http_opt_in() {
+    let yaml = "cog_client:\n  allow_http: true\n";
+    let r: Render = serde_yaml_ng::from_str(yaml).unwrap();
+    assert!(r.cog_client.allow_http);
+}

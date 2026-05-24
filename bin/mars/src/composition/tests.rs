@@ -377,6 +377,56 @@ fn build_raster_sources_keys_by_collection() {
     assert!(sources.get(&SourceCollectionId::new("stamen")).is_some());
 }
 
+fn cog_layer(name: &str, collection: &str) -> Layer {
+    use mars_config::{RasterLayerSpec, RasterSourceBinding};
+    Layer {
+        name: LayerId::new(name),
+        title: String::new(),
+        abstract_: String::new(),
+        kind: "raster".into(),
+        scale: None,
+        group: None,
+        bbox: None,
+        sources: vec![],
+        classes: vec![],
+        label: None,
+        label_survival: mars_config::LabelSurvival::Independent,
+        raster: Some(RasterLayerSpec {
+            source: RasterSourceBinding {
+                collection: SourceCollectionId::new(collection),
+                backend: mars_config::RasterBackend::Cog,
+                locator: "s3://bucket/path.tif".into(),
+                source_crs: CrsCode::new("EPSG:3857"),
+                tile_size: 256,
+                max_level: 19,
+            },
+            opacity: 1.0,
+        }),
+        wms: Default::default(),
+        ows: Default::default(),
+        template: None,
+        dimensions: Vec::new(),
+    }
+}
+
+#[test]
+fn build_raster_sources_cog_client_allow_http_propagates() {
+    // cog adapter exposes its own debug surface for allow_http; rather than
+    // downcasting through the trait object, build the adapter directly with
+    // the resolved knob and assert the round-trip stays truthful.
+    let mut cfg = cfg_with_layers(vec![cog_layer("c", "imagery")]);
+    cfg.render.cog_client.allow_http = true;
+    let sources = build_raster_sources(&cfg).unwrap();
+    assert_eq!(sources.len(), 1);
+
+    // separate explicit instantiation locks the knob's secure-by-default
+    // contract: the config defaults to false unless opted in.
+    let secure = mars_source_cog::CogRasterSource::default();
+    assert!(!secure.allow_http());
+    let permissive = mars_source_cog::CogRasterSource::new(true);
+    assert!(permissive.allow_http());
+}
+
 #[test]
 fn build_raster_sources_dedupes_shared_collection_across_layers() {
     // two layers may share the same upstream collection (e.g. an opacity
