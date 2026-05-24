@@ -17,6 +17,7 @@
 use thiserror::Error;
 
 mod block;
+mod cache;
 mod raster;
 mod registry;
 mod shape;

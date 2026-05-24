@@ -7,6 +7,8 @@
 //! sample the polyline at each glyph's centre arc, and stamp each glyph
 //! through the existing `compose::stamp_rotated` path.
 
+use std::sync::Arc;
+
 use mars_render_port::RenderError;
 use mars_style::ResolvedLabelStyle;
 use mars_text::{Fonts, GlyphMask};
@@ -84,7 +86,7 @@ pub(crate) fn draw_follow(
 }
 
 struct GlyphPlacement {
-    mask: GlyphMask,
+    mask: Arc<GlyphMask>,
     anchor: (f32, f32),
     angle: f32,
 }

@@ -2,9 +2,11 @@
 
 use std::sync::Arc;
 
+use fontdb::ID;
 use mars_style::ResolvedLabelStyle;
 
 use crate::FontError;
+use crate::cache::GlyphCache;
 use crate::registry::{FaceBytes, Fonts};
 
 /// shaped, single-line glyph run in pixel space relative to a baseline anchor.
@@ -19,6 +21,9 @@ pub struct ShapedRun {
     pub descent: f32,
     pub(crate) face: Arc<FaceHandle>,
     pub(crate) pixels_per_unit: f32,
+    /// resolved font size in pixels (style.font_size). retained verbatim so
+    /// the glyph-cache key is stable without a second face parse.
+    pub(crate) font_size_px: f32,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -55,6 +60,11 @@ pub(crate) struct FaceHandle {
     /// re-copying the buffer on every measure() call.
     pub(crate) data: FaceBytes,
     pub(crate) index: u32,
+    /// fontdb identity of this face. used as a stable component of the
+    /// glyph-cache key without hashing the byte slice.
+    pub(crate) id: ID,
+    /// shared glyph rasterisation cache from the originating `Fonts`.
+    pub(crate) glyph_cache: Arc<GlyphCache>,
 }
 
 impl std::fmt::Debug for FaceHandle {
@@ -62,6 +72,7 @@ impl std::fmt::Debug for FaceHandle {
         f.debug_struct("FaceHandle")
             .field("len", &self.data.as_ref().as_ref().len())
             .field("index", &self.index)
+            .field("id", &self.id)
             .finish()
     }
 }
@@ -74,6 +85,7 @@ impl std::fmt::Debug for FaceHandle {
 pub fn measure(text: &str, style: &ResolvedLabelStyle, fonts: &Fonts) -> Result<ShapedRun, FontError> {
     let id = fonts.select(&style.font_family)?;
     let (data, index) = fonts.face_bytes(id)?;
+    let glyph_cache = fonts.glyph_cache();
 
     let face_for_shape = rustybuzz::Face::from_slice(data.as_ref().as_ref(), index)
         .ok_or_else(|| FontError::FaceParse(style.font_family.clone()))?;
@@ -112,8 +124,14 @@ pub fn measure(text: &str, style: &ResolvedLabelStyle, fonts: &Fonts) -> Result<
         advance_x: cursor_x,
         ascent,
         descent,
-        face: Arc::new(FaceHandle { data, index }),
+        face: Arc::new(FaceHandle {
+            data,
+            index,
+            id,
+            glyph_cache,
+        }),
         pixels_per_unit,
+        font_size_px: style.font_size,
     })
 }
 

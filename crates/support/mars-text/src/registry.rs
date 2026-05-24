@@ -6,6 +6,7 @@ use std::sync::Arc;
 use fontdb::{Database, Family, ID, Query, Source, Stretch, Style as FontStyle, Weight};
 
 use crate::FontError;
+use crate::cache::GlyphCache;
 
 /// vendored fallback font; ensures CI golden stability across hosts where
 /// system fontconfig may or may not surface DejaVu Sans.
@@ -16,9 +17,22 @@ const BUNDLED_DEJAVU: &[u8] = include_bytes!("../test_fonts/DejaVuSans.ttf");
 pub(crate) type FaceBytes = Arc<dyn AsRef<[u8]> + Send + Sync>;
 
 /// in-memory font registry. cheap to clone behind `Arc`.
-#[derive(Debug, Default)]
+///
+/// owns a bounded LRU glyph cache shared across all rasterisations driven
+/// through this registry; cache lifetime is tied to the `Fonts` instance.
+#[derive(Debug)]
 pub struct Fonts {
     db: Database,
+    glyph_cache: Arc<GlyphCache>,
+}
+
+impl Default for Fonts {
+    fn default() -> Self {
+        Self {
+            db: Database::new(),
+            glyph_cache: Arc::new(GlyphCache::default()),
+        }
+    }
 }
 
 impl Fonts {
@@ -44,7 +58,10 @@ impl Fonts {
         if bundle_default {
             db.load_font_data(BUNDLED_DEJAVU.to_vec());
         }
-        Ok(Self { db })
+        Ok(Self {
+            db,
+            glyph_cache: Arc::new(GlyphCache::default()),
+        })
     }
 
     /// construct with only the vendored DejaVu Sans loaded. handy for tests.
@@ -52,7 +69,15 @@ impl Fonts {
     pub fn with_default() -> Self {
         let mut db = Database::new();
         db.load_font_data(BUNDLED_DEJAVU.to_vec());
-        Self { db }
+        Self {
+            db,
+            glyph_cache: Arc::new(GlyphCache::default()),
+        }
+    }
+
+    /// shared per-registry glyph rasterisation cache.
+    pub(crate) fn glyph_cache(&self) -> Arc<GlyphCache> {
+        self.glyph_cache.clone()
     }
 
     /// resolve `family` to a face id. checks the family verbatim and falls

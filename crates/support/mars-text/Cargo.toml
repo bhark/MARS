@@ -13,9 +13,11 @@ description = "Font discovery, shaping (rustybuzz), and glyph rasterisation for 
 workspace = true
 
 [dependencies]
-mars-style = { workspace = true }
-fontdb     = { workspace = true, features = ["fs"] }
-rustybuzz  = { workspace = true }
-tiny-skia  = { workspace = true }
-thiserror  = { workspace = true }
-tracing    = { workspace = true }
+mars-style   = { workspace = true }
+fontdb       = { workspace = true, features = ["fs"] }
+rustybuzz    = { workspace = true }
+tiny-skia    = { workspace = true }
+thiserror    = { workspace = true }
+tracing      = { workspace = true }
+hashlink     = { workspace = true }
+parking_lot  = { workspace = true }

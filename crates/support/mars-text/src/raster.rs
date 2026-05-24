@@ -1,9 +1,12 @@
 //! Glyph outline rasterisation onto coverage masks.
 
+use std::sync::Arc;
+
 use rustybuzz::ttf_parser;
 use tiny_skia::{FillRule, Paint, PathBuilder, Pixmap, Transform};
 
 use crate::FontError;
+use crate::cache::GlyphKey;
 use crate::shape::ShapedRun;
 
 /// rasterised glyph mask covering an entire shaped run.
@@ -164,21 +167,40 @@ pub fn rasterise(run: &ShapedRun) -> Result<GlyphMask, FontError> {
 ///
 /// FOLLOW labels use this to stamp glyphs individually along a curve, each
 /// rotated to its own local tangent.
-pub fn rasterise_glyph(run: &ShapedRun, glyph_idx: usize) -> Result<GlyphMask, FontError> {
+///
+/// the resulting mask is shared via the per-`Fonts` glyph cache keyed by
+/// `(face_id, font_size_bits, glyph_id)`; repeated calls for the same
+/// `(face, size, glyph)` return the same `Arc` without re-parsing the
+/// face or rasterising the outline.
+pub fn rasterise_glyph(run: &ShapedRun, glyph_idx: usize) -> Result<Arc<GlyphMask>, FontError> {
     let Some(g) = run.glyphs.get(glyph_idx).copied() else {
-        return Ok(GlyphMask::empty());
+        return Ok(Arc::new(GlyphMask::empty()));
     };
+    let key = GlyphKey::new(run.face.id, run.font_size_px, g.glyph_id);
+    if let Some(hit) = run.face.glyph_cache.get(&key) {
+        return Ok(hit);
+    }
     let face = ttf_parser::Face::parse(run.face.data.as_ref().as_ref(), run.face.index)
         .map_err(|e| FontError::FaceParse(format!("{e:?}")))?;
-    let Some(bbox) = face.glyph_bounding_box(ttf_parser::GlyphId(g.glyph_id)) else {
+    let mask = rasterise_glyph_uncached(&face, g.glyph_id, run.pixels_per_unit)?;
+    Ok(run.face.glyph_cache.insert(key, Arc::new(mask)))
+}
+
+/// uncached single-glyph rasterisation. caller decides whether to memoise.
+fn rasterise_glyph_uncached(
+    face: &ttf_parser::Face<'_>,
+    glyph_id: u16,
+    pixels_per_unit: f32,
+) -> Result<GlyphMask, FontError> {
+    let Some(bbox) = face.glyph_bounding_box(ttf_parser::GlyphId(glyph_id)) else {
         return Ok(GlyphMask::empty());
     };
 
     // glyph-local pixel-space bbox.
-    let x0 = f32::from(bbox.x_min) * run.pixels_per_unit;
-    let x1 = f32::from(bbox.x_max) * run.pixels_per_unit;
-    let y0 = -f32::from(bbox.y_max) * run.pixels_per_unit;
-    let y1 = -f32::from(bbox.y_min) * run.pixels_per_unit;
+    let x0 = f32::from(bbox.x_min) * pixels_per_unit;
+    let x1 = f32::from(bbox.x_max) * pixels_per_unit;
+    let y0 = -f32::from(bbox.y_max) * pixels_per_unit;
+    let y1 = -f32::from(bbox.y_min) * pixels_per_unit;
     let (width, height, mask_x0, mask_y0) = mask_dims(x0, y0, x1, y1);
 
     let mut pm = Pixmap::new(width, height).ok_or_else(|| FontError::FaceParse(format!("pixmap {width}x{height}")))?;
@@ -187,9 +209,9 @@ pub fn rasterise_glyph(run: &ShapedRun, glyph_idx: usize) -> Result<GlyphMask, F
     if !stamp_glyph(
         &mut pm,
         &paint,
-        &face,
-        g.glyph_id,
-        run.pixels_per_unit,
+        face,
+        glyph_id,
+        pixels_per_unit,
         -mask_x0 as f32,
         -mask_y0 as f32,
     ) {

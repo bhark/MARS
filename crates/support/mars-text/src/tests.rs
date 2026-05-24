@@ -120,6 +120,41 @@ fn rasterise_glyph_out_of_bounds_returns_empty_mask() {
 }
 
 #[test]
+fn rasterise_glyph_cache_hits_share_arc() {
+    let fonts = Fonts::with_default();
+    let run = measure("A", &lbl("DejaVu Sans", 24.0), &fonts).unwrap();
+    let a = rasterise_glyph(&run, 0).unwrap();
+    let b = rasterise_glyph(&run, 0).unwrap();
+    assert!(std::sync::Arc::ptr_eq(&a, &b), "second call must reuse cached arc");
+}
+
+#[test]
+fn rasterise_glyph_cache_distinguishes_size() {
+    let fonts = Fonts::with_default();
+    let small = measure("A", &lbl("DejaVu Sans", 12.0), &fonts).unwrap();
+    let large = measure("A", &lbl("DejaVu Sans", 24.0), &fonts).unwrap();
+    let m_small = rasterise_glyph(&small, 0).unwrap();
+    let m_large = rasterise_glyph(&large, 0).unwrap();
+    assert!(
+        !std::sync::Arc::ptr_eq(&m_small, &m_large),
+        "different sizes must not collide on the cache key"
+    );
+    assert_ne!(m_small.width, m_large.width);
+}
+
+#[test]
+fn rasterise_glyph_cache_persists_across_runs() {
+    // separate `measure` invocations on the same `Fonts` instance must hit
+    // the same cache; otherwise per-line label paint sees a cold cache.
+    let fonts = Fonts::with_default();
+    let r1 = measure("A", &lbl("DejaVu Sans", 18.0), &fonts).unwrap();
+    let r2 = measure("A", &lbl("DejaVu Sans", 18.0), &fonts).unwrap();
+    let a = rasterise_glyph(&r1, 0).unwrap();
+    let b = rasterise_glyph(&r2, 0).unwrap();
+    assert!(std::sync::Arc::ptr_eq(&a, &b), "shared Fonts must share the cache");
+}
+
+#[test]
 fn measure_block_empty_string_keeps_face_metrics() {
     let fonts = Fonts::with_default();
     let block = measure_block("", &lbl("DejaVu Sans", 12.0), &fonts).unwrap();
