@@ -6,7 +6,7 @@ Thank you for considering a contribution. MARS is early WIP; the public surface,
 
 - Rust **1.95.0**, pinned via `rust-toolchain.toml`. Edition 2024.
 - The workspace denies `unsafe_code` everywhere except the `mars-proj` PROJ FFI boundary and the `mars-store-fs` mmap wrapper.
-- `cargo fmt`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, and `cargo test --workspace --locked --all-targets` must all pass.
+- `cargo fmt`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, and `cargo test --workspace --locked --all-targets` must all pass. CI uses `cargo nextest run` for libtest + integration targets plus `cargo test --doc` for doctests; `cargo test` remains the supported local fallback.
 
 ## Architecture
 

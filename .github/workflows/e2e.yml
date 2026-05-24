@@ -44,8 +44,11 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq build-essential clang cmake pkg-config libsqlite3-dev sqlite3
-      - name: cargo test --features integration
-        run: cargo test -p mars --features integration --locked -- --nocapture
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: nextest
+      - name: cargo nextest --features integration
+        run: cargo nextest run -p mars --features integration --locked --no-capture
 
   parity:
     name: render parity (osm vs mapserver goldens)
