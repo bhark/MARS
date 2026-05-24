@@ -140,7 +140,7 @@ fn bench_geometry_payload_linear_walk(c: &mut Criterion) {
             let mut ring = Vec::with_capacity(ring_len + 1);
             for v in 0..ring_len {
                 let theta = (v as f64) * std::f64::consts::TAU / (ring_len as f64);
-                ring.push((cx + theta.cos() * 0.5, cy + theta.sin() * 0.5));
+                ring.push([cx + theta.cos() * 0.5, cy + theta.sin() * 0.5]);
             }
             ring.push(ring[0]);
             FeatureGeom {
@@ -234,7 +234,7 @@ fn bench_feature_prep_combined(c: &mut Criterion) {
             let mut ring = Vec::with_capacity(ring_len + 1);
             for v in 0..ring_len {
                 let theta = (v as f64) * std::f64::consts::TAU / (ring_len as f64);
-                ring.push((cx + theta.cos() * 0.5, cy + theta.sin() * 0.5));
+                ring.push([cx + theta.cos() * 0.5, cy + theta.sin() * 0.5]);
             }
             ring.push(ring[0]);
             FeatureGeom {

@@ -17,19 +17,19 @@ fn build_features() -> Vec<FeatureGeom> {
     (0..ROWS)
         .map(|i| {
             let phase = i as f64 * 0.001;
-            let coords: Vec<(f64, f64)> = (0..VERTEX_COUNT)
+            let coords: Vec<[f64; 2]> = (0..VERTEX_COUNT)
                 .map(|j| {
                     let t = j as f64 / (VERTEX_COUNT - 1) as f64;
                     let x = t * 100.0 + phase;
                     let y = (t * std::f64::consts::TAU).sin() * 50.0;
-                    (x, y)
+                    [x, y]
                 })
                 .collect();
             let mut min_x = f32::INFINITY;
             let mut min_y = f32::INFINITY;
             let mut max_x = f32::NEG_INFINITY;
             let mut max_y = f32::NEG_INFINITY;
-            for &(x, y) in &coords {
+            for &[x, y] in &coords {
                 min_x = min_x.min(x as f32);
                 min_y = min_y.min(y as f32);
                 max_x = max_x.max(x as f32);

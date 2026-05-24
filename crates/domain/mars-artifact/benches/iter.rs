@@ -23,7 +23,7 @@ fn make_polygon(id: u64) -> FeatureGeom {
     let mut ring = Vec::with_capacity(RING_LEN + 1);
     for i in 0..RING_LEN {
         let theta = (i as f64) * std::f64::consts::TAU / (RING_LEN as f64);
-        ring.push((cx + theta.cos() * 5.0, cy + theta.sin() * 5.0));
+        ring.push([cx + theta.cos() * 5.0, cy + theta.sin() * 5.0]);
     }
     ring.push(ring[0]);
     let bbox = [
@@ -45,10 +45,10 @@ fn make_linestring(id: u64) -> FeatureGeom {
     let mut verts = Vec::with_capacity(LINE_LEN);
     for i in 0..LINE_LEN {
         let t = i as f64;
-        verts.push((cx + t * 0.5, cy + (t * 0.25).sin() * 3.0));
+        verts.push([cx + t * 0.5, cy + (t * 0.25).sin() * 3.0]);
     }
     let (mut lo_x, mut lo_y, mut hi_x, mut hi_y) = (f32::INFINITY, f32::INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY);
-    for &(x, y) in &verts {
+    for &[x, y] in &verts {
         lo_x = lo_x.min(x as f32);
         lo_y = lo_y.min(y as f32);
         hi_x = hi_x.max(x as f32);
@@ -67,7 +67,7 @@ fn make_point(id: u64) -> FeatureGeom {
     FeatureGeom {
         user_id: id,
         bbox: [x as f32, y as f32, x as f32, y as f32],
-        geom: GeomKind::Point((x, y)),
+        geom: GeomKind::Point([x, y]),
     }
 }
 
