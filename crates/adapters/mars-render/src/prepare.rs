@@ -94,18 +94,14 @@ pub(crate) fn resolve(style: &ResolvedStyle) -> Resolved {
         // reject odd-length dasharrays here so callers (and any per-colour
         // re-phasing below) only ever see even-length patterns. matches the
         // old `dash::build` contract: odd length renders solid + warns once.
-        let dash = style
-            .stroke_dasharray
-            .as_ref()
-            .filter(|d| !d.is_empty())
-            .and_then(|d| {
-                if d.len() % 2 == 0 {
-                    Some(d.clone())
-                } else {
-                    tracing::warn!(dashes = ?d, "invalid stroke dash array: odd length, rendering solid");
-                    None
-                }
-            });
+        let dash = style.stroke_dasharray.as_ref().filter(|d| !d.is_empty()).and_then(|d| {
+            if d.len() % 2 == 0 {
+                Some(d.clone())
+            } else {
+                tracing::warn!(dashes = ?d, "invalid stroke dash array: odd length, rendering solid");
+                None
+            }
+        });
         let dash_offset = match style.stroke_dashoffset_px {
             Some(o) if o.is_finite() => o,
             _ => 0.0,

@@ -191,14 +191,8 @@ fn dash_offset_shifts_where_first_on_segment_starts() {
         !pixel_is_painted(&rgba0, w, 18, 32),
         "no-offset: x=18 should be off (first gap)"
     );
-    assert!(
-        !pixel_is_painted(&rgba8, w, 10, 32),
-        "offset=8: x=10 should now be off"
-    );
-    assert!(
-        pixel_is_painted(&rgba8, w, 18, 32),
-        "offset=8: x=18 should now be on"
-    );
+    assert!(!pixel_is_painted(&rgba8, w, 10, 32), "offset=8: x=10 should now be off");
+    assert!(pixel_is_painted(&rgba8, w, 18, 32), "offset=8: x=18 should now be on");
 }
 
 #[test]

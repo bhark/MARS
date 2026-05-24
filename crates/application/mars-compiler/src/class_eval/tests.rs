@@ -58,11 +58,7 @@ fn else_does_not_fire_when_prior_class_matched() {
 #[test]
 fn only_first_else_in_source_order_fires() {
     let when0 = parse("kind = 'major'").unwrap();
-    let clauses = vec![
-        ClassPredicate::When(when0),
-        ClassPredicate::Else,
-        ClassPredicate::Else,
-    ];
+    let clauses = vec![ClassPredicate::When(when0), ClassPredicate::Else, ClassPredicate::Else];
     let row = vec![("kind".to_string(), AttrValue::String("minor".into()))];
     let attrs = RowAttrs::new(&row);
     assert_eq!(assign_class(&clauses, &attrs), Some(1));
