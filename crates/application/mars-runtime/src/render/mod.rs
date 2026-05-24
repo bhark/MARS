@@ -19,6 +19,7 @@ mod decode;
 pub(crate) mod label;
 mod marker;
 mod paint;
+mod parallel;
 mod project;
 mod raster;
 
@@ -49,9 +50,16 @@ pub(crate) async fn render_plan(state: &RuntimeState, deps: &Deps, plan: &Render
     let span = render_plan_span(plan);
     async move {
         deps.metrics.observe_render_layers_per_request(plan.layers.len());
-        let (canvas, all_ops) = assemble_all_ops(state, deps, plan).await?;
-        let bytes =
-            paint::paint_and_encode_on_pool(deps, canvas, all_ops, plan.format, plan.overrides.buffer_px).await?;
+        let (canvas, layer_ops) = assemble_layer_ops(state, deps, plan).await?;
+        let bytes = if layer_ops.len() <= 1 {
+            // single op group: skip composite hop, paint everything to one
+            // pixmap on the paint pool exactly as before.
+            let flat = layer_ops.into_iter().next().unwrap_or_default();
+            paint::paint_and_encode_on_pool(deps, canvas, flat, plan.format, plan.overrides.buffer_px).await?
+        } else {
+            parallel::paint_layers_and_encode_on_pool(deps, canvas, layer_ops, plan.format, plan.overrides.buffer_px)
+                .await?
+        };
         deps.metrics
             .observe_render_response_bytes(plan.format.metric_label(), bytes.len());
         Ok(bytes)
@@ -73,10 +81,12 @@ pub(crate) async fn render_plan_capture(
     let span = render_plan_span(plan);
     async move {
         deps.metrics.observe_render_layers_per_request(plan.layers.len());
-        let (canvas, all_ops) = assemble_all_ops(state, deps, plan).await?;
-        // capture path: paint+encode inline so we get the bytes back together
-        // with the ops. avoiding the pool keeps the capture deterministic and
-        // sidesteps the oneshot await for what is a one-shot warmup call.
+        let (canvas, layer_ops) = assemble_layer_ops(state, deps, plan).await?;
+        // capture path: flatten back to a single op vec so the bench harness
+        // can replay paint+encode on a known workload without re-running the
+        // upstream layer fan-out. avoiding the pool keeps the capture
+        // deterministic and sidesteps the oneshot await for a one-shot warmup.
+        let all_ops: Vec<DrawOp> = layer_ops.into_iter().flatten().collect();
         let bytes = paint::paint_and_encode(deps, canvas, &all_ops, plan.format)?;
         deps.metrics
             .observe_render_response_bytes(plan.format.metric_label(), bytes.len());
@@ -96,13 +106,16 @@ fn render_plan_span(plan: &RenderPlan) -> tracing::Span {
 }
 
 /// fetch+decode every layer the plan asks for, fan out per-layer work via
-/// FuturesUnordered, then collide labels and return the canvas + final
-/// op stream. observes COLLIDE on `deps.metrics`.
-async fn assemble_all_ops(
+/// FuturesUnordered, then collide labels. returns the canvas plus one op
+/// vec per logical layer (geometry layers in plan order, label overlay
+/// appended last when any labels survive). callers with multiple non-empty
+/// op vecs can paint each in parallel and composite; single-vec callers
+/// stay on the existing fast path. observes COLLIDE on `deps.metrics`.
+async fn assemble_layer_ops(
     state: &RuntimeState,
     deps: &Deps,
     plan: &RenderPlan,
-) -> Result<(Canvas, Vec<DrawOp>), RuntimeError> {
+) -> Result<(Canvas, Vec<Vec<DrawOp>>), RuntimeError> {
     let config = state.config_or_err()?;
     let page_fetch_concurrency = config.render.page_fetch_concurrency.max(1);
     let canvas = Canvas {
@@ -126,27 +139,32 @@ async fn assemble_all_ops(
     }
     drop(futs);
 
-    let mut all_ops: Vec<DrawOp> = Vec::new();
+    let mut layer_ops: Vec<Vec<DrawOp>> = Vec::with_capacity(plan.layers.len() + 1);
     let mut all_labels: Vec<PreparedLabel> = Vec::new();
     let mut total_pages: usize = 0;
     for slot in slots.into_iter().flatten() {
         total_pages += slot.pages;
-        all_ops.extend(slot.ops);
+        if !slot.ops.is_empty() {
+            layer_ops.push(slot.ops);
+        }
         all_labels.extend(slot.labels);
     }
     deps.metrics.observe_render_pages_per_request(total_pages);
 
     // greedy collision over the accumulated label set: sort by priority
     // descending, place survivors that don't collide with already-placed
-    // labels' approximate text bbox.
+    // labels' approximate text bbox. surviving labels paint as the trailing
+    // overlay so they sit on top of every geometry layer.
     let collide_started = std::time::Instant::now();
     let label_ops = info_span!("render.collide", n = all_labels.len())
         .in_scope(|| collide_and_emit_labels(all_labels, plan.width, plan.height));
     deps.metrics
         .observe_render_stage(mars_observability::render_stage::COLLIDE, collide_started.elapsed());
-    all_ops.extend(label_ops);
+    if !label_ops.is_empty() {
+        layer_ops.push(label_ops);
+    }
 
-    Ok((canvas, all_ops))
+    Ok((canvas, layer_ops))
 }
 
 /// drive a single layer's pipeline (binding pick -> page resolve -> page
