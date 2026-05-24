@@ -12,7 +12,9 @@
 //!   [`SldError::UnsupportedFunction`] with a stable `what` tag so the caller
 //!   can demote to a warning if it wants lenient mode.
 
-use mars_expr::{ArithOp, CmpOp, Expr, GeometryLit, GeometryRef, Literal, LogicOp, SpatialOp as ExprSpatialOp};
+use mars_expr::{
+    ArithOp, CmpOp, Expr, GeomExpr, GeometryLit, GeometryRef, Literal, LogicOp, SpatialOp as ExprSpatialOp,
+};
 
 use crate::ast::{
     BetweenOp, BinaryArith, BinaryCmp, Boundary, Filter, FilterExpr, FilterOperand, FunctionCall, GmlBox, GmlEnvelope,
@@ -500,7 +502,7 @@ fn lower_spatial(kind: SpatialKind, op: &AstSpatialOp, warnings: &mut Vec<SldWar
     Ok(Expr::SpatialPred {
         op: kind.expr_op(),
         lhs: GeometryRef::AttrGeom,
-        rhs,
+        rhs: GeomExpr::Lit(rhs),
     })
 }
 

@@ -1,5 +1,6 @@
 use crate::{
-    ArithOp, CmpOp, Expr, GeometryLit, GeometryRef, Literal, LogicOp, SpatialOp, TemporalLit, TemporalOp, TemporalRef,
+    ArithOp, CmpOp, Expr, GeomArg, GeomExpr, GeometryLit, GeometryRef, Literal, LogicOp, SpatialOp, TemporalLit,
+    TemporalOp, TemporalRef,
 };
 use std::fmt;
 
@@ -142,7 +143,7 @@ impl fmt::Display for Expr {
             Expr::SpatialPred { op, lhs, rhs } => {
                 let GeometryRef::AttrGeom = lhs;
                 write!(f, "{}(geom, ", spatial_fn(*op))?;
-                write_geom_lit(f, rhs)?;
+                write_geom_expr(f, rhs)?;
                 f.write_str(")")
             }
             Expr::TemporalPred { op, lhs, rhs } => {
@@ -186,6 +187,27 @@ fn write_geom_lit(f: &mut fmt::Formatter<'_>, lit: &GeometryLit) -> fmt::Result 
             write!(f, "BBOX({},{},{},{}", coords[0], coords[1], coords[2], coords[3])?;
             if !crs.is_empty() {
                 write!(f, ",'{crs}'")?;
+            }
+            f.write_str(")")
+        }
+    }
+}
+
+fn write_geom_expr(f: &mut fmt::Formatter<'_>, g: &GeomExpr) -> fmt::Result {
+    match g {
+        GeomExpr::Lit(lit) => write_geom_lit(f, lit),
+        GeomExpr::AttrGeom => f.write_str("geom"),
+        GeomExpr::Call { name, args } => {
+            f.write_str(name)?;
+            f.write_str("(")?;
+            for (i, a) in args.iter().enumerate() {
+                if i > 0 {
+                    f.write_str(", ")?;
+                }
+                match a {
+                    GeomArg::Geom(g) => write_geom_expr(f, g)?,
+                    GeomArg::Scalar(e) => write!(f, "{e}")?,
+                }
             }
             f.write_str(")")
         }

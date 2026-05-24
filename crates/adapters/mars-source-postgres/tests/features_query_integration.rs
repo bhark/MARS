@@ -5,7 +5,7 @@
 #![cfg(feature = "integration")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use mars_expr::{Expr, GeometryLit, GeometryRef, SpatialOp};
+use mars_expr::{Expr, GeomExpr, GeometryLit, GeometryRef, SpatialOp};
 use mars_features::{AttrProjection, BboxFilter, FeatureFilter, FeatureQuery, FeatureSource, SortKey};
 use mars_source::{FeatureId, RowBytes, SourceBinding, SourceCollectionId};
 use mars_source_postgres::{PgConfig, PgSource};
@@ -190,7 +190,7 @@ async fn query_items_cql2_spatial_predicate() {
     let expr = Expr::SpatialPred {
         op: SpatialOp::Intersects,
         lhs: GeometryRef::AttrGeom,
-        rhs: GeometryLit::Wkt("POLYGON((-1 -1,31 -1,31 16,-1 16,-1 -1))".into()),
+        rhs: GeomExpr::Lit(GeometryLit::Wkt("POLYGON((-1 -1,31 -1,31 16,-1 16,-1 -1))".into())),
     };
     let q = query(
         FeatureFilter {

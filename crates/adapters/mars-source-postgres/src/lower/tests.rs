@@ -214,14 +214,14 @@ fn lowers_categorize_param_index_starts_at_offset() {
 
 // --- spatial predicates --------------------------------------------------
 
-use mars_expr::{GeometryLit, GeometryRef, SpatialOp, TemporalLit, TemporalOp, TemporalRef};
+use mars_expr::{GeomExpr, GeometryLit, GeometryRef, SpatialOp, TemporalLit, TemporalOp, TemporalRef};
 
 #[test]
 fn lowers_spatial_intersects_wkt_uses_native_srid() {
     let e = Expr::SpatialPred {
         op: SpatialOp::Intersects,
         lhs: GeometryRef::AttrGeom,
-        rhs: GeometryLit::Wkt("POINT(1 2)".into()),
+        rhs: GeomExpr::Lit(GeometryLit::Wkt("POINT(1 2)".into())),
     };
     let b = binding(&[], "gid");
     let (sql, params) = lower_to_sql(&e, &b, 1).unwrap();
@@ -235,7 +235,7 @@ fn lowers_spatial_wkt_ewkt_prefix_uses_ewkt_decoder() {
     let e = Expr::SpatialPred {
         op: SpatialOp::Within,
         lhs: GeometryRef::AttrGeom,
-        rhs: GeometryLit::Wkt("SRID=4326;POINT(1 2)".into()),
+        rhs: GeomExpr::Lit(GeometryLit::Wkt("SRID=4326;POINT(1 2)".into())),
     };
     let b = binding(&[], "gid");
     let (sql, params) = lower_to_sql(&e, &b, 1).unwrap();
@@ -248,10 +248,10 @@ fn lowers_spatial_bbox_same_srid_no_transform() {
     let e = Expr::SpatialPred {
         op: SpatialOp::Intersects,
         lhs: GeometryRef::AttrGeom,
-        rhs: GeometryLit::Bbox {
+        rhs: GeomExpr::Lit(GeometryLit::Bbox {
             coords: [0.0, 0.0, 10.0, 10.0],
             crs: "EPSG:25832".into(),
-        },
+        }),
     };
     let b = binding(&[], "gid");
     let (sql, params) = lower_to_sql(&e, &b, 1).unwrap();
@@ -264,10 +264,10 @@ fn lowers_spatial_bbox_empty_crs_falls_back_to_native() {
     let e = Expr::SpatialPred {
         op: SpatialOp::Intersects,
         lhs: GeometryRef::AttrGeom,
-        rhs: GeometryLit::Bbox {
+        rhs: GeomExpr::Lit(GeometryLit::Bbox {
             coords: [0.0, 0.0, 1.0, 1.0],
             crs: String::new(),
-        },
+        }),
     };
     let b = binding(&[], "gid");
     let (sql, _params) = lower_to_sql(&e, &b, 1).unwrap();
@@ -281,10 +281,10 @@ fn lowers_spatial_bbox_differing_srid_wraps_transform() {
     let e = Expr::SpatialPred {
         op: SpatialOp::Intersects,
         lhs: GeometryRef::AttrGeom,
-        rhs: GeometryLit::Bbox {
+        rhs: GeomExpr::Lit(GeometryLit::Bbox {
             coords: [10.0, 55.0, 12.0, 57.0],
             crs: "EPSG:4326".into(),
-        },
+        }),
     };
     let b = binding(&[], "gid");
     let (sql, _params) = lower_to_sql(&e, &b, 1).unwrap();
@@ -299,10 +299,10 @@ fn lowers_spatial_bbox_overlaps_uses_envelope_operator() {
     let e = Expr::SpatialPred {
         op: SpatialOp::BBoxOverlaps,
         lhs: GeometryRef::AttrGeom,
-        rhs: GeometryLit::Bbox {
+        rhs: GeomExpr::Lit(GeometryLit::Bbox {
             coords: [0.0, 0.0, 1.0, 1.0],
             crs: "EPSG:25832".into(),
-        },
+        }),
     };
     let b = binding(&[], "gid");
     let (sql, _) = lower_to_sql(&e, &b, 1).unwrap();
@@ -325,7 +325,7 @@ fn lowers_each_spatial_op_to_postgis_fn() {
         let e = Expr::SpatialPred {
             op,
             lhs: GeometryRef::AttrGeom,
-            rhs: GeometryLit::Wkt("POINT(0 0)".into()),
+            rhs: GeomExpr::Lit(GeometryLit::Wkt("POINT(0 0)".into())),
         };
         let (sql, _) = lower_to_sql(&e, &b, 1).unwrap();
         assert!(sql.starts_with(expected), "expected `{expected}` got `{sql}`");
@@ -337,13 +337,48 @@ fn lowers_spatial_rejects_unparseable_crs() {
     let e = Expr::SpatialPred {
         op: SpatialOp::Intersects,
         lhs: GeometryRef::AttrGeom,
-        rhs: GeometryLit::Bbox {
+        rhs: GeomExpr::Lit(GeometryLit::Bbox {
             coords: [0.0, 0.0, 1.0, 1.0],
             crs: "urn:ogc:def:crs:OGC::CRS84".into(),
-        },
+        }),
     };
     let b = binding(&[], "gid");
     assert!(lower_to_sql(&e, &b, 1).is_err());
+}
+
+#[test]
+fn lowers_spatial_with_geom_from_wkt_call() {
+    use mars_expr::GeomArg;
+    let e = Expr::SpatialPred {
+        op: SpatialOp::Intersects,
+        lhs: GeometryRef::AttrGeom,
+        rhs: GeomExpr::Call {
+            name: "geomfromwkt".into(),
+            args: vec![GeomArg::Scalar(Expr::Literal(mars_expr::Literal::String(
+                "POINT(0 0)".into(),
+            )))],
+        },
+    };
+    let b = binding(&[], "gid");
+    let (sql, params) = lower_to_sql(&e, &b, 1).unwrap();
+    assert_eq!(sql, "ST_Intersects(\"geom\", ST_GeomFromText($1::text))");
+    assert!(matches!(&params[0], SqlParam::Text(s) if s == "POINT(0 0)"));
+}
+
+#[test]
+fn lowers_spatial_with_centroid_of_attrgeom_call() {
+    use mars_expr::GeomArg;
+    let e = Expr::SpatialPred {
+        op: SpatialOp::Intersects,
+        lhs: GeometryRef::AttrGeom,
+        rhs: GeomExpr::Call {
+            name: "centroid".into(),
+            args: vec![GeomArg::Geom(GeomExpr::AttrGeom)],
+        },
+    };
+    let b = binding(&[], "gid");
+    let (sql, _params) = lower_to_sql(&e, &b, 1).unwrap();
+    assert_eq!(sql, "ST_Intersects(\"geom\", ST_Centroid(\"geom\"))");
 }
 
 // --- temporal predicates -------------------------------------------------

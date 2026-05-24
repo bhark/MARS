@@ -21,7 +21,8 @@
 use serde_json::Value;
 
 use crate::{
-    CmpOp, Expr, ExprError, GeometryLit, GeometryRef, Literal, LogicOp, SpatialOp, TemporalLit, TemporalOp, TemporalRef,
+    CmpOp, Expr, ExprError, GeomExpr, GeometryLit, GeometryRef, Literal, LogicOp, SpatialOp, TemporalLit, TemporalOp,
+    TemporalRef,
 };
 
 const MAX_DEPTH: u32 = 64;
@@ -208,7 +209,7 @@ fn parse_spatial(op: &str, args: &[Value], path: &str, _depth: &mut u32) -> Resu
     Ok(Expr::SpatialPred {
         op: spatial_op,
         lhs: GeometryRef::AttrGeom,
-        rhs,
+        rhs: GeomExpr::Lit(rhs),
     })
 }
 

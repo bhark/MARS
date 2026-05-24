@@ -19,7 +19,8 @@
 //! - OGC 17-069r4 (API - Features Part 1)
 
 use crate::{
-    CmpOp, Expr, ExprError, GeometryLit, GeometryRef, Literal, LogicOp, SpatialOp, TemporalLit, TemporalOp, TemporalRef,
+    CmpOp, Expr, ExprError, GeomExpr, GeometryLit, GeometryRef, Literal, LogicOp, SpatialOp, TemporalLit, TemporalOp,
+    TemporalRef,
 };
 
 mod json;
@@ -365,7 +366,7 @@ impl Parser {
         Ok(Expr::SpatialPred {
             op,
             lhs: GeometryRef::AttrGeom,
-            rhs,
+            rhs: GeomExpr::Lit(rhs),
         })
     }
 

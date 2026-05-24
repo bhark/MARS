@@ -138,11 +138,14 @@ pub enum Expr {
     // spatial predicates over the canonical "geometry attribute" of a feature
     // row. evaluation lives only in sql lowering; the in-memory evaluator
     // returns NotImplemented because rendering never carries geometry through
-    // the row-attribute path.
+    // the row-attribute path. `rhs` is a geometry-typed sub-expression so
+    // forms like `S_INTERSECTS(geom, geomFromWkt('POINT(0 0)'))` or
+    // `S_INTERSECTS(geom, centroid(geom))` are representable; a bare literal
+    // lives at `GeomExpr::Lit(GeometryLit::*)`.
     SpatialPred {
         op: SpatialOp,
         lhs: GeometryRef,
-        rhs: GeometryLit,
+        rhs: GeomExpr,
     },
     // temporal predicates over a named temporal dimension column. same
     // sql-only semantic as spatial predicates.
@@ -200,6 +203,37 @@ pub enum GeometryLit {
         // native crs" - the adapter resolves at lowering time.
         crs: String,
     },
+}
+
+/// Geometry-typed sub-expression. Sits inside [`Expr::SpatialPred`] so spatial
+/// predicates can take either a bare literal or a geometry-returning function
+/// call. Kept as its own AST (not folded into [`Expr`] or [`Literal`]) to keep
+/// the boolean/scalar/geometry types separate at the type level.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum GeomExpr {
+    /// A geometry literal (WKT or BBOX), as accepted by the existing grammar.
+    Lit(GeometryLit),
+    /// Reference to the feature's canonical geometry column.
+    AttrGeom,
+    /// Geometry-returning function call. Names are stored lowercased; arity
+    /// and arg shape are validated at parse time. Eval lives only in SQL
+    /// lowering (PostGIS); the in-memory evaluator returns `NotImplemented`.
+    Call { name: String, args: Vec<GeomArg> },
+}
+
+/// Argument to a [`GeomExpr::Call`]. A geometry-returning function may take
+/// either a geometry-typed argument (`centroid(geom)`) or a scalar argument
+/// (`geomFromWkt('POINT(0 0)')`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum GeomArg {
+    Geom(GeomExpr),
+    Scalar(Expr),
+}
+
+impl From<GeometryLit> for GeomExpr {
+    fn from(lit: GeometryLit) -> Self {
+        GeomExpr::Lit(lit)
+    }
 }
 
 /// Reference to a temporal attribute by name. Validators check the name

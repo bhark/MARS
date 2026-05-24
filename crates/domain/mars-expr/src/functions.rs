@@ -235,3 +235,50 @@ const REGISTRY: &[FunctionDesc] = &[
 pub fn lookup(name: &str) -> Option<&'static FunctionDesc> {
     REGISTRY.iter().find(|f| f.name.eq_ignore_ascii_case(name))
 }
+
+// arg shape for a geometry-returning function. each variant carries the
+// expected arg type and whether the position is required. validation runs at
+// parse time so eval / sql lowering see well-typed asts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GeomArgKind {
+    Geom,
+    String,
+}
+
+pub struct GeomFunctionDesc {
+    pub name: &'static str,
+    pub args: &'static [GeomArgKind],
+    // postgis function template. callers pass the already-lowered argument
+    // sql fragments in order; the template stitches the postgis call together.
+    pub sql: fn(&[String]) -> String,
+}
+
+fn sql_geom_from_wkt(a: &[String]) -> String {
+    // wkt with no explicit srid uses the binding's native crs; ewkt
+    // (`SRID=N;...`) carries its own. mars-source-postgres' spatial lowering
+    // already handles that distinction at the lhs side, so here we emit a
+    // plain ST_GeomFromText; callers needing EWKT semantics use ST_GeomFromEWKT
+    // directly via the appropriate adapter helper.
+    format!("ST_GeomFromText({})", a[0])
+}
+
+fn sql_centroid(a: &[String]) -> String {
+    format!("ST_Centroid({})", a[0])
+}
+
+const GEOM_REGISTRY: &[GeomFunctionDesc] = &[
+    GeomFunctionDesc {
+        name: "geomfromwkt",
+        args: &[GeomArgKind::String],
+        sql: sql_geom_from_wkt,
+    },
+    GeomFunctionDesc {
+        name: "centroid",
+        args: &[GeomArgKind::Geom],
+        sql: sql_centroid,
+    },
+];
+
+pub fn lookup_geom(name: &str) -> Option<&'static GeomFunctionDesc> {
+    GEOM_REGISTRY.iter().find(|f| f.name.eq_ignore_ascii_case(name))
+}

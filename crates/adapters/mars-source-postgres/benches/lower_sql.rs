@@ -8,7 +8,7 @@
 use std::hint::black_box;
 
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
-use mars_expr::{Expr, GeometryLit, GeometryRef, SpatialOp, parse};
+use mars_expr::{Expr, GeomExpr, GeometryLit, GeometryRef, SpatialOp, parse};
 use mars_source::{SourceBinding, SourceCollectionId};
 use mars_source_postgres::lower::lower_to_sql;
 use mars_types::CrsCode;
@@ -38,10 +38,10 @@ fn bench_lower(c: &mut Criterion) {
     let spatial_bbox = Expr::SpatialPred {
         op: SpatialOp::Intersects,
         lhs: GeometryRef::AttrGeom,
-        rhs: GeometryLit::Bbox {
+        rhs: GeomExpr::Lit(GeometryLit::Bbox {
             coords: [700_000.0, 6_100_000.0, 750_000.0, 6_200_000.0],
             crs: "EPSG:25832".into(),
-        },
+        }),
     };
     let cases: Vec<(&str, Expr)> = vec![
         ("short_eq", parse(SHORT_EQ).unwrap()),

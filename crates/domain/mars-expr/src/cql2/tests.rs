@@ -2,7 +2,8 @@
 
 use crate::cql2::{parse_cql2_json, parse_cql2_text};
 use crate::{
-    CmpOp, Expr, ExprError, GeometryLit, GeometryRef, Literal, LogicOp, SpatialOp, TemporalLit, TemporalOp, TemporalRef,
+    CmpOp, Expr, ExprError, GeomExpr, GeometryLit, GeometryRef, Literal, LogicOp, SpatialOp, TemporalLit, TemporalOp,
+    TemporalRef,
 };
 
 fn parse(input: &str) -> Expr {
@@ -20,7 +21,7 @@ fn spatial_intersects_with_bbox() {
         Expr::SpatialPred {
             op: SpatialOp::Intersects,
             lhs: GeometryRef::AttrGeom,
-            rhs: GeometryLit::Bbox { coords, crs },
+            rhs: GeomExpr::Lit(GeometryLit::Bbox { coords, crs }),
         } => {
             assert_eq!(coords, [1.0, 2.0, 3.0, 4.0]);
             assert!(crs.is_empty());
@@ -55,7 +56,7 @@ fn bbox_with_crs_suffix() {
     let e = parse("S_INTERSECTS(geom, BBOX(10, 55, 11, 56, 'EPSG:4326'))");
     match e {
         Expr::SpatialPred {
-            rhs: GeometryLit::Bbox { coords, crs },
+            rhs: GeomExpr::Lit(GeometryLit::Bbox { coords, crs }),
             ..
         } => {
             assert_eq!(coords, [10.0, 55.0, 11.0, 56.0]);
@@ -70,7 +71,7 @@ fn wkt_point_literal() {
     let e = parse("S_INTERSECTS(geom, POINT(10.5 55.2))");
     match e {
         Expr::SpatialPred {
-            rhs: GeometryLit::Wkt(s),
+            rhs: GeomExpr::Lit(GeometryLit::Wkt(s)),
             ..
         } => {
             // accept either spaced/unspaced as long as numbers and parens survive.
@@ -86,7 +87,7 @@ fn wkt_polygon_literal_nested_parens() {
     let e = parse("S_INTERSECTS(geom, POLYGON((0 0, 1 0, 1 1, 0 1, 0 0)))");
     match e {
         Expr::SpatialPred {
-            rhs: GeometryLit::Wkt(s),
+            rhs: GeomExpr::Lit(GeometryLit::Wkt(s)),
             ..
         } => {
             assert!(s.starts_with("POLYGON"), "wkt: {s}");
@@ -237,7 +238,7 @@ fn bbox_with_negatives() {
     let e = parse("S_INTERSECTS(geom, BBOX(-180, -90, 180, 90))");
     match e {
         Expr::SpatialPred {
-            rhs: GeometryLit::Bbox { coords, .. },
+            rhs: GeomExpr::Lit(GeometryLit::Bbox { coords, .. }),
             ..
         } => assert_eq!(coords, [-180.0, -90.0, 180.0, 90.0]),
         other => panic!("unexpected ast: {other:?}"),
@@ -378,7 +379,7 @@ fn json_spatial_intersects_with_bbox() {
         Expr::SpatialPred {
             op: SpatialOp::Intersects,
             lhs: GeometryRef::AttrGeom,
-            rhs: GeometryLit::Bbox { coords, crs },
+            rhs: GeomExpr::Lit(GeometryLit::Bbox { coords, crs }),
         } => {
             assert_eq!(coords, [1.0, 2.0, 3.0, 4.0]);
             assert!(crs.is_empty());
@@ -393,7 +394,7 @@ fn json_spatial_bbox_with_crs() {
         parse_json(r#"{"op":"s_intersects","args":[{"property":"geom"},{"bbox":[10,55,11,56],"crs":"EPSG:4326"}]}"#);
     match e {
         Expr::SpatialPred {
-            rhs: GeometryLit::Bbox { coords, crs },
+            rhs: GeomExpr::Lit(GeometryLit::Bbox { coords, crs }),
             ..
         } => {
             assert_eq!(coords, [10.0, 55.0, 11.0, 56.0]);
@@ -409,7 +410,7 @@ fn json_spatial_geojson_point_to_wkt() {
         parse_json(r#"{"op":"s_intersects","args":[{"property":"geom"},{"type":"Point","coordinates":[10.5,55.2]}]}"#);
     match e {
         Expr::SpatialPred {
-            rhs: GeometryLit::Wkt(s),
+            rhs: GeomExpr::Lit(GeometryLit::Wkt(s)),
             ..
         } => {
             assert!(s.starts_with("POINT("), "wkt: {s}");
@@ -427,7 +428,7 @@ fn json_spatial_geojson_polygon_to_wkt() {
     );
     match e {
         Expr::SpatialPred {
-            rhs: GeometryLit::Wkt(s),
+            rhs: GeomExpr::Lit(GeometryLit::Wkt(s)),
             ..
         } => {
             assert!(s.starts_with("POLYGON("), "wkt: {s}");

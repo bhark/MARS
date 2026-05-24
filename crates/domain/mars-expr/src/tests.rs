@@ -985,10 +985,10 @@ fn eval_spatial_predicate_is_not_implemented() {
     let e = Expr::SpatialPred {
         op: crate::SpatialOp::Intersects,
         lhs: crate::GeometryRef::AttrGeom,
-        rhs: crate::GeometryLit::Bbox {
+        rhs: crate::GeomExpr::Lit(crate::GeometryLit::Bbox {
             coords: [0.0, 0.0, 1.0, 1.0],
             crs: String::new(),
-        },
+        }),
     };
     let r = eval(&e, &attrs(&[]));
     assert!(matches!(
@@ -997,6 +997,52 @@ fn eval_spatial_predicate_is_not_implemented() {
             what: "spatial predicate"
         })
     ));
+}
+
+#[test]
+fn geom_expr_lookup_registers_geom_from_wkt_and_centroid() {
+    // both primitives must resolve through the geometry registry so spatial
+    // call sites can name them.
+    assert!(crate::functions::lookup_geom("geomFromWkt").is_some());
+    assert!(crate::functions::lookup_geom("centroid").is_some());
+    assert!(crate::functions::lookup_geom("nope").is_none());
+}
+
+#[test]
+fn spatial_pred_accepts_geom_from_wkt_call_ast() {
+    // ast-only construction of `S_INTERSECTS(geom, geomFromWkt('POINT(0 0)'))`.
+    // parser support lands in ticket #152; this test confirms the ast shape
+    // round-trips through Display without losing information.
+    let e = Expr::SpatialPred {
+        op: crate::SpatialOp::Intersects,
+        lhs: crate::GeometryRef::AttrGeom,
+        rhs: crate::GeomExpr::Call {
+            name: "geomfromwkt".into(),
+            args: vec![crate::GeomArg::Scalar(Expr::Literal(Literal::String(
+                "POINT(0 0)".into(),
+            )))],
+        },
+    };
+    let s = format!("{e}");
+    assert!(s.contains("S_INTERSECTS"));
+    assert!(s.contains("geomfromwkt"));
+    assert!(s.contains("'POINT(0 0)'"));
+    // eval is still NotImplemented; only sql lowering executes spatial preds.
+    assert!(matches!(eval(&e, &attrs(&[])), Err(ExprError::NotImplemented { .. })));
+}
+
+#[test]
+fn spatial_pred_accepts_centroid_call_ast() {
+    let e = Expr::SpatialPred {
+        op: crate::SpatialOp::Intersects,
+        lhs: crate::GeometryRef::AttrGeom,
+        rhs: crate::GeomExpr::Call {
+            name: "centroid".into(),
+            args: vec![crate::GeomArg::Geom(crate::GeomExpr::AttrGeom)],
+        },
+    };
+    let s = format!("{e}");
+    assert!(s.contains("S_INTERSECTS(geom, centroid(geom))"), "got: {s}");
 }
 
 #[test]

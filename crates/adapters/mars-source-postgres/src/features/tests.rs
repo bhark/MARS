@@ -271,7 +271,7 @@ fn items_query_cql2_spatial_predicate() {
     let expr = Expr::SpatialPred {
         op: mars_expr::SpatialOp::Within,
         lhs: mars_expr::GeometryRef::AttrGeom,
-        rhs: mars_expr::GeometryLit::Wkt("POLYGON((0 0,1 0,1 1,0 1,0 0))".into()),
+        rhs: mars_expr::GeomExpr::Lit(mars_expr::GeometryLit::Wkt("POLYGON((0 0,1 0,1 1,0 1,0 0))".into())),
     };
     let q = query(FeatureFilter {
         cql2: Some(expr),

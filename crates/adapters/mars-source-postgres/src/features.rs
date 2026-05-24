@@ -19,7 +19,7 @@
 
 use async_trait::async_trait;
 use futures_util::StreamExt;
-use mars_expr::{Expr, GeometryLit, GeometryRef, Literal, SpatialOp};
+use mars_expr::{Expr, GeomExpr, GeometryLit, GeometryRef, Literal, SpatialOp};
 use mars_features::{FeatureError, FeatureFilter, FeaturePage, FeatureQuery, FeatureSource, SortKey};
 use mars_source::{FeatureId, RowBytes, SourceBinding, SourceError};
 use mars_types::DimensionName;
@@ -255,10 +255,10 @@ fn compose_where(
         let bbox_expr = Expr::SpatialPred {
             op: SpatialOp::Intersects,
             lhs: GeometryRef::AttrGeom,
-            rhs: GeometryLit::Bbox {
+            rhs: GeomExpr::Lit(GeometryLit::Bbox {
                 coords: bbox.coords,
                 crs: bbox.crs.as_str().to_string(),
-            },
+            }),
         };
         let start = params.len() + 1;
         let (frag, fparams) = lower_to_sql(&bbox_expr, binding, start)?;

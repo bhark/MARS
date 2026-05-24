@@ -7,8 +7,8 @@
 
 use mars_expr::functions;
 use mars_expr::{
-    ArithOp, CmpOp, Expr, GeometryLit, GeometryRef, InterpolateMode, Literal, LogicOp, SpatialOp, TemporalLit,
-    TemporalOp, TemporalRef, ValueExpr,
+    ArithOp, CmpOp, Expr, GeomArg, GeomExpr, GeometryLit, GeometryRef, InterpolateMode, Literal, LogicOp, SpatialOp,
+    TemporalLit, TemporalOp, TemporalRef, ValueExpr,
 };
 use mars_source::{SourceBinding, SourceError};
 
@@ -179,27 +179,58 @@ fn spatial_pg_fn(op: SpatialOp) -> &'static str {
 fn lower_spatial(
     op: SpatialOp,
     lhs: &GeometryRef,
-    rhs: &GeometryLit,
+    rhs: &GeomExpr,
     ctx: &mut LowerCtx<'_>,
 ) -> Result<String, SourceError> {
     let GeometryRef::AttrGeom = lhs;
     let geom_q = quote_ident(&ctx.binding.geometry_field)?;
     let native_srid = parse_epsg_srid(ctx.binding.crs.as_str())?;
 
-    match rhs {
-        GeometryLit::Wkt(wkt) => {
+    // bbox literal stays a fast path: it can reproject the lhs to the bbox crs
+    // when they differ, which the general geom-expr lowering can't express.
+    if let GeomExpr::Lit(GeometryLit::Bbox { coords, crs }) = rhs {
+        let bbox_srid = if crs.is_empty() {
+            native_srid
+        } else {
+            parse_epsg_srid(crs)?
+        };
+        let x1 = ctx.push_param(SqlParam::Float(coords[0]));
+        let y1 = ctx.push_param(SqlParam::Float(coords[1]));
+        let x2 = ctx.push_param(SqlParam::Float(coords[2]));
+        let y2 = ctx.push_param(SqlParam::Float(coords[3]));
+        let env = format!("ST_MakeEnvelope({x1}, {y1}, {x2}, {y2}, {bbox_srid})");
+        let lhs_sql = if bbox_srid == native_srid {
+            geom_q
+        } else {
+            // reproject the column to the bbox CRS so the envelope and
+            // geometry share an SRS at predicate time.
+            format!("ST_Transform({geom_q}, {bbox_srid})")
+        };
+        return Ok(emit_spatial_call(op, &lhs_sql, &env));
+    }
+
+    let rhs_sql = lower_geom_expr(rhs, ctx, native_srid)?;
+    Ok(emit_spatial_call(op, &geom_q, &rhs_sql))
+}
+
+fn lower_geom_expr(g: &GeomExpr, ctx: &mut LowerCtx<'_>, native_srid: i32) -> Result<String, SourceError> {
+    match g {
+        GeomExpr::AttrGeom => Ok(quote_ident(&ctx.binding.geometry_field)?),
+        GeomExpr::Lit(GeometryLit::Wkt(wkt)) => {
             // phase 1: WKT is treated as already in the binding's native CRS
             // unless the source carries an EWKT `SRID=...;` prefix, in which
             // case ST_GeomFromEWKT picks up the explicit SRID.
             let p = ctx.push_param(SqlParam::Text(wkt.clone()));
-            let geom_arg = if wkt.trim_start().to_ascii_uppercase().starts_with("SRID=") {
-                format!("ST_GeomFromEWKT({p})")
+            if wkt.trim_start().to_ascii_uppercase().starts_with("SRID=") {
+                Ok(format!("ST_GeomFromEWKT({p})"))
             } else {
-                format!("ST_GeomFromText({p}, {native_srid})")
-            };
-            Ok(emit_spatial_call(op, &geom_q, &geom_arg))
+                Ok(format!("ST_GeomFromText({p}, {native_srid})"))
+            }
         }
-        GeometryLit::Bbox { coords, crs } => {
+        GeomExpr::Lit(GeometryLit::Bbox { coords, crs }) => {
+            // standalone bbox literal nested inside a non-bbox position - emit
+            // an envelope without lhs reprojection (caller can't reach the
+            // lhs from here).
             let bbox_srid = if crs.is_empty() {
                 native_srid
             } else {
@@ -209,15 +240,38 @@ fn lower_spatial(
             let y1 = ctx.push_param(SqlParam::Float(coords[1]));
             let x2 = ctx.push_param(SqlParam::Float(coords[2]));
             let y2 = ctx.push_param(SqlParam::Float(coords[3]));
-            let env = format!("ST_MakeEnvelope({x1}, {y1}, {x2}, {y2}, {bbox_srid})");
-            let lhs_sql = if bbox_srid == native_srid {
-                geom_q
-            } else {
-                // reproject the column to the bbox CRS so the envelope and
-                // geometry share an SRS at predicate time.
-                format!("ST_Transform({geom_q}, {bbox_srid})")
-            };
-            Ok(emit_spatial_call(op, &lhs_sql, &env))
+            Ok(format!("ST_MakeEnvelope({x1}, {y1}, {x2}, {y2}, {bbox_srid})"))
+        }
+        GeomExpr::Call { name, args } => {
+            let desc = functions::lookup_geom(name).ok_or_else(|| SourceError::UnknownIdent {
+                name: format!("geometry function `{name}`"),
+            })?;
+            if desc.args.len() != args.len() {
+                return Err(SourceError::backend_msg(
+                    "lower_geom_expr",
+                    format!(
+                        "wrong arity for geometry function `{name}`: expected {}, got {}",
+                        desc.args.len(),
+                        args.len()
+                    ),
+                ));
+            }
+            let mut frags = Vec::with_capacity(args.len());
+            for (i, a) in args.iter().enumerate() {
+                let want = desc.args[i];
+                let s = match (want, a) {
+                    (functions::GeomArgKind::Geom, GeomArg::Geom(g)) => lower_geom_expr(g, ctx, native_srid)?,
+                    (functions::GeomArgKind::String, GeomArg::Scalar(e)) => lower(e, ctx)?,
+                    _ => {
+                        return Err(SourceError::backend_msg(
+                            "lower_geom_expr",
+                            format!("type mismatch on arg {i} of geometry function `{name}`"),
+                        ));
+                    }
+                };
+                frags.push(s);
+            }
+            Ok((desc.sql)(&frags))
         }
     }
 }

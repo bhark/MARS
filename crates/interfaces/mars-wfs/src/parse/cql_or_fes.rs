@@ -20,7 +20,7 @@
 //! Anything else returns a typed `NotImplemented`-flavoured WfsError so the
 //! edge can format an exception that names the unsupported operator.
 
-use mars_expr::{CmpOp, Expr, GeometryLit, GeometryRef, Literal, LogicOp, SpatialOp};
+use mars_expr::{CmpOp, Expr, GeomExpr, GeometryLit, GeometryRef, Literal, LogicOp, SpatialOp};
 use mars_ows_common::Kvp;
 use quick_xml::Reader;
 use quick_xml::events::Event;
@@ -183,7 +183,7 @@ fn parse_bbox<R: std::io::BufRead>(reader: &mut Reader<R>, end_tag: &[u8]) -> Re
     Ok(Expr::SpatialPred {
         op: SpatialOp::BBoxOverlaps,
         lhs: GeometryRef::AttrGeom,
-        rhs: GeometryLit::Bbox { coords, crs },
+        rhs: GeomExpr::Lit(GeometryLit::Bbox { coords, crs }),
     })
 }
 
@@ -226,7 +226,7 @@ fn parse_spatial<R: std::io::BufRead>(reader: &mut Reader<R>, end_tag: &[u8], op
     Ok(Expr::SpatialPred {
         op,
         lhs: GeometryRef::AttrGeom,
-        rhs: GeometryLit::Wkt(wkt),
+        rhs: GeomExpr::Lit(GeometryLit::Wkt(wkt)),
     })
 }
 
