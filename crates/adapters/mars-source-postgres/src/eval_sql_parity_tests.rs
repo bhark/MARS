@@ -490,6 +490,114 @@ fn cases() -> Vec<(&'static str, Expr)> {
                 rhs: Box::new(lit_str("fallback")),
             },
         ),
+        (
+            "call_min",
+            // min(qty, 25) = 20 -> matches gid=2 (min(20,25)=20)
+            Expr::Cmp {
+                op: CmpOp::Eq,
+                lhs: Box::new(Expr::Call {
+                    name: "min".into(),
+                    args: vec![ident("qty"), lit_int(25)],
+                }),
+                rhs: Box::new(lit_int(20)),
+            },
+        ),
+        (
+            "call_max",
+            // max(qty, 25) = 30 -> matches gid=3 (max(30,25)=30)
+            Expr::Cmp {
+                op: CmpOp::Eq,
+                lhs: Box::new(Expr::Call {
+                    name: "max".into(),
+                    args: vec![ident("qty"), lit_int(25)],
+                }),
+                rhs: Box::new(lit_int(30)),
+            },
+        ),
+        (
+            "call_ceil",
+            // ceil(weight) >= 4 -> weight 3.5 -> 4 (gid=3), 4.5 -> 5 (gid=4)
+            Expr::Cmp {
+                op: CmpOp::Ge,
+                lhs: Box::new(Expr::Call {
+                    name: "ceil".into(),
+                    args: vec![ident("weight")],
+                }),
+                rhs: Box::new(lit_int(4)),
+            },
+        ),
+        (
+            "call_floor",
+            // floor(weight) <= 1 -> weight 1.5 -> 1 (gid=1)
+            Expr::Cmp {
+                op: CmpOp::Le,
+                lhs: Box::new(Expr::Call {
+                    name: "floor".into(),
+                    args: vec![ident("weight")],
+                }),
+                rhs: Box::new(lit_int(1)),
+            },
+        ),
+        (
+            "call_sqrt",
+            // sqrt(qty) > 5 -> qty 30 -> ~5.477 (gid=3), qty 40 -> ~6.32 (gid=4)
+            Expr::Cmp {
+                op: CmpOp::Gt,
+                lhs: Box::new(Expr::Call {
+                    name: "sqrt".into(),
+                    args: vec![ident("qty")],
+                }),
+                rhs: Box::new(lit_float(5.0)),
+            },
+        ),
+        (
+            "call_pow",
+            // pow(2, weight) > 4 -> 2^2.5=~5.66 (gid=2), 2^3.5=~11.3 (gid=3), 2^4.5=~22.6 (gid=4)
+            Expr::Cmp {
+                op: CmpOp::Gt,
+                lhs: Box::new(Expr::Call {
+                    name: "pow".into(),
+                    args: vec![lit_int(2), ident("weight")],
+                }),
+                rhs: Box::new(lit_float(4.0)),
+            },
+        ),
+        (
+            "call_log_1arg",
+            // log(qty) > 3.0 -> ln(20)~3.0 (boundary), ln(30)~3.4 (gid=3), ln(40)~3.69 (gid=4)
+            Expr::Cmp {
+                op: CmpOp::Gt,
+                lhs: Box::new(Expr::Call {
+                    name: "log".into(),
+                    args: vec![ident("qty")],
+                }),
+                rhs: Box::new(lit_float(3.2)),
+            },
+        ),
+        (
+            "call_log_2arg",
+            // log(2, qty) >= 5 -> log_2(40)~5.32 (gid=4 only); log_2(30)~4.9 < 5
+            Expr::Cmp {
+                op: CmpOp::Ge,
+                lhs: Box::new(Expr::Call {
+                    name: "log".into(),
+                    args: vec![lit_int(2), ident("qty")],
+                }),
+                rhs: Box::new(lit_float(5.0)),
+            },
+        ),
+        (
+            "call_strreplace",
+            // strreplace(label, 'a', 'X') = 'Xlph' || 'Xbet' -- only need to match gid=1 (alpha->XlphX)
+            Expr::Cmp {
+                op: CmpOp::Eq,
+                lhs: Box::new(Expr::Call {
+                    name: "strreplace".into(),
+                    args: vec![ident("label"), lit_str("a"), lit_str("X")],
+                }),
+                rhs: Box::new(lit_str("XlphX")),
+            },
+        ),
     ]
 }
 

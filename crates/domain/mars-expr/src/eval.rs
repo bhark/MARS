@@ -162,9 +162,181 @@ fn eval_call(name: &str, args: &[Expr], attrs: &dyn AttributeAccess) -> Result<L
             }
             Ok(Literal::String(out))
         }
+        "min" => eval_min_max(&vals, "min", true),
+        "max" => eval_min_max(&vals, "max", false),
+        "ceil" => eval_unary_num(&vals[0], "ceil", f64::ceil),
+        "floor" => eval_unary_num(&vals[0], "floor", f64::floor),
+        "sqrt" => eval_unary_num(&vals[0], "sqrt", f64::sqrt),
+        "log" => eval_log(&vals),
+        "pow" => eval_pow(&vals),
+        "strreplace" => eval_str_replace(&vals),
+        "interpolatecolor" => eval_interpolate_color(&vals),
         // arity + name validated at parse time; anything else is a bug.
         other => Err(ExprError::Type(format!("unhandled function `{other}`"))),
     }
+}
+
+fn eval_min_max(vals: &[Literal], name: &str, take_min: bool) -> Result<Literal, ExprError> {
+    // sql LEAST/GREATEST skip nulls; we mirror that. all-null returns null.
+    let mut best: Option<Literal> = None;
+    for v in vals {
+        if matches!(v, Literal::Null) {
+            continue;
+        }
+        let vf = literal_as_f64(v).ok_or_else(|| ExprError::Type(format!("{name} requires numeric, got {v:?}")))?;
+        let replace = match &best {
+            None => true,
+            Some(cur) => {
+                let cf = literal_as_f64(cur)
+                    .ok_or_else(|| ExprError::Type(format!("{name} requires numeric, got {cur:?}")))?;
+                if take_min { vf < cf } else { vf > cf }
+            }
+        };
+        if replace {
+            best = Some(v.clone());
+        }
+    }
+    Ok(best.unwrap_or(Literal::Null))
+}
+
+fn eval_unary_num(v: &Literal, name: &str, f: fn(f64) -> f64) -> Result<Literal, ExprError> {
+    match v {
+        Literal::Null => Ok(Literal::Null),
+        Literal::Int(i) => {
+            let r = f(*i as f64);
+            if r.is_finite() {
+                Ok(Literal::Float(r))
+            } else {
+                Ok(Literal::Null)
+            }
+        }
+        Literal::Float(x) => {
+            let r = f(*x);
+            if r.is_finite() {
+                Ok(Literal::Float(r))
+            } else {
+                Ok(Literal::Null)
+            }
+        }
+        other => Err(ExprError::Type(format!("{name} requires numeric, got {other:?}"))),
+    }
+}
+
+fn eval_log(vals: &[Literal]) -> Result<Literal, ExprError> {
+    if vals.iter().any(|v| matches!(v, Literal::Null)) {
+        return Ok(Literal::Null);
+    }
+    let (base, value) = if vals.len() == 1 {
+        // 1-arg log is natural log, matching postgres `ln`.
+        let v = literal_as_f64(&vals[0])
+            .ok_or_else(|| ExprError::Type(format!("log requires numeric, got {:?}", vals[0])))?;
+        return Ok(if v > 0.0 { Literal::Float(v.ln()) } else { Literal::Null });
+    } else {
+        let b = literal_as_f64(&vals[0])
+            .ok_or_else(|| ExprError::Type(format!("log base must be numeric, got {:?}", vals[0])))?;
+        let v = literal_as_f64(&vals[1])
+            .ok_or_else(|| ExprError::Type(format!("log value must be numeric, got {:?}", vals[1])))?;
+        (b, v)
+    };
+    if base <= 0.0 || base == 1.0 || value <= 0.0 {
+        return Ok(Literal::Null);
+    }
+    Ok(Literal::Float(value.log(base)))
+}
+
+fn eval_pow(vals: &[Literal]) -> Result<Literal, ExprError> {
+    if vals.iter().any(|v| matches!(v, Literal::Null)) {
+        return Ok(Literal::Null);
+    }
+    let a = literal_as_f64(&vals[0])
+        .ok_or_else(|| ExprError::Type(format!("pow base must be numeric, got {:?}", vals[0])))?;
+    let b = literal_as_f64(&vals[1])
+        .ok_or_else(|| ExprError::Type(format!("pow exponent must be numeric, got {:?}", vals[1])))?;
+    let r = a.powf(b);
+    if r.is_finite() {
+        Ok(Literal::Float(r))
+    } else {
+        Ok(Literal::Null)
+    }
+}
+
+fn eval_str_replace(vals: &[Literal]) -> Result<Literal, ExprError> {
+    if vals.iter().any(|v| matches!(v, Literal::Null)) {
+        return Ok(Literal::Null);
+    }
+    let s = match &vals[0] {
+        Literal::String(s) => s,
+        other => return Err(ExprError::Type(format!("strReplace requires string, got {other:?}"))),
+    };
+    let from = match &vals[1] {
+        Literal::String(s) => s,
+        other => {
+            return Err(ExprError::Type(format!(
+                "strReplace `from` must be string, got {other:?}"
+            )));
+        }
+    };
+    let to = match &vals[2] {
+        Literal::String(s) => s,
+        other => {
+            return Err(ExprError::Type(format!(
+                "strReplace `to` must be string, got {other:?}"
+            )));
+        }
+    };
+    // postgres `replace(s, '', to)` returns `s` unchanged (empty needle is a
+    // no-op); rust's `str::replace` matches this contract.
+    Ok(Literal::String(s.replace(from, to)))
+}
+
+fn eval_interpolate_color(vals: &[Literal]) -> Result<Literal, ExprError> {
+    if vals.iter().any(|v| matches!(v, Literal::Null)) {
+        return Ok(Literal::Null);
+    }
+    let t = literal_as_f64(&vals[0])
+        .ok_or_else(|| ExprError::Type(format!("interpolateColor t must be numeric, got {:?}", vals[0])))?;
+    let c1 = match &vals[1] {
+        Literal::String(s) => s,
+        other => {
+            return Err(ExprError::Type(format!(
+                "interpolateColor c1 must be string, got {other:?}"
+            )));
+        }
+    };
+    let c2 = match &vals[2] {
+        Literal::String(s) => s,
+        other => {
+            return Err(ExprError::Type(format!(
+                "interpolateColor c2 must be string, got {other:?}"
+            )));
+        }
+    };
+    let (r1, g1, b1) = parse_hex_color(c1)?;
+    let (r2, g2, b2) = parse_hex_color(c2)?;
+    let t = t.clamp(0.0, 1.0);
+    let lerp = |a: u8, b: u8| ((a as f64) + ((b as f64) - (a as f64)) * t).round() as u8;
+    Ok(Literal::String(format!(
+        "#{:02x}{:02x}{:02x}",
+        lerp(r1, r2),
+        lerp(g1, g2),
+        lerp(b1, b2)
+    )))
+}
+
+fn parse_hex_color(s: &str) -> Result<(u8, u8, u8), ExprError> {
+    // accept `#rrggbb` only; the wider hex space (alpha, short-form) is left
+    // to the colour parser at the style edge - this function is the small
+    // numeric primitive, not the colour grammar.
+    let bytes = s.as_bytes();
+    if bytes.len() != 7 || bytes[0] != b'#' {
+        return Err(ExprError::Type(format!(
+            "interpolateColor expects `#rrggbb`, got {s:?}"
+        )));
+    }
+    let parse_pair = |i: usize| -> Result<u8, ExprError> {
+        u8::from_str_radix(&s[i..i + 2], 16).map_err(|_| ExprError::Type(format!("invalid hex in {s:?}")))
+    };
+    Ok((parse_pair(1)?, parse_pair(3)?, parse_pair(5)?))
 }
 
 fn string1(v: &Literal, name: &str, f: fn(&str) -> String) -> Result<Literal, ExprError> {

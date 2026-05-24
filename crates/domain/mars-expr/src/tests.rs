@@ -371,6 +371,16 @@ fn function_roundtrip_via_display() {
         "substring(s, 2, 3)",
         "concat(a, b, c)",
         "coalesce(a, b, 0)",
+        "min(a, b, c) > 1",
+        "max(a, b) <= 10",
+        "ceil(x) = 3",
+        "floor(x) = 2",
+        "sqrt(x) > 1.0",
+        "log(x) > 0.0",
+        "log(2, x) > 1.0",
+        "pow(2, n) = 8",
+        "strreplace(name, 'a', 'b') = 'b'",
+        "interpolatecolor(t, '#000000', '#ffffff') = '#808080'",
     ];
     for s in inputs {
         let e1 = parse(s).unwrap();
@@ -378,6 +388,136 @@ fn function_roundtrip_via_display() {
         let e2 = parse(&s2).unwrap_or_else(|err| panic!("reparse `{s2}` failed: {err}"));
         assert_eq!(e1, e2, "roundtrip mismatch for `{s}` -> `{s2}`");
     }
+}
+
+#[test]
+fn eval_function_min_max() {
+    assert_eq!(
+        eval(&parse("min(3, 1, 2)").unwrap(), &attrs(&[])).unwrap(),
+        Literal::Int(1)
+    );
+    assert_eq!(
+        eval(&parse("max(3, 1, 2)").unwrap(), &attrs(&[])).unwrap(),
+        Literal::Int(3)
+    );
+    // mixed int/float keeps the picked literal's type (3.5 wins via Float)
+    let a = attrs(&[("a", Literal::Int(2)), ("b", Literal::Float(3.5))]);
+    assert_eq!(eval(&parse("max(a, b)").unwrap(), &a).unwrap(), Literal::Float(3.5));
+}
+
+#[test]
+fn eval_function_min_max_skip_nulls() {
+    let a = attrs(&[("a", Literal::Null), ("b", Literal::Int(5)), ("c", Literal::Int(7))]);
+    assert_eq!(eval(&parse("min(a, b, c)").unwrap(), &a).unwrap(), Literal::Int(5));
+    let allnull = attrs(&[("a", Literal::Null), ("b", Literal::Null)]);
+    assert!(matches!(
+        eval(&parse("min(a, b)").unwrap(), &allnull).unwrap(),
+        Literal::Null
+    ));
+}
+
+#[test]
+fn eval_function_ceil_floor() {
+    assert_eq!(
+        eval(&parse("ceil(2.1)").unwrap(), &attrs(&[])).unwrap(),
+        Literal::Float(3.0)
+    );
+    assert_eq!(
+        eval(&parse("floor(2.9)").unwrap(), &attrs(&[])).unwrap(),
+        Literal::Float(2.0)
+    );
+}
+
+#[test]
+fn eval_function_sqrt() {
+    assert_eq!(
+        eval(&parse("sqrt(16)").unwrap(), &attrs(&[])).unwrap(),
+        Literal::Float(4.0)
+    );
+    // negative -> NaN -> Null (eval stays total).
+    assert!(matches!(
+        eval(&parse("sqrt(-1)").unwrap(), &attrs(&[])).unwrap(),
+        Literal::Null
+    ));
+}
+
+#[test]
+fn eval_function_log() {
+    // natural log
+    let r = match eval(&parse("log(2.718281828)").unwrap(), &attrs(&[])).unwrap() {
+        Literal::Float(f) => f,
+        other => panic!("expected float, got {other:?}"),
+    };
+    assert!((r - 1.0).abs() < 1e-6);
+    // log_2(8) = 3
+    let r2 = match eval(&parse("log(2, 8)").unwrap(), &attrs(&[])).unwrap() {
+        Literal::Float(f) => f,
+        other => panic!("expected float, got {other:?}"),
+    };
+    assert!((r2 - 3.0).abs() < 1e-9);
+    // log of non-positive -> Null
+    assert!(matches!(
+        eval(&parse("log(0)").unwrap(), &attrs(&[])).unwrap(),
+        Literal::Null
+    ));
+}
+
+#[test]
+fn eval_function_pow() {
+    assert_eq!(
+        eval(&parse("pow(2, 10)").unwrap(), &attrs(&[])).unwrap(),
+        Literal::Float(1024.0)
+    );
+}
+
+#[test]
+fn eval_function_strreplace() {
+    let a = attrs(&[("s", Literal::String("foo bar foo".into()))]);
+    assert_eq!(
+        eval(&parse("strReplace(s, 'foo', 'baz')").unwrap(), &a).unwrap(),
+        Literal::String("baz bar baz".into())
+    );
+    // null in any arg propagates
+    let a2 = attrs(&[("s", Literal::Null)]);
+    assert!(matches!(
+        eval(&parse("strReplace(s, 'a', 'b')").unwrap(), &a2).unwrap(),
+        Literal::Null
+    ));
+}
+
+#[test]
+fn eval_function_interpolate_color() {
+    // midpoint between black and white is mid-grey
+    assert_eq!(
+        eval(
+            &parse("interpolateColor(0.5, '#000000', '#ffffff')").unwrap(),
+            &attrs(&[])
+        )
+        .unwrap(),
+        Literal::String("#808080".into())
+    );
+    // clamp out-of-range t to endpoints
+    assert_eq!(
+        eval(
+            &parse("interpolateColor(2.0, '#000000', '#ffffff')").unwrap(),
+            &attrs(&[])
+        )
+        .unwrap(),
+        Literal::String("#ffffff".into())
+    );
+    assert_eq!(
+        eval(
+            &parse("interpolateColor(-1.0, '#000000', '#ffffff')").unwrap(),
+            &attrs(&[])
+        )
+        .unwrap(),
+        Literal::String("#000000".into())
+    );
+    // invalid hex raises a type error
+    assert!(matches!(
+        eval(&parse("interpolateColor(0.5, 'red', '#ffffff')").unwrap(), &attrs(&[])),
+        Err(ExprError::Type(_))
+    ));
 }
 
 #[test]

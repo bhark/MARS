@@ -76,6 +76,63 @@ fn sql_concat(a: &[String]) -> String {
 fn sql_coalesce(a: &[String]) -> String {
     format!("coalesce({})", a.join(", "))
 }
+fn sql_min(a: &[String]) -> String {
+    // postgres `least`/`greatest` are variadic and null-skipping; matches our
+    // eval contract where null operands propagate to null at the call site.
+    format!("least({})", a.join(", "))
+}
+fn sql_max(a: &[String]) -> String {
+    format!("greatest({})", a.join(", "))
+}
+fn sql_ceil(a: &[String]) -> String {
+    format!("ceil({})", a[0])
+}
+fn sql_floor(a: &[String]) -> String {
+    format!("floor({})", a[0])
+}
+fn sql_log(a: &[String]) -> String {
+    // postgres `ln(x)` is natural log over float8; `log(b, x)` is base-b log
+    // and is defined only over `numeric`. mirror our eval: 1-arg natural log,
+    // 2-arg `log(base, value)`. cast accordingly so integer args lower without
+    // overload ambiguity.
+    if a.len() == 1 {
+        format!("ln(({})::double precision)", a[0])
+    } else {
+        format!("log(({})::numeric, ({})::numeric)", a[0], a[1])
+    }
+}
+fn sql_sqrt(a: &[String]) -> String {
+    format!("sqrt(({})::double precision)", a[0])
+}
+fn sql_pow(a: &[String]) -> String {
+    format!("power(({})::double precision, ({})::double precision)", a[0], a[1])
+}
+fn sql_str_replace(a: &[String]) -> String {
+    format!("replace({}, {}, {})", a[0], a[1], a[2])
+}
+fn sql_interpolate_color(a: &[String]) -> String {
+    // hex `#rrggbb` colour lerp at the sql edge: parse channels via
+    // `substring` + `('x' || hex)::bit(8)::int`, lerp each, then format the
+    // result with `lpad(to_hex(...), 2, '0')`. clamp t to [0,1] up front so
+    // out-of-range inputs still produce valid hex output.
+    let t = &a[0];
+    let c1 = &a[1];
+    let c2 = &a[2];
+    format!(
+        "(SELECT '#' || \
+         lpad(to_hex(round(r1 + (r2 - r1) * tt)::int), 2, '0') || \
+         lpad(to_hex(round(g1 + (g2 - g1) * tt)::int), 2, '0') || \
+         lpad(to_hex(round(b1 + (b2 - b1) * tt)::int), 2, '0') \
+         FROM (SELECT \
+         GREATEST(0.0, LEAST(1.0, ({t})::double precision)) AS tt, \
+         ('x' || substring({c1} from 2 for 2))::bit(8)::int AS r1, \
+         ('x' || substring({c1} from 4 for 2))::bit(8)::int AS g1, \
+         ('x' || substring({c1} from 6 for 2))::bit(8)::int AS b1, \
+         ('x' || substring({c2} from 2 for 2))::bit(8)::int AS r2, \
+         ('x' || substring({c2} from 4 for 2))::bit(8)::int AS g2, \
+         ('x' || substring({c2} from 6 for 2))::bit(8)::int AS b2) AS _ic)"
+    )
+}
 
 const REGISTRY: &[FunctionDesc] = &[
     FunctionDesc {
@@ -122,6 +179,54 @@ const REGISTRY: &[FunctionDesc] = &[
         name: "coalesce",
         arity: Arity::VariadicAtLeast(2),
         sql: sql_coalesce,
+    },
+    // math
+    FunctionDesc {
+        name: "min",
+        arity: Arity::VariadicAtLeast(2),
+        sql: sql_min,
+    },
+    FunctionDesc {
+        name: "max",
+        arity: Arity::VariadicAtLeast(2),
+        sql: sql_max,
+    },
+    FunctionDesc {
+        name: "ceil",
+        arity: Arity::Exact(1),
+        sql: sql_ceil,
+    },
+    FunctionDesc {
+        name: "floor",
+        arity: Arity::Exact(1),
+        sql: sql_floor,
+    },
+    FunctionDesc {
+        name: "log",
+        arity: Arity::Range(1, 2),
+        sql: sql_log,
+    },
+    FunctionDesc {
+        name: "sqrt",
+        arity: Arity::Exact(1),
+        sql: sql_sqrt,
+    },
+    FunctionDesc {
+        name: "pow",
+        arity: Arity::Exact(2),
+        sql: sql_pow,
+    },
+    // string
+    FunctionDesc {
+        name: "strreplace",
+        arity: Arity::Exact(3),
+        sql: sql_str_replace,
+    },
+    // color
+    FunctionDesc {
+        name: "interpolatecolor",
+        arity: Arity::Exact(3),
+        sql: sql_interpolate_color,
     },
 ];
 
