@@ -1,4 +1,4 @@
-#![allow(clippy::unwrap_used)]
+#![allow(clippy::unwrap_used, clippy::panic)]
 
 use std::collections::BTreeMap;
 
@@ -42,8 +42,24 @@ fn dispatch_capabilities() {
 
 #[test]
 fn unknown_request_not_implemented() {
-    let q = "request=GetFeatureInfo&layer=a&format=image/png&tilematrixset=dk_25832&\
+    let q = "request=GetWonderInfo&layer=a&format=image/png&tilematrixset=dk_25832&\
                  tilematrix=0&tilecol=0&tilerow=0&i=1&j=1";
     let err = parse_request(q, &cfg()).unwrap_err();
     assert!(matches!(err, WmtsError::NotImplemented { .. }));
+}
+
+#[test]
+fn dispatch_get_feature_info() {
+    let q = "service=WMTS&version=1.0.0&request=GetFeatureInfo&layer=a&format=image/png&\
+             tilematrixset=dk_25832&tilematrix=0&tilecol=0&tilerow=0&i=5&j=7&\
+             infoformat=text/plain";
+    let req = parse_request(q, &cfg()).unwrap();
+    let gfi = match req {
+        WmtsRequest::GetFeatureInfo(g) => g,
+        _ => panic!("expected GetFeatureInfo"),
+    };
+    assert_eq!(gfi.i, 5);
+    assert_eq!(gfi.j, 7);
+    assert_eq!(gfi.info_format, crate::InfoFormat::TextPlain);
+    assert_eq!(gfi.feature_count, 1);
 }

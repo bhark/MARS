@@ -283,7 +283,7 @@ async fn wmts_get_feature_info_503_without_manifest() {
                 .uri(
                     "/wmts?service=WMTS&version=1.0.0&request=GetFeatureInfo&layer=a&style=&\
                      format=image/png&tilematrixset=dk_25832&tilematrix=0&tilecol=0&tilerow=0&\
-                     i=128&j=128&infoformat=text/plain",
+                     i=8&j=8&infoformat=text/plain",
                 )
                 .body(Body::empty())
                 .unwrap(),
@@ -305,7 +305,7 @@ async fn wmts_get_feature_info_missing_infoformat_400() {
                 .uri(
                     "/wmts?service=WMTS&version=1.0.0&request=GetFeatureInfo&layer=a&style=&\
                      format=image/png&tilematrixset=dk_25832&tilematrix=0&tilecol=0&tilerow=0&\
-                     i=10&j=10",
+                     i=4&j=4",
                 )
                 .body(Body::empty())
                 .unwrap(),

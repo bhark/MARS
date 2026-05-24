@@ -6,10 +6,13 @@
 //! every default applied and every semantic check made exactly once. The
 //! dispatcher in [`crate::parse::parse_request`] composes the two.
 
+pub(crate) mod get_feature_info;
 pub(crate) mod get_tile;
 
+pub use get_feature_info::ResolvedGetFeatureInfo;
 pub use get_tile::ResolvedGetTile;
 
+pub(crate) use get_feature_info::resolve_get_feature_info;
 pub(crate) use get_tile::resolve_get_tile;
 
 use mars_types::ImageFormat;
@@ -33,4 +36,18 @@ pub(crate) struct ParsedGetTile {
     pub tilematrix: Option<String>,
     pub tilecol: Option<u32>,
     pub tilerow: Option<u32>,
+}
+
+/// Option-heavy GetFeatureInfo shape. GFI carries every GetTile parameter
+/// (Layer/Style/Format/TileMatrixSet/TileMatrix/TileRow/TileCol identify
+/// the tile the user clicked on) plus the pixel-in-tile coordinates and the
+/// requested response format. Resolution reuses [`resolve_get_tile`]'s tile
+/// geometry path so REST/KVP/GFI bbox math share a single source of truth.
+#[derive(Debug, Default, Clone)]
+pub(crate) struct ParsedGetFeatureInfo {
+    pub tile: ParsedGetTile,
+    pub i: Option<u32>,
+    pub j: Option<u32>,
+    pub info_format: Option<String>,
+    pub feature_count: Option<u32>,
 }

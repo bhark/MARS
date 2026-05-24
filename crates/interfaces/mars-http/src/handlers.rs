@@ -21,6 +21,18 @@ fn insert_vary_accept(h: &mut HeaderMap) {
     h.insert(header::VARY, HeaderValue::from_static("accept"));
 }
 
+// WMS owns the GFI response formatter (`format_feature_info` + the
+// per-layer template index in `state.gfi_templates`); WMTS GFI shares the
+// same output shape, so we cross the protocol boundary here rather than
+// duplicating template handling.
+fn wmts_info_format_to_wms(fmt: mars_wmts::InfoFormat) -> mars_wms::InfoFormat {
+    match fmt {
+        mars_wmts::InfoFormat::TextPlain => mars_wms::InfoFormat::TextPlain,
+        mars_wmts::InfoFormat::TextHtml => mars_wms::InfoFormat::TextHtml,
+        mars_wmts::InfoFormat::ApplicationJson => mars_wms::InfoFormat::ApplicationJson,
+    }
+}
+
 pub async fn handle_wms(
     State(state): State<AppState>,
     Extension(public): Extension<ResolvedPublicUrl>,
@@ -143,6 +155,29 @@ pub async fn handle_wmts(
                         (StatusCode::OK, h, bytes).into_response()
                     }
                     Err(e) => wmts_runtime_error_response(e, &plan),
+                }
+            }
+            WmtsRequest::GetFeatureInfo(gfi) => {
+                let mime = gfi.info_format.mime();
+                match state.runtime.get_feature_info(&gfi.plan, (gfi.i, gfi.j)).await {
+                    Ok(hits) => {
+                        let count = gfi.feature_count as usize;
+                        let trimmed: Vec<_> = hits.into_iter().take(count).collect();
+                        let body = mars_wms::format_feature_info(
+                            &trimmed,
+                            wmts_info_format_to_wms(gfi.info_format),
+                            &state.gfi_templates,
+                        );
+                        let mut h = HeaderMap::new();
+                        match HeaderValue::from_str(mime) {
+                            Ok(v) => {
+                                h.insert(header::CONTENT_TYPE, v);
+                            }
+                            Err(_) => return (StatusCode::INTERNAL_SERVER_ERROR, "bad mime").into_response(),
+                        }
+                        (StatusCode::OK, h, body).into_response()
+                    }
+                    Err(e) => wmts_runtime_error_response(e, &gfi.plan),
                 }
             }
         }

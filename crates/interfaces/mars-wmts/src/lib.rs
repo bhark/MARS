@@ -15,8 +15,8 @@ use std::collections::BTreeMap;
 use mars_config::{Config, ServiceOp, TileMatrixSet};
 use mars_types::{ImageFormat, LayerId};
 
-pub use parse::{parse_get_tile, parse_request, parse_rest_get_tile};
-pub use prepare::ResolvedGetTile;
+pub use parse::{parse_get_feature_info, parse_get_tile, parse_request, parse_rest_get_tile};
+pub use prepare::{ResolvedGetFeatureInfo, ResolvedGetTile};
 
 #[derive(Debug, thiserror::Error)]
 pub enum WmtsError {
@@ -160,6 +160,54 @@ impl WmtsConfig {
     }
 }
 
+/// `InfoFormat=` selection for GetFeatureInfo responses. WMTS shares the
+/// same three response formats as WMS; the conversion to a wire mime is
+/// per-format.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InfoFormat {
+    /// `text/plain`. Newline-separated `layer | user_id | k=v ...` lines.
+    TextPlain,
+    /// `text/html`. Per-layer tables with one row per feature.
+    TextHtml,
+    /// `application/json`. `{ "features": [{ "layer", "id", "attrs" }] }`.
+    ApplicationJson,
+}
+
+impl InfoFormat {
+    /// MIME string for the response `Content-Type` header.
+    #[must_use]
+    pub fn mime(self) -> &'static str {
+        match self {
+            Self::TextPlain => "text/plain; charset=utf-8",
+            Self::TextHtml => "text/html; charset=utf-8",
+            Self::ApplicationJson => "application/json",
+        }
+    }
+
+    /// Parse a wire `InfoFormat=` MIME into the enum. Returns `None` for
+    /// unsupported formats. `application/geo+json` is accepted as an alias
+    /// for JSON, matching the WMS interface.
+    #[must_use]
+    pub fn from_mime(raw: &str) -> Option<Self> {
+        let trimmed = raw.trim();
+        if trimmed.eq_ignore_ascii_case("text/plain") {
+            Some(Self::TextPlain)
+        } else if trimmed.eq_ignore_ascii_case("text/html") {
+            Some(Self::TextHtml)
+        } else if trimmed.eq_ignore_ascii_case("application/json")
+            || trimmed.eq_ignore_ascii_case("application/geo+json")
+        {
+            Some(Self::ApplicationJson)
+        } else {
+            None
+        }
+    }
+}
+
+/// Hard upper bound on `FeatureCount=` to prevent runaway responses on
+/// dense pages. Mirrors the WMS interface cap.
+pub const MAX_FEATURE_COUNT: u32 = 1000;
+
 /// Top-level WMTS request taxonomy.
 // matched immediately in dispatch; boxing GetTile trades stack growth for
 // an allocation on every request that we don't need.
@@ -168,6 +216,8 @@ impl WmtsConfig {
 pub enum WmtsRequest {
     /// `request=GetTile` with a fully-resolved render plan.
     GetTile(ResolvedGetTile),
+    /// `request=GetFeatureInfo` with the fully-resolved hit-test inputs.
+    GetFeatureInfo(ResolvedGetFeatureInfo),
     /// `request=GetCapabilities`.
     GetCapabilities,
 }

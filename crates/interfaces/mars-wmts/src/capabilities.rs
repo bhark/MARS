@@ -45,9 +45,13 @@ pub fn capabilities_xml(cfg: &Config, manifest: &Manifest, public: &PublicUrl) -
     w.write_event(Event::Start(root)).map_err(xml_err)?;
 
     let online_href = public.join("/wmts");
+    let advertise_gfi = cfg
+        .layers
+        .iter()
+        .any(|l| l.permits_op(mars_config::ServiceOp::WmtsGetFeatureInfo));
     write_service_identification(&mut w, cfg)?;
     write_service_provider(&mut w, cfg, &online_href)?;
-    write_operations_metadata(&mut w, &online_href)?;
+    write_operations_metadata(&mut w, &online_href, advertise_gfi)?;
 
     // contents
     w.write_event(Event::Start(BytesStart::new("Contents")))
@@ -216,10 +220,18 @@ fn write_service_contact<W: std::io::Write>(
     Ok(())
 }
 
-fn write_operations_metadata<W: std::io::Write>(w: &mut Writer<W>, online_href: &str) -> Result<(), WmtsError> {
+fn write_operations_metadata<W: std::io::Write>(
+    w: &mut Writer<W>,
+    online_href: &str,
+    advertise_gfi: bool,
+) -> Result<(), WmtsError> {
     w.write_event(Event::Start(BytesStart::new("ows:OperationsMetadata")))
         .map_err(xml_err)?;
-    for op in ["GetCapabilities", "GetTile"] {
+    let mut ops: Vec<&str> = vec!["GetCapabilities", "GetTile"];
+    if advertise_gfi {
+        ops.push("GetFeatureInfo");
+    }
+    for op in ops {
         let mut o = BytesStart::new("ows:Operation");
         o.push_attribute(("name", op));
         w.write_event(Event::Start(o)).map_err(xml_err)?;
@@ -273,6 +285,14 @@ fn write_layer<W: std::io::Write>(
         text_element(w, "Format", fmt.mime())?;
     }
 
+    // gfi-queryable layers advertise their supported response info-formats so
+    // clients discover the endpoint without out-of-band knowledge.
+    if layer.permits_op(mars_config::ServiceOp::WmtsGetFeatureInfo) {
+        for info in INFO_FORMATS {
+            text_element(w, "InfoFormat", info)?;
+        }
+    }
+
     for (name, _) in exposed_tms {
         w.write_event(Event::Start(BytesStart::new("TileMatrixSetLink")))
             .map_err(xml_err)?;
@@ -304,6 +324,10 @@ fn write_layer<W: std::io::Write>(
     w.write_event(Event::End(BytesEnd::new("Layer"))).map_err(xml_err)?;
     Ok(())
 }
+
+// info-formats advertised per gfi-enabled layer. mirrors
+// `mars_wmts::InfoFormat::from_mime` and the WMS GFI surface.
+const INFO_FORMATS: &[&str] = &["text/plain", "text/html", "application/json"];
 
 fn rest_ext_for(fmt: ImageFormat) -> &'static str {
     match fmt {

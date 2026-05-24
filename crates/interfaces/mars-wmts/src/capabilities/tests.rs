@@ -234,6 +234,31 @@ fn empty_layers_is_valid() {
 }
 
 #[test]
+fn get_feature_info_operation_advertised_when_any_layer_permits() {
+    // default-allow: layer `a` permits WmtsGetFeatureInfo without explicit
+    // gating, so the capabilities document advertises the operation.
+    let cfg = minimal_cfg();
+    let xml = capabilities_xml(&cfg, &empty_manifest(&cfg), &PublicUrl::for_test()).unwrap();
+    assert!(xml.contains(r#"<ows:Operation name="GetFeatureInfo">"#));
+    // per-gfi-layer info-format advertisement
+    assert!(xml.contains("<InfoFormat>text/plain</InfoFormat>"));
+    assert!(xml.contains("<InfoFormat>text/html</InfoFormat>"));
+    assert!(xml.contains("<InfoFormat>application/json</InfoFormat>"));
+}
+
+#[test]
+fn get_feature_info_operation_omitted_when_all_layers_deny() {
+    let mut cfg = minimal_cfg();
+    cfg.layers[0]
+        .ows
+        .request_gating
+        .insert(mars_config::ServiceOp::WmtsGetFeatureInfo, false);
+    let xml = capabilities_xml(&cfg, &empty_manifest(&cfg), &PublicUrl::for_test()).unwrap();
+    assert!(!xml.contains(r#"<ows:Operation name="GetFeatureInfo">"#));
+    assert!(!xml.contains("<InfoFormat>"));
+}
+
+#[test]
 fn layer_with_wmts_get_tile_denied_is_hidden() {
     let mut cfg = minimal_cfg();
     cfg.layers[0]
