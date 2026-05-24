@@ -60,6 +60,10 @@ package mars_schema_generated
 
 	// Long-term artifact store config.
 	#ArtifactStore: {
+		// Azure storage-account name. Required for `type: azure` unless
+		// `use_emulator` is set.
+		account?: null | string
+
 		// Permit plaintext (non-TLS) `http://` endpoints for object
 		// stores. Off
 		// by default; required to allow `http://` so a typo in production
@@ -95,6 +99,12 @@ package mars_schema_generated
 		// Garage that do not enforce these headers.
 		conditional_put?: null | string
 
+		// Azure container name. Required for `type: azure`. (`bucket`
+		// stays
+		// the s3/gcs term; azure keeps its native `container` here so the
+		// schema reads naturally per backend.)
+		container?: null | string
+
 		// Endpoint URL for object stores.
 		endpoint?: null | string
 
@@ -104,8 +114,17 @@ package mars_schema_generated
 		// Key prefix for object stores.
 		prefix?: null | string
 
+		// GCS service-account JSON key file path. Overrides the default
+		// credential chain (env / ADC / metadata) when set.
+		service_account_path?: null | string
+
 		// Store kind (`s3`, `fs`, ...).
 		type!: string
+
+		// Azure-only: target the local Azurite emulator instead of real
+		// Azure.
+		// Mutually exclusive with `account` (overrides it when set).
+		use_emulator?: bool
 		...
 	}
 

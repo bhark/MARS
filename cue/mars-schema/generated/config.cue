@@ -107,6 +107,10 @@ import "list"
 
 	// Long-term artifact store config.
 	#ArtifactStore: {
+		// Azure storage-account name. Required for `type: azure` unless
+		// `use_emulator` is set.
+		account?: null | string
+
 		// Permit plaintext (non-TLS) `http://` endpoints for object
 		// stores. Off
 		// by default; required to allow `http://` so a typo in production
@@ -142,6 +146,12 @@ import "list"
 		// Garage that do not enforce these headers.
 		conditional_put?: null | string
 
+		// Azure container name. Required for `type: azure`. (`bucket`
+		// stays
+		// the s3/gcs term; azure keeps its native `container` here so the
+		// schema reads naturally per backend.)
+		container?: null | string
+
 		// Endpoint URL for object stores.
 		endpoint?: null | string
 
@@ -151,8 +161,17 @@ import "list"
 		// Key prefix for object stores.
 		prefix?: null | string
 
+		// GCS service-account JSON key file path. Overrides the default
+		// credential chain (env / ADC / metadata) when set.
+		service_account_path?: null | string
+
 		// Store kind (`s3`, `fs`, ...).
 		type!: string
+
+		// Azure-only: target the local Azurite emulator instead of real
+		// Azure.
+		// Mutually exclusive with `account` (overrides it when set).
+		use_emulator?: bool
 		...
 	}
 
@@ -725,6 +744,12 @@ import "list"
 		// OGC API - Tiles endpoint config.
 		ogc_tiles?: matchN(>=1, [#OgcTilesConfig, null])
 
+		// Optional in-process per-IP rate limit. Absent (the default)
+		// disables
+		// the layer entirely. Intended as a runaway-client safety net; an
+		// authenticating TLS ingress remains the primary throttle.
+		rate_limit?: matchN(>=1, [#RateLimitConfig, null])
+
 		// Final tile cache config.
 		tile_cache?: matchN(>=1, [#TileCacheConfig, null])
 
@@ -1172,6 +1197,7 @@ import "list"
 		filled?:      null | bool
 		font_family?: null | string
 		kind!:        string
+		name?:        null | string
 		points?: null | [...list.MaxItems(2) & [_, _, ...] & [number, number, ...]]
 		size?: matchN(>=1, [#ScaledSize, null])
 		...
@@ -1209,6 +1235,18 @@ import "list"
 	// an
 	// incident.
 	#MissingPagePolicy: matchN(1, ["warn", "truncate", "fail"])
+
+	// XML namespace declaration for qualifying WFS FeatureType names.
+	#NamespaceConfig: {
+		// Namespace prefix that qualifies FeatureType names (e.g. `ex` in
+		// `ex:Roads`).
+		prefix!: string
+
+		// Namespace URI bound to `prefix` in capabilities /
+		// DescribeFeatureType.
+		uri!: string
+		...
+	}
 
 	// Numeric source: a static literal, or a column reference
 	// resolved at
@@ -1279,6 +1317,7 @@ import "list"
 	#OgcFeaturesConfig: {
 		// Default count when a request omits `limit=`.
 		count_default?: int & >=0
+		count_matched?: bool
 
 		// Additional declared CRS surfaced on collections beyond the
 		// binding's
@@ -1502,6 +1541,37 @@ import "list"
 		// Tile edge length in pixels. Defaults to 256 (slippy-map
 		// convention).
 		tile_size?: int & >=0
+		...
+	}
+
+	// Per-IP token-bucket rate limit applied as a tower middleware.
+	// The bucket
+	// refills at `per_ip_rps` tokens per second; up to `burst_size`
+	// requests
+	// from the same client IP may pass back-to-back before the
+	// limiter kicks
+	// in. Exceeding the bucket yields `429 Too Many Requests` with a
+	// `Retry-After` header populated by the underlying governor.
+	//
+	// Client IP is taken from the connection peer; behind a reverse
+	// proxy the
+	// peer is the proxy itself, so this layer makes most sense either
+	// when
+	// `mars` is exposed directly or when the ingress is itself the
+	// protection
+	// boundary and this is an additional safety net against per-pod
+	// runaway.
+	#RateLimitConfig: {
+		// Maximum burst length before the limiter starts shedding. A
+		// value of
+		// `per_ip_rps` allows ~1 second of bursting; tune higher for
+		// spiky
+		// clients.
+		burst_size?: int & >=0
+
+		// Sustained token replenishment rate, in requests per second per
+		// IP.
+		per_ip_rps?: int & >=0
 		...
 	}
 
@@ -2295,6 +2365,10 @@ import "list"
 		// also appear
 		// in `formats` when set.
 		default_format?: null | string
+
+		// Optional XML namespace used to qualify FeatureType names in WFS
+		// responses.
+		default_namespace?: matchN(>=1, [#NamespaceConfig, null])
 
 		// Whether the endpoint is mounted.
 		enabled?: bool
