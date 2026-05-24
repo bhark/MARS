@@ -628,6 +628,7 @@ async fn bring_up(
             images,
             raster_sources: RasterSourceRegistry::new(),
             render_pool: mars_runtime::new_render_pool(0).expect("render pool"),
+            encode_pool: mars_runtime::new_encode_pool(0).expect("encode pool"),
         },
     );
 
