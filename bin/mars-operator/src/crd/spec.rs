@@ -158,11 +158,110 @@ pub(crate) fn validate_spec(spec: &MarsServiceSpec) -> Result<(), SpecValidation
 /// `mars-operator print-crd` and by the chart drift check. `MarsServiceCluster`
 /// is emitted first because `MarsService.spec.clusterRef` references it, and
 /// Helm installs CRDs in file order.
-pub(crate) fn print_crd() -> Result<()> {
-    let cluster = serde_yaml_ng::to_string(&MarsServiceCluster::crd()).context("serialise MarsServiceCluster CRD")?;
-    let service = serde_yaml_ng::to_string(&MarsService::crd()).context("serialise MarsService CRD")?;
+///
+/// `preserve_unknown` toggles the chart escape hatch: when true, the inlined
+/// `mars-config` JsonSchema for the catalog defaults (artifactStore,
+/// reprojection, observability, defaults.*, spec.{reprojection,interfaces})
+/// is replaced with `{type: object, x-kubernetes-preserve-unknown-fields:
+/// true}` so the CRD payload stays small. The apiserver then accepts any
+/// shape and the operator validates at reconcile.
+pub(crate) fn print_crd(preserve_unknown: bool) -> Result<()> {
+    let mut cluster_value: serde_yaml_ng::Value =
+        serde_yaml_ng::to_value(MarsServiceCluster::crd()).context("serialise MarsServiceCluster CRD to value")?;
+    let mut service_value: serde_yaml_ng::Value =
+        serde_yaml_ng::to_value(MarsService::crd()).context("serialise MarsService CRD to value")?;
+    if preserve_unknown {
+        opacify_cluster_paths(&mut cluster_value);
+        opacify_service_paths(&mut service_value);
+    }
+    let cluster = serde_yaml_ng::to_string(&cluster_value).context("emit MarsServiceCluster CRD yaml")?;
+    let service = serde_yaml_ng::to_string(&service_value).context("emit MarsService CRD yaml")?;
     print!("{cluster}---\n{service}");
     Ok(())
+}
+
+// rewrite the inlined `mars-config` schemas back to the preserve-unknown
+// stub. paths are stable because they are derived from the rust field names
+// and the cr's openAPIV3Schema structure that kube emits.
+fn opacify_cluster_paths(crd: &mut serde_yaml_ng::Value) {
+    let spec_props = ["spec", "versions"];
+    for version in walk_versions(crd, &spec_props) {
+        let Some(props) = version
+            .get_mut("schema")
+            .and_then(|s| s.get_mut("openAPIV3Schema"))
+            .and_then(|s| s.get_mut("properties"))
+            .and_then(|p| p.get_mut("spec"))
+            .and_then(|s| s.get_mut("properties"))
+        else {
+            continue;
+        };
+        for field in ["artifactStore", "reprojection", "observability"] {
+            if let Some(slot) = props.get_mut(field) {
+                *slot = opaque_object(slot_is_nullable(field));
+            }
+        }
+        if let Some(defaults_props) = props.get_mut("defaults").and_then(|d| d.get_mut("properties")) {
+            for field in ["compiler", "render", "interfaces"] {
+                if let Some(slot) = defaults_props.get_mut(field) {
+                    *slot = opaque_object(true);
+                }
+            }
+        }
+    }
+}
+
+fn opacify_service_paths(crd: &mut serde_yaml_ng::Value) {
+    let spec_props = ["spec", "versions"];
+    for version in walk_versions(crd, &spec_props) {
+        let Some(props) = version
+            .get_mut("schema")
+            .and_then(|s| s.get_mut("openAPIV3Schema"))
+            .and_then(|s| s.get_mut("properties"))
+            .and_then(|p| p.get_mut("spec"))
+            .and_then(|s| s.get_mut("properties"))
+        else {
+            continue;
+        };
+        for field in ["reprojection", "interfaces"] {
+            if let Some(slot) = props.get_mut(field) {
+                *slot = opaque_object(true);
+            }
+        }
+    }
+}
+
+fn walk_versions<'a>(crd: &'a mut serde_yaml_ng::Value, path: &[&str]) -> Vec<&'a mut serde_yaml_ng::Value> {
+    let Some(node) = path.iter().try_fold(crd, |acc, key| acc.get_mut(*key)) else {
+        return Vec::new();
+    };
+    match node {
+        serde_yaml_ng::Value::Sequence(seq) => seq.iter_mut().collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn slot_is_nullable(field: &str) -> bool {
+    // artifactStore is required on the cluster spec; the others are optional.
+    field != "artifactStore"
+}
+
+fn opaque_object(nullable: bool) -> serde_yaml_ng::Value {
+    let mut map = serde_yaml_ng::Mapping::new();
+    if nullable {
+        map.insert(
+            serde_yaml_ng::Value::String("nullable".into()),
+            serde_yaml_ng::Value::Bool(true),
+        );
+    }
+    map.insert(
+        serde_yaml_ng::Value::String("type".into()),
+        serde_yaml_ng::Value::String("object".into()),
+    );
+    map.insert(
+        serde_yaml_ng::Value::String("x-kubernetes-preserve-unknown-fields".into()),
+        serde_yaml_ng::Value::Bool(true),
+    );
+    serde_yaml_ng::Value::Mapping(map)
 }
 
 #[cfg(test)]

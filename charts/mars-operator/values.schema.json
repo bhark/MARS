@@ -15,9 +15,18 @@
     "rbac",
     "metrics",
     "health",
-    "log"
+    "log",
+    "crd"
   ],
   "properties": {
+    "crd": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["inlineConfigSchema"],
+      "properties": {
+        "inlineConfigSchema": { "type": "boolean" }
+      }
+    },
     "image": {
       "type": "object",
       "additionalProperties": false,

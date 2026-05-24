@@ -42,7 +42,9 @@ fn main() -> Result<()> {
     // print-* subcommands are pure and synchronous; run before touching tokio
     // so the CI drift checks work in minimal environments.
     match cli.command {
-        Some(Command::PrintCrd) => return crd::spec::print_crd(),
+        Some(Command::PrintCrd {
+            preserve_unknown_fields,
+        }) => return crd::spec::print_crd(preserve_unknown_fields),
         Some(Command::PrintClusterRole) => return clusterrole::print_clusterrole(),
         None => {}
     }

@@ -66,7 +66,14 @@ pub(crate) struct Cli {
 #[derive(Debug, Subcommand)]
 pub(crate) enum Command {
     /// Print the MarsService CRD to stdout as YAML.
-    PrintCrd,
+    PrintCrd {
+        /// Replace the inlined `mars-config` JsonSchema for the catalog
+        /// defaults with the `x-kubernetes-preserve-unknown-fields: true`
+        /// stub. Trades structural admission for a smaller CRD payload.
+        /// Used by the Helm chart escape hatch.
+        #[arg(long)]
+        preserve_unknown_fields: bool,
+    },
     /// Print the operator ClusterRole (Helm template) to stdout as YAML.
     #[command(name = "print-clusterrole")]
     PrintClusterRole,

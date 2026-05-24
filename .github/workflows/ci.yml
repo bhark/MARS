@@ -141,7 +141,9 @@ jobs:
         run: ./scripts/generate-crd.sh
       - name: fail on drift
         run: |
-          if ! git diff --exit-code charts/mars-operator/templates/crd.yaml; then
+          if ! git diff --exit-code \
+            charts/mars-operator/templates/crd.yaml \
+            charts/mars-operator/templates/crd-preserve.yaml; then
             echo "::error::CRD drifted. Run scripts/generate-crd.sh and commit the result."
             exit 1
           fi

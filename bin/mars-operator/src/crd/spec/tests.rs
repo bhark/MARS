@@ -156,6 +156,77 @@ fn print_crd_emits_multi_doc_with_cluster_first() {
     assert_eq!(kind_of(&docs[1]).as_deref(), Some("MarsService"));
 }
 
+#[test]
+fn opacify_cluster_paths_replaces_inlined_schemas_with_preserve_unknown_stub() {
+    let mut value: serde_yaml_ng::Value =
+        serde_yaml_ng::to_value(MarsServiceCluster::crd()).expect("cluster crd value");
+    super::opacify_cluster_paths(&mut value);
+
+    let spec_props = value
+        .get("spec")
+        .and_then(|s| s.get("versions"))
+        .and_then(|v| v.get(0))
+        .and_then(|v| v.get("schema"))
+        .and_then(|s| s.get("openAPIV3Schema"))
+        .and_then(|s| s.get("properties"))
+        .and_then(|p| p.get("spec"))
+        .and_then(|s| s.get("properties"))
+        .expect("spec props");
+
+    for field in ["artifactStore", "reprojection", "observability"] {
+        let slot = spec_props.get(field).unwrap_or_else(|| panic!("missing {field}"));
+        assert_eq!(
+            slot.get("x-kubernetes-preserve-unknown-fields")
+                .and_then(|v| v.as_bool()),
+            Some(true),
+            "{field} should be opaque",
+        );
+        assert!(
+            slot.get("properties").is_none(),
+            "{field} must not retain inlined props"
+        );
+    }
+    for field in ["compiler", "render", "interfaces"] {
+        let slot = spec_props
+            .get("defaults")
+            .and_then(|d| d.get("properties"))
+            .and_then(|p| p.get(field))
+            .unwrap_or_else(|| panic!("missing defaults.{field}"));
+        assert_eq!(
+            slot.get("x-kubernetes-preserve-unknown-fields")
+                .and_then(|v| v.as_bool()),
+            Some(true),
+        );
+    }
+}
+
+#[test]
+fn opacify_service_paths_replaces_inlined_reprojection_and_interfaces() {
+    let mut value: serde_yaml_ng::Value = serde_yaml_ng::to_value(MarsService::crd()).expect("service crd value");
+    super::opacify_service_paths(&mut value);
+
+    let spec_props = value
+        .get("spec")
+        .and_then(|s| s.get("versions"))
+        .and_then(|v| v.get(0))
+        .and_then(|v| v.get("schema"))
+        .and_then(|s| s.get("openAPIV3Schema"))
+        .and_then(|s| s.get("properties"))
+        .and_then(|p| p.get("spec"))
+        .and_then(|s| s.get("properties"))
+        .expect("spec props");
+
+    for field in ["reprojection", "interfaces"] {
+        let slot = spec_props.get(field).unwrap_or_else(|| panic!("missing {field}"));
+        assert_eq!(
+            slot.get("x-kubernetes-preserve-unknown-fields")
+                .and_then(|v| v.as_bool()),
+            Some(true),
+            "{field} should be opaque",
+        );
+    }
+}
+
 mod fixtures {
     //! Round-trip the in-repo new-shape YAML fixtures through the CR types and
     //! `validate_spec`. Catches wire-format drift (camelCase / snake_case
