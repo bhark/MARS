@@ -65,9 +65,9 @@ fn resolve_error_definition_decode_blocks_definition_only() {
 }
 
 fn pvc_with_storage(size: &str) -> k8s_openapi::api::core::v1::PersistentVolumeClaim {
-    use std::collections::BTreeMap;
     use k8s_openapi::api::core::v1::{PersistentVolumeClaim, PersistentVolumeClaimSpec, VolumeResourceRequirements};
     use k8s_openapi::apimachinery::pkg::api::resource::Quantity;
+    use std::collections::BTreeMap;
     let mut reqs = BTreeMap::new();
     reqs.insert("storage".to_string(), Quantity(size.into()));
     PersistentVolumeClaim {

@@ -15,8 +15,8 @@
 use mars_expr::{ArithOp, CmpOp, Expr, Literal, LogicOp};
 
 use crate::ast::{
-    BetweenOp, BinaryArith, BinaryCmp, Boundary, Filter, FilterExpr, FilterOperand, FunctionCall,
-    LikeOp, LogicOp as AstLogicOp, NotOp, NullOp,
+    BetweenOp, BinaryArith, BinaryCmp, Boundary, Filter, FilterExpr, FilterOperand, FunctionCall, LikeOp,
+    LogicOp as AstLogicOp, NotOp, NullOp,
 };
 use crate::error::{SldError, SldWarning};
 
@@ -46,9 +46,7 @@ fn lookup_function(name: &str) -> Option<&'static str> {
 }
 
 fn lower_function(fc: &FunctionCall) -> Result<Expr, SldError> {
-    let mars_name = lookup_function(&fc.name).ok_or_else(|| SldError::UnsupportedFunction {
-        name: fc.name.clone(),
-    })?;
+    let mars_name = lookup_function(&fc.name).ok_or_else(|| SldError::UnsupportedFunction { name: fc.name.clone() })?;
     let mut args = Vec::with_capacity(fc.args.len());
     for arg in &fc.args {
         args.push(lower_operand(arg)?);

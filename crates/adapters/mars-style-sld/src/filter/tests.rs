@@ -633,11 +633,7 @@ fn function_call_strreplace_not_yet_supported_is_unsupported_function() {
     assert_eq!(name, "strReplace");
 }
 
-fn arith(
-    ctor: fn(BinaryArith) -> FilterOperand,
-    lhs: FilterOperand,
-    rhs: FilterOperand,
-) -> FilterOperand {
+fn arith(ctor: fn(BinaryArith) -> FilterOperand, lhs: FilterOperand, rhs: FilterOperand) -> FilterOperand {
     ctor(BinaryArith {
         operands: vec![lhs, rhs],
     })

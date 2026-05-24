@@ -277,12 +277,14 @@ async fn detect_pvc_drift(ctx: &Ctx, ns: &str, svc_name: &str, cr: &MarsService)
     let api: Api<PersistentVolumeClaim> = Api::namespaced(ctx.client.clone(), ns);
     let cache_observed = api.get_opt(&labels::compiler_cache_pvc_name(svc_name)).await?;
     let work_observed = api.get_opt(&labels::compiler_work_pvc_name(svc_name)).await?;
-    Ok(pvc_drift_message(
-        &[
-            ("cacheSize", &cr.spec.compiler.storage.cache_size, cache_observed.as_ref()),
-            ("workSize", &cr.spec.compiler.storage.work_size, work_observed.as_ref()),
-        ],
-    ))
+    Ok(pvc_drift_message(&[
+        (
+            "cacheSize",
+            &cr.spec.compiler.storage.cache_size,
+            cache_observed.as_ref(),
+        ),
+        ("workSize", &cr.spec.compiler.storage.work_size, work_observed.as_ref()),
+    ]))
 }
 
 /// Pure drift comparator. Returns a single combined message when any of the
@@ -290,7 +292,11 @@ async fn detect_pvc_drift(ctx: &Ctx, ns: &str, svc_name: &str, cr: &MarsService)
 /// `spec.resources.requests.storage` matches the desired Quantity (or the
 /// PVC does not yet exist - first reconcile).
 pub(crate) fn pvc_drift_message(
-    pvcs: &[(&str, &String, Option<&k8s_openapi::api::core::v1::PersistentVolumeClaim>)],
+    pvcs: &[(
+        &str,
+        &String,
+        Option<&k8s_openapi::api::core::v1::PersistentVolumeClaim>,
+    )],
 ) -> Option<String> {
     let mut drifts = Vec::new();
     for (field, desired, observed) in pvcs {

@@ -24,11 +24,10 @@ fn marsserviceclusters_rules_are_marked_cluster_scope_only() {
     // a Role cannot grant cluster-scoped resources, so the section that
     // covers MarsServiceCluster must be filtered out of the namespace Role.
     for section in RULES {
-        let touches_clusters = section.rules.iter().any(|r| {
-            r.resources
-                .iter()
-                .any(|res| res.starts_with("marsserviceclusters"))
-        });
+        let touches_clusters = section
+            .rules
+            .iter()
+            .any(|r| r.resources.iter().any(|res| res.starts_with("marsserviceclusters")));
         if touches_clusters {
             assert!(
                 section.cluster_scope_only,
@@ -46,8 +45,14 @@ fn write_rule_body_namespace_omits_cluster_scope_only_sections() {
         !out.contains("marsserviceclusters"),
         "namespace Role must not reference marsserviceclusters: {out}"
     );
-    assert!(out.contains("marsservices"), "namespace Role must include marsservices: {out}");
-    assert!(out.contains("poddisruptionbudgets"), "namespace Role missing PDB rule: {out}");
+    assert!(
+        out.contains("marsservices"),
+        "namespace Role must include marsservices: {out}"
+    );
+    assert!(
+        out.contains("poddisruptionbudgets"),
+        "namespace Role missing PDB rule: {out}"
+    );
 }
 
 #[test]
