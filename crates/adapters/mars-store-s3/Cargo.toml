@@ -12,6 +12,10 @@ description = "Object-store adapter for mars-store backed by `object_store` (S3 
 [lints]
 workspace = true
 
+# criterion only; libtest harness rejects --save-baseline
+[lib]
+bench = false
+
 [dependencies]
 mars-store     = { workspace = true }
 mars-types     = { workspace = true }
@@ -39,3 +43,8 @@ object_store = { workspace = true, features = ["aws"] }
 mars-artifact    = { workspace = true }
 mars-test-support = { workspace = true, features = ["docker"] }
 rand              = { workspace = true }
+criterion         = { workspace = true }
+
+[[bench]]
+name    = "store_inmemory"
+harness = false
