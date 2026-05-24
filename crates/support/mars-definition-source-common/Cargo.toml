@@ -1,0 +1,20 @@
+[package]
+name        = "mars-definition-source-common"
+version.workspace = true
+edition.workspace     = true
+license.workspace     = true
+repository.workspace  = true
+authors.workspace     = true
+publish.workspace     = true
+rust-version.workspace = true
+description = "Shared tarball-unpack helper used by mars-definition-source-{s3,http,gcs,azure,oci} adapters."
+
+[lints]
+workspace = true
+
+[dependencies]
+mars-definition-source = { workspace = true }
+bytes                  = { workspace = true }
+flate2                 = { workspace = true }
+tar                    = { workspace = true }
+thiserror              = { workspace = true }
