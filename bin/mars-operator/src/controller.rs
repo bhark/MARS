@@ -7,7 +7,7 @@ use anyhow::{Context, Result};
 use futures_util::StreamExt;
 use k8s_openapi::api::apps::v1::{Deployment, StatefulSet};
 use k8s_openapi::api::batch::v1::Job;
-use k8s_openapi::api::core::v1::{ConfigMap, PersistentVolumeClaim, Service, ServiceAccount};
+use k8s_openapi::api::core::v1::{ConfigMap, PersistentVolumeClaim, Secret, Service, ServiceAccount};
 use kube::Client;
 use kube::api::Api;
 use kube::runtime::Controller;
@@ -103,6 +103,13 @@ pub(crate) async fn run(cli: Cli) -> Result<()> {
     let pvcs: Api<PersistentVolumeClaim> = scoped_api(&client, watch_ns);
     let jobs: Api<Job> = scoped_api(&client, watch_ns);
     let sas: Api<ServiceAccount> = scoped_api(&client, watch_ns);
+    // The runtime-credentials mirror Secrets are owned by their MarsService,
+    // so the kube controller wakes the owner on every Secret update (incl.
+    // rotation). That feeds `collect_secret_revisions` -> `compose_pod_checksum`
+    // -> StatefulSet rollout without an external `reloader` dep. BYO Secrets
+    // (artifact-store creds, BYO runtime password) are not operator-owned;
+    // they rely on the standard 30s reconcile requeue instead.
+    let secrets: Api<Secret> = scoped_api(&client, watch_ns);
 
     let trigger_stream =
         ReceiverStream::new(trigger_rx).map(|t| ObjectRef::<MarsService>::new(&t.name).within(&t.namespace));
@@ -115,6 +122,7 @@ pub(crate) async fn run(cli: Cli) -> Result<()> {
         .owns(pvcs, WatcherConfig::default())
         .owns(jobs, WatcherConfig::default())
         .owns(sas, WatcherConfig::default())
+        .owns(secrets, WatcherConfig::default())
         .reconcile_on(trigger_stream)
         .shutdown_on_signal()
         .run(reconcile::reconcile, reconcile::error_policy, ctx)

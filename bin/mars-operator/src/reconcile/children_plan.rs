@@ -28,6 +28,33 @@ use crate::reconcile::Ctx;
 const ARTIFACT_STORE_PVC_SIZE: &str = "5Gi";
 const ARTIFACT_STORE_PVC_ACCESS_MODE: &str = "ReadWriteOnce";
 
+/// One (Secret name, resourceVersion) pair. The pod-checksum stirs every
+/// referenced Secret's revision into the rollout annotation so rotation
+/// triggers a rolling update.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct SecretRevision {
+    pub(crate) name: String,
+    pub(crate) resource_version: String,
+}
+
+/// Combine the canonical config checksum with sorted Secret revisions into
+/// a single hex digest. Sort by name to keep the digest stable regardless of
+/// the order the reconcile loop discovers Secrets in. Pure function so unit
+/// tests can pin its output without standing up the kube client.
+pub(crate) fn compose_pod_checksum(config_checksum: &str, secret_revisions: &[SecretRevision]) -> String {
+    let mut sorted: Vec<&SecretRevision> = secret_revisions.iter().collect();
+    sorted.sort_by(|a, b| a.name.cmp(&b.name));
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(config_checksum.as_bytes());
+    for rev in sorted {
+        hasher.update(b"\0");
+        hasher.update(rev.name.as_bytes());
+        hasher.update(b"=");
+        hasher.update(rev.resource_version.as_bytes());
+    }
+    hasher.finalize().to_hex().to_string()
+}
+
 pub(crate) struct ChildrenPlan {
     configmap: ConfigMap,
     artifact_store_pvc: Option<PersistentVolumeClaim>,
@@ -49,6 +76,7 @@ impl ChildrenPlan {
         fs_store: bool,
         runtime_image: &str,
         credentials: &[RuntimeCredential],
+        secret_revisions: &[SecretRevision],
         owner_ref: OwnerReference,
     ) -> Result<Self> {
         let svc_name = cr
@@ -58,7 +86,14 @@ impl ChildrenPlan {
             .ok_or_else(|| crate::error::OperatorError::MissingField("metadata.name".into()))?;
         let ns = cr.metadata.namespace.as_deref();
 
-        let (configmap, checksum) = configmap::build(cr, config, owner_ref.clone())?;
+        let (configmap, config_checksum) = configmap::build(cr, config, owner_ref.clone())?;
+        // pod checksum mixes the canonical config checksum with the
+        // resourceVersions of every Secret the pod templates project. A
+        // rotation of any referenced Secret (BYO artifact-store creds, BYO
+        // runtime password, or the operator-managed mirror itself) thus
+        // changes the annotation and triggers a rolling update without
+        // requiring a separate `reloader` operator.
+        let checksum = compose_pod_checksum(&config_checksum, secret_revisions);
 
         let artifact_store_pvc = fs_store.then(|| build_artifact_store_pvc(svc_name, ns, owner_ref.clone()));
 

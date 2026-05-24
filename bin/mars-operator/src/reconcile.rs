@@ -24,7 +24,7 @@ use crate::error::{OperatorError, Result};
 use crate::metrics::Metrics;
 use crate::owner::owner_reference;
 use crate::poller::PollerManager;
-use crate::reconcile::children_plan::ChildrenPlan;
+use crate::reconcile::children_plan::{ChildrenPlan, SecretRevision};
 use crate::status::{self, Degraded, DegradedReason, ObservedDefinition, Resolution, ResolutionReason, StatusInputs};
 
 pub(crate) struct Ctx {
@@ -181,12 +181,21 @@ async fn reconcile_inner(cr: Arc<MarsService>, ctx: Arc<Ctx>) -> Result<Action> 
     )
     .await?;
 
+    // Collect resourceVersions for every Secret the pod templates project
+    // from. Folded into the pod-checksum annotation so a rotation rolls the
+    // StatefulSet without an external `reloader` operator. BYO refs that
+    // resolve to a missing Secret simply contribute no revision; the missing
+    // Secret manifests later as a pod-side projection failure with its own
+    // surface.
+    let secret_revisions = collect_secret_revisions(&ctx, &ns, &cr, &credentials).await?;
+
     let plan = ChildrenPlan::build(
         &cr,
         &resolved.config,
         fs_store,
         &ctx.runtime_image,
         &credentials,
+        &secret_revisions,
         owner_ref,
     )?;
     plan.apply(&ctx, &ns, &svc_name).await?;
@@ -322,6 +331,52 @@ pub(crate) fn pvc_drift_message(
             drifts.join("; ")
         ))
     }
+}
+
+/// Snapshot resourceVersions of every Secret the pod templates project
+/// from. The collected revisions feed `compose_pod_checksum`, which folds
+/// them into the pod-template annotation so the StatefulSet rolls when any
+/// referenced Secret rotates - no external `reloader` operator required.
+///
+/// Inputs:
+/// - Per-source mirror Secrets in the service namespace (operator-owned,
+///   keyed off `runtime_credentials::ensure` output).
+/// - `spec.artifact_store_credentials_ref` BYO Secret in the service
+///   namespace.
+///
+/// A Secret that does not (yet) exist contributes no entry rather than
+/// erroring. The pod will fail projection at runtime with its own typed
+/// surface, and once the user lands the Secret, the next reconcile picks up
+/// its first resourceVersion and folds it in.
+async fn collect_secret_revisions(
+    ctx: &Ctx,
+    ns: &str,
+    cr: &MarsService,
+    credentials: &[crate::children::runtime_credentials::RuntimeCredential],
+) -> Result<Vec<SecretRevision>> {
+    use k8s_openapi::api::core::v1::Secret;
+    let api: Api<Secret> = Api::namespaced(ctx.client.clone(), ns);
+
+    let mut names: Vec<String> = credentials.iter().map(|c| c.secret_ref.name.clone()).collect();
+    if let Some(byo) = cr.spec.artifact_store_credentials_ref.as_ref() {
+        names.push(byo.name.clone());
+    }
+    names.sort();
+    names.dedup();
+
+    let mut out = Vec::with_capacity(names.len());
+    for name in names {
+        if let Some(secret) = api.get_opt(&name).await? {
+            let Some(rv) = secret.metadata.resource_version else {
+                continue;
+            };
+            out.push(SecretRevision {
+                name,
+                resource_version: rv,
+            });
+        }
+    }
+    Ok(out)
 }
 
 /// fs store + multi-replica runtime requires RWX access. The operator owns
