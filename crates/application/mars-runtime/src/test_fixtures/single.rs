@@ -104,11 +104,11 @@ pub async fn build_fixture_with(opts: FixtureOptions) -> Fixture {
                 (i as f32) * 10.0 + 10.0,
             ],
             geom: GeomKind::Polygon(vec![vec![
-                (f64::from(i as u32) * 10.0, f64::from(i as u32) * 10.0),
-                (f64::from(i as u32) * 10.0 + 10.0, f64::from(i as u32) * 10.0),
-                (f64::from(i as u32) * 10.0 + 10.0, f64::from(i as u32) * 10.0 + 10.0),
-                (f64::from(i as u32) * 10.0, f64::from(i as u32) * 10.0 + 10.0),
-                (f64::from(i as u32) * 10.0, f64::from(i as u32) * 10.0),
+                [f64::from(i as u32) * 10.0, f64::from(i as u32) * 10.0],
+                [f64::from(i as u32) * 10.0 + 10.0, f64::from(i as u32) * 10.0],
+                [f64::from(i as u32) * 10.0 + 10.0, f64::from(i as u32) * 10.0 + 10.0],
+                [f64::from(i as u32) * 10.0, f64::from(i as u32) * 10.0 + 10.0],
+                [f64::from(i as u32) * 10.0, f64::from(i as u32) * 10.0],
             ]]),
         })
         .collect();

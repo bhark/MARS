@@ -81,7 +81,7 @@ fn class_predicate_from_plan_prefers_else_over_when() {
 
 #[test]
 fn label_kept_for_pruned_geom_under_independent() {
-    let f = feature(7, GeomKind::Point((1.0, 2.0)), [1.0, 2.0, 1.0, 2.0]);
+    let f = feature(7, GeomKind::Point([1.0, 2.0]), [1.0, 2.0, 1.0, 2.0]);
     let row = vec![("name".into(), AttrValue::String("A".into()))];
     let attrs = RowAttrs::new(&row);
     let template = parse_template("{name}").unwrap();
@@ -99,7 +99,7 @@ fn label_kept_for_pruned_geom_under_independent() {
 
 #[test]
 fn label_dropped_for_pruned_geom_under_follow_geometry() {
-    let f = feature(7, GeomKind::Point((1.0, 2.0)), [1.0, 2.0, 1.0, 2.0]);
+    let f = feature(7, GeomKind::Point([1.0, 2.0]), [1.0, 2.0, 1.0, 2.0]);
     let row = vec![("name".into(), AttrValue::String("A".into()))];
     let attrs = RowAttrs::new(&row);
     let template = parse_template("{name}").unwrap();
@@ -116,7 +116,7 @@ fn label_dropped_for_pruned_geom_under_follow_geometry() {
 
 #[test]
 fn label_dropped_below_min_priority() {
-    let f = feature(7, GeomKind::Point((1.0, 2.0)), [1.0, 2.0, 1.0, 2.0]);
+    let f = feature(7, GeomKind::Point([1.0, 2.0]), [1.0, 2.0, 1.0, 2.0]);
     let row = vec![("name".into(), AttrValue::String("A".into()))];
     let attrs = RowAttrs::new(&row);
     let template = parse_template("{name}").unwrap();
@@ -135,11 +135,11 @@ fn polygon_anchor_uses_bbox_centroid() {
     let f = feature(
         42,
         GeomKind::Polygon(vec![vec![
-            (0.0, 0.0),
-            (10.0, 0.0),
-            (10.0, 10.0),
-            (0.0, 10.0),
-            (0.0, 0.0),
+            [0.0, 0.0],
+            [10.0, 0.0],
+            [10.0, 10.0],
+            [0.0, 10.0],
+            [0.0, 0.0],
         ]]),
         [0.0, 0.0, 10.0, 10.0],
     );
@@ -167,7 +167,7 @@ fn polygon_anchor_uses_bbox_centroid() {
 
 #[test]
 fn line_with_line_placement_emits_polyline() {
-    let coords = vec![(0.0, 0.0), (1.0, 0.0), (2.0, 0.0)];
+    let coords = vec![[0.0, 0.0], [1.0, 0.0], [2.0, 0.0]];
     let f = feature(1, GeomKind::LineString(coords.clone()), [0.0, 0.0, 2.0, 0.0]);
     let row = vec![("name".into(), AttrValue::String("L".into()))];
     let attrs = RowAttrs::new(&row);
@@ -192,7 +192,7 @@ fn line_with_line_placement_emits_polyline() {
 
 #[test]
 fn multi_component_template_substitutes_each_field() {
-    let f = feature(1, GeomKind::Point((0.0, 0.0)), [0.0, 0.0, 0.0, 0.0]);
+    let f = feature(1, GeomKind::Point([0.0, 0.0]), [0.0, 0.0, 0.0, 0.0]);
     let row = vec![
         ("name".into(), AttrValue::String("Vaduz".into())),
         ("population".into(), AttrValue::Int(5400)),
@@ -212,7 +212,7 @@ fn multi_component_template_substitutes_each_field() {
 
 #[test]
 fn multi_component_template_renders_missing_idents_as_empty() {
-    let f = feature(1, GeomKind::Point((0.0, 0.0)), [0.0, 0.0, 0.0, 0.0]);
+    let f = feature(1, GeomKind::Point([0.0, 0.0]), [0.0, 0.0, 0.0, 0.0]);
     let row = vec![("name".into(), AttrValue::String("Schaan".into()))];
     let attrs = RowAttrs::new(&row);
     let template = parse_template("{name} ({population})").unwrap();
@@ -229,7 +229,7 @@ fn multi_component_template_renders_missing_idents_as_empty() {
 
 #[test]
 fn template_with_all_idents_blank_drops_candidate() {
-    let f = feature(1, GeomKind::Point((0.0, 0.0)), [0.0, 0.0, 0.0, 0.0]);
+    let f = feature(1, GeomKind::Point([0.0, 0.0]), [0.0, 0.0, 0.0, 0.0]);
     let row = vec![("name".into(), AttrValue::Null)];
     let attrs = RowAttrs::new(&row);
     let template = parse_template("  {name}  ").unwrap();
@@ -246,7 +246,7 @@ fn template_with_all_idents_blank_drops_candidate() {
 
 #[test]
 fn template_preserves_explicit_newline() {
-    let f = feature(1, GeomKind::Point((0.0, 0.0)), [0.0, 0.0, 0.0, 0.0]);
+    let f = feature(1, GeomKind::Point([0.0, 0.0]), [0.0, 0.0, 0.0, 0.0]);
     let row = vec![
         ("name".into(), AttrValue::String("Vaduz".into())),
         ("population".into(), AttrValue::Int(5400)),

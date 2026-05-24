@@ -87,11 +87,11 @@ where
             user_id: 1000 + i as u64,
             bbox,
             geom: GeomKind::Polygon(vec![vec![
-                (xo, 0.0),
-                (xo + 10.0, 0.0),
-                (xo + 10.0, 10.0),
-                (xo, 10.0),
-                (xo, 0.0),
+                [xo, 0.0],
+                [xo + 10.0, 0.0],
+                [xo + 10.0, 10.0],
+                [xo, 10.0],
+                [xo, 0.0],
             ]]),
         };
         let page_bbox = Bbox::new(xo, 0.0, xo + 10.0, 10.0);

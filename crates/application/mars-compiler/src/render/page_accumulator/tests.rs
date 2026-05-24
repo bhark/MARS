@@ -19,7 +19,7 @@ fn row(seed: u64) -> KeyedRow {
         feature: FeatureGeom {
             user_id: seed,
             bbox: [0.0, 0.0, 1.0, 1.0],
-            geom: GeomKind::Point((0.0, 0.0)),
+            geom: GeomKind::Point([0.0, 0.0]),
         },
         feature_id: FeatureId::I64(seed as i64),
         attrs: Arc::new(vec![("name".into(), AttrValue::String(format!("r-{seed}")))]),

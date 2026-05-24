@@ -26,7 +26,7 @@ fn test_style() -> Arc<ResolvedStyle> {
 
 #[test]
 fn feature_to_drawop_linestring_open() {
-    let geom = GeomKind::LineString(vec![(0.0, 0.0), (10.0, 10.0)]);
+    let geom = GeomKind::LineString(vec![[0.0, 0.0], [10.0, 10.0]]);
     let v = Bbox::new(0.0, 0.0, 10.0, 10.0);
     let mut ops = feature_to_drawops(&geom, v, 100, 100, test_style());
     assert_eq!(ops.len(), 1);

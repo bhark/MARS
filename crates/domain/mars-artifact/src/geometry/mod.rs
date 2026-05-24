@@ -11,7 +11,10 @@ mod decode;
 mod index;
 mod visit;
 
-pub type Coord = (f64, f64);
+/// 2D coord stored as `[f64; 2]`. Array layout (sizeof == 2*f64, no padding)
+/// is well-defined, so a `&mut [Coord]` slice is directly usable as a
+/// strided PROJ FFI buffer with zero per-ring copies.
+pub type Coord = [f64; 2];
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum GeomKind {

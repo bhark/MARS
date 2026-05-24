@@ -1,18 +1,19 @@
 //! multipoint geometry: reproject as a flat coord list, build marker-aware
 //! subpaths (one per point).
 
+use mars_artifact::Coord;
 use mars_render_port::Subpath;
 use mars_style::ResolvedMarker;
 use mars_types::Bbox;
 
 use crate::RuntimeError;
 
-pub(super) fn project(coords: &[(f64, f64)], xform: &mars_proj::Transformer) -> Result<Vec<(f64, f64)>, RuntimeError> {
+pub(super) fn project(coords: &[Coord], xform: &mars_proj::Transformer) -> Result<Vec<Coord>, RuntimeError> {
     super::project_ring(coords, xform)
 }
 
 pub(super) fn subpaths(
-    coords: &[(f64, f64)],
+    coords: &[Coord],
     viewport: Bbox,
     w: u32,
     h: u32,

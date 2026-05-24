@@ -124,7 +124,7 @@ fn row_with(user_id: u64, value: i64) -> KeyedRow {
         feature: FeatureGeom {
             user_id,
             bbox: [0.0, 0.0, 1.0, 1.0],
-            geom: mars_artifact::GeomKind::Point((0.0, 0.0)),
+            geom: mars_artifact::GeomKind::Point([0.0, 0.0]),
         },
         feature_id: FeatureId::I64(user_id as i64),
         attrs: Arc::new(vec![("value".into(), AttrValue::Int(value))]),

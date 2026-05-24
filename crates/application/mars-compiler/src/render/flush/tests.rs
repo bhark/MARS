@@ -11,7 +11,7 @@ fn keyed_row(user_id: u64, kind: &str, key: u64) -> KeyedRow {
         feature: FeatureGeom {
             user_id,
             bbox: [0.0, 0.0, 1.0, 1.0],
-            geom: mars_artifact::GeomKind::Point((0.0, 0.0)),
+            geom: mars_artifact::GeomKind::Point([0.0, 0.0]),
         },
         feature_id: FeatureId::I64(user_id as i64),
         attrs: Arc::new(vec![("kind".into(), AttrValue::String(kind.into()))]),

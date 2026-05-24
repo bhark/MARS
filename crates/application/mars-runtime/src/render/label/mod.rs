@@ -123,11 +123,11 @@ pub(in crate::render) fn prepare_labels(
             );
             continue;
         }
-        let anchor_world = match label_anchor_world(&c, xform.as_deref()) {
+        let (wx, wy) = match label_anchor_world(&c, xform.as_deref()) {
             Some(a) => a,
             None => continue,
         };
-        let raw_anchor_px = world_to_pixel(anchor_world, plan.bbox, plan.width, plan.height);
+        let raw_anchor_px = world_to_pixel([wx, wy], plan.bbox, plan.width, plan.height);
         if !inside_pixel_canvas(raw_anchor_px, plan.width, plan.height) {
             continue;
         }

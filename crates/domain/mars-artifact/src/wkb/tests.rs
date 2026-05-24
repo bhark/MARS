@@ -39,14 +39,14 @@ fn linestring_le(pts: &[(f64, f64)]) -> Vec<u8> {
 fn point_decode() {
     let g = wkb_to_feature_geom(&point_le(1.5, 2.5), 7).unwrap();
     assert_eq!(g.user_id, 7);
-    assert!(matches!(g.geom, GeomKind::Point((1.5, 2.5))));
+    assert!(matches!(g.geom, GeomKind::Point([1.5, 2.5])));
 }
 
 #[test]
 fn linestring_decode() {
     let g = wkb_to_feature_geom(&linestring_le(&[(0.0, 0.0), (1.0, 2.0)]), 1).unwrap();
     match g.geom {
-        GeomKind::LineString(coords) => assert_eq!(coords, vec![(0.0, 0.0), (1.0, 2.0)]),
+        GeomKind::LineString(coords) => assert_eq!(coords, vec![[0.0, 0.0], [1.0, 2.0]]),
         other => panic!("unexpected: {other:?}"),
     }
     assert_eq!(g.bbox, [0.0_f32, 0.0, 1.0, 2.0]);
@@ -63,7 +63,7 @@ fn polygon_decode_multi_ring() {
         GeomKind::Polygon(rings) => {
             assert_eq!(rings.len(), 2);
             assert_eq!(rings[0].len(), 5);
-            assert_eq!(rings[1][0], (2.0, 2.0));
+            assert_eq!(rings[1][0], [2.0, 2.0]);
         }
         other => panic!("unexpected: {other:?}"),
     }
@@ -137,5 +137,5 @@ fn ewkb_with_srid_decodes() {
     v.extend_from_slice(&5.0_f64.to_le_bytes());
     v.extend_from_slice(&6.0_f64.to_le_bytes());
     let g = wkb_to_feature_geom(&v, 0).unwrap();
-    assert!(matches!(g.geom, GeomKind::Point((5.0, 6.0))));
+    assert!(matches!(g.geom, GeomKind::Point([5.0, 6.0])));
 }

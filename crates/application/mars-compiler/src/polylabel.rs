@@ -22,7 +22,7 @@ fn signed_area(ring: &[Coord]) -> f64 {
     let mut acc = 0.0;
     for i in 0..ring.len() {
         let j = (i + 1) % ring.len();
-        acc += ring[i].0 * ring[j].1 - ring[j].0 * ring[i].1;
+        acc += ring[i][0] * ring[j][1] - ring[j][0] * ring[i][1];
     }
     acc * 0.5
 }
@@ -33,7 +33,7 @@ fn ring_centroid(ring: &[Coord]) -> (f64, f64, f64) {
     if ring.len() < 3 {
         let (sx, sy, n) = ring
             .iter()
-            .fold((0.0, 0.0, 0.0_f64), |(x, y, n), &(rx, ry)| (x + rx, y + ry, n + 1.0));
+            .fold((0.0, 0.0, 0.0_f64), |(x, y, n), &[rx, ry]| (x + rx, y + ry, n + 1.0));
         if n > 0.0 {
             return (sx / n, sy / n, 0.0);
         }
@@ -44,16 +44,16 @@ fn ring_centroid(ring: &[Coord]) -> (f64, f64, f64) {
     let mut area = 0.0;
     for i in 0..ring.len() {
         let j = (i + 1) % ring.len();
-        let cross = ring[i].0 * ring[j].1 - ring[j].0 * ring[i].1;
-        cx += (ring[i].0 + ring[j].0) * cross;
-        cy += (ring[i].1 + ring[j].1) * cross;
+        let cross = ring[i][0] * ring[j][1] - ring[j][0] * ring[i][1];
+        cx += (ring[i][0] + ring[j][0]) * cross;
+        cy += (ring[i][1] + ring[j][1]) * cross;
         area += cross;
     }
     area *= 0.5;
     if area.abs() < f64::EPSILON {
         // collinear ring: fall back to vertex mean.
         let n = ring.len() as f64;
-        let (sx, sy) = ring.iter().fold((0.0, 0.0), |(x, y), &(rx, ry)| (x + rx, y + ry));
+        let (sx, sy) = ring.iter().fold((0.0, 0.0), |(x, y), &[rx, ry]| (x + rx, y + ry));
         return (sx / n, sy / n, 0.0);
     }
     (cx / (6.0 * area), cy / (6.0 * area), area)
@@ -62,9 +62,9 @@ fn ring_centroid(ring: &[Coord]) -> (f64, f64, f64) {
 /// area-weighted centroid of a polygon (first ring outer, rest are holes).
 /// holes subtract from the outer ring's contribution.
 #[must_use]
-pub(crate) fn centroid(polygon: &[Vec<Coord>]) -> (f64, f64) {
+pub(crate) fn centroid(polygon: &[Vec<Coord>]) -> Coord {
     let Some(outer) = polygon.first() else {
-        return (0.0, 0.0);
+        return [0.0, 0.0];
     };
     let (mut cx, mut cy, mut area) = ring_centroid(outer);
     cx *= area;
@@ -81,7 +81,7 @@ pub(crate) fn centroid(polygon: &[Vec<Coord>]) -> (f64, f64) {
         // degenerate polygon: fall back to outer ring's bbox midpoint.
         return ring_bbox_centroid(outer);
     }
-    (cx / area, cy / area)
+    [cx / area, cy / area]
 }
 
 fn ring_bbox(ring: &[Coord]) -> (f64, f64, f64, f64) {
@@ -89,7 +89,7 @@ fn ring_bbox(ring: &[Coord]) -> (f64, f64, f64, f64) {
     let mut miny = f64::INFINITY;
     let mut maxx = f64::NEG_INFINITY;
     let mut maxy = f64::NEG_INFINITY;
-    for &(x, y) in ring {
+    for &[x, y] in ring {
         if x < minx {
             minx = x;
         }
@@ -106,17 +106,17 @@ fn ring_bbox(ring: &[Coord]) -> (f64, f64, f64, f64) {
     (minx, miny, maxx, maxy)
 }
 
-fn ring_bbox_centroid(ring: &[Coord]) -> (f64, f64) {
+fn ring_bbox_centroid(ring: &[Coord]) -> Coord {
     let (minx, miny, maxx, maxy) = ring_bbox(ring);
-    ((minx + maxx) * 0.5, (miny + maxy) * 0.5)
+    [(minx + maxx) * 0.5, (miny + maxy) * 0.5]
 }
 
 /// squared distance from a point to a segment. uses the foot-of-perpendicular
 /// projection clamped to [0, 1].
 fn dist2_point_to_seg(p: Coord, a: Coord, b: Coord) -> f64 {
-    let (px, py) = p;
-    let (ax, ay) = a;
-    let (bx, by) = b;
+    let [px, py] = p;
+    let [ax, ay] = a;
+    let [bx, by] = b;
     let dx = bx - ax;
     let dy = by - ay;
     let len2 = dx * dx + dy * dy;
@@ -139,12 +139,12 @@ fn point_in_ring(p: Coord, ring: &[Coord]) -> bool {
     if ring.len() < 3 {
         return false;
     }
-    let (px, py) = p;
+    let [px, py] = p;
     let mut inside = false;
     let mut j = ring.len() - 1;
     for i in 0..ring.len() {
-        let (xi, yi) = ring[i];
-        let (xj, yj) = ring[j];
+        let [xi, yi] = ring[i];
+        let [xj, yj] = ring[j];
         let intersect = ((yi > py) != (yj > py))
             && (px < (xj - xi) * (py - yi) / (yj - yi).max(f64::MIN_POSITIVE).copysign(yj - yi) + xi);
         if intersect {
@@ -202,7 +202,7 @@ struct Cell {
 
 impl Cell {
     fn new(x: f64, y: f64, half: f64, polygon: &[Vec<Coord>]) -> Self {
-        let d = signed_dist_to_polygon((x, y), polygon);
+        let d = signed_dist_to_polygon([x, y], polygon);
         let max_d = d + half * std::f64::consts::SQRT_2;
         Self { x, y, half, d, max_d }
     }
@@ -242,18 +242,18 @@ const MAX_HEAP_CELLS: usize = 100_000;
 /// by an upper-bound interior distance. precision is the tolerance in CRS
 /// units; smaller = more iterations.
 #[must_use]
-pub(crate) fn pole_of_inaccessibility(polygon: &[Vec<Coord>], precision: f64) -> (f64, f64) {
+pub(crate) fn pole_of_inaccessibility(polygon: &[Vec<Coord>], precision: f64) -> Coord {
     let Some(outer) = polygon.first() else {
-        return (0.0, 0.0);
+        return [0.0, 0.0];
     };
     if outer.is_empty() {
-        return (0.0, 0.0);
+        return [0.0, 0.0];
     }
     let (minx, miny, maxx, maxy) = ring_bbox(outer);
     let width = maxx - minx;
     let height = maxy - miny;
     if width <= 0.0 || height <= 0.0 {
-        return ((minx + maxx) * 0.5, (miny + maxy) * 0.5);
+        return [(minx + maxx) * 0.5, (miny + maxy) * 0.5];
     }
     // upscale cell_size until the seed-cell count fits the cap. avoids
     // quadratic blow-up on very elongated polygons (10000x1 bbox would
@@ -278,7 +278,7 @@ pub(crate) fn pole_of_inaccessibility(polygon: &[Vec<Coord>], precision: f64) ->
         x += cell_size;
     }
 
-    let (ccx, ccy) = centroid(polygon);
+    let [ccx, ccy] = centroid(polygon);
     let mut best = Cell::new(ccx, ccy, 0.0, polygon);
     let centre = Cell::new((minx + maxx) * 0.5, (miny + maxy) * 0.5, 0.0, polygon);
     if centre.d > best.d {
@@ -311,7 +311,7 @@ pub(crate) fn pole_of_inaccessibility(polygon: &[Vec<Coord>], precision: f64) ->
         heap.push(Cell::new(cell.x + h, cell.y + h, h, polygon));
         pushed += 4;
     }
-    (best.x, best.y)
+    [best.x, best.y]
 }
 
 /// pick the polygon whose outer ring has the largest absolute area, then

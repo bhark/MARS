@@ -6,7 +6,7 @@ fn fg(bbox: [f32; 4]) -> FeatureGeom {
     FeatureGeom {
         user_id: 1,
         bbox,
-        geom: GeomKind::Point((0.0, 0.0)),
+        geom: GeomKind::Point([0.0, 0.0]),
     }
 }
 
@@ -33,17 +33,17 @@ fn label_priority_threshold() {
 
 #[test]
 fn simplify_zero_tolerance_no_op() {
-    let g = GeomKind::LineString(vec![(0.0, 0.0), (1.0, 0.1), (2.0, 0.0)]);
+    let g = GeomKind::LineString(vec![[0.0, 0.0], [1.0, 0.1], [2.0, 0.0]]);
     let s = simplify_naive(&g, 0.0);
     assert_eq!(s, g);
 }
 
 #[test]
 fn simplify_collinear_line_drops_middle() {
-    let g = GeomKind::LineString(vec![(0.0, 0.0), (1.0, 0.0), (2.0, 0.0), (3.0, 0.0)]);
+    let g = GeomKind::LineString(vec![[0.0, 0.0], [1.0, 0.0], [2.0, 0.0], [3.0, 0.0]]);
     let s = simplify_naive(&g, 0.5);
     match s {
-        GeomKind::LineString(out) => assert_eq!(out, vec![(0.0, 0.0), (3.0, 0.0)]),
+        GeomKind::LineString(out) => assert_eq!(out, vec![[0.0, 0.0], [3.0, 0.0]]),
         _ => panic!("expected LineString"),
     }
 }
@@ -51,10 +51,10 @@ fn simplify_collinear_line_drops_middle() {
 #[test]
 fn simplify_keeps_significant_vertex() {
     // big midpoint deviation must be kept.
-    let g = GeomKind::LineString(vec![(0.0, 0.0), (1.0, 5.0), (2.0, 0.0)]);
+    let g = GeomKind::LineString(vec![[0.0, 0.0], [1.0, 5.0], [2.0, 0.0]]);
     let s = simplify_naive(&g, 1.0);
     match s {
-        GeomKind::LineString(out) => assert_eq!(out, vec![(0.0, 0.0), (1.0, 5.0), (2.0, 0.0)]),
+        GeomKind::LineString(out) => assert_eq!(out, vec![[0.0, 0.0], [1.0, 5.0], [2.0, 0.0]]),
         _ => panic!("expected LineString"),
     }
 }
@@ -63,18 +63,18 @@ fn simplify_keeps_significant_vertex() {
 fn simplify_polygon_per_ring() {
     // square with a redundant midpoint on the top edge.
     let ring = vec![
-        (0.0, 0.0),
-        (10.0, 0.0),
-        (10.0, 10.0),
-        (5.0, 10.0),
-        (0.0, 10.0),
-        (0.0, 0.0),
+        [0.0, 0.0],
+        [10.0, 0.0],
+        [10.0, 10.0],
+        [5.0, 10.0],
+        [0.0, 10.0],
+        [0.0, 0.0],
     ];
     let g = GeomKind::Polygon(vec![ring]);
     let s = simplify_naive(&g, 0.5);
     match s {
         GeomKind::Polygon(rings) => {
-            // (5, 10) is collinear with (10, 10) and (0, 10) so it must drop.
+            // [5, 10] is collinear with [10, 10] and [0, 10] so it must drop.
             assert_eq!(rings[0].len(), 5);
             assert_eq!(rings[0].first(), rings[0].last());
         }
@@ -84,9 +84,9 @@ fn simplify_polygon_per_ring() {
 
 #[test]
 fn simplify_preserves_points_and_multipoints() {
-    let g = GeomKind::Point((1.0, 2.0));
+    let g = GeomKind::Point([1.0, 2.0]);
     assert_eq!(simplify_naive(&g, 5.0), g);
-    let g = GeomKind::MultiPoint(vec![(1.0, 2.0), (3.0, 4.0)]);
+    let g = GeomKind::MultiPoint(vec![[1.0, 2.0], [3.0, 4.0]]);
     assert_eq!(simplify_naive(&g, 5.0), g);
 }
 
@@ -94,7 +94,7 @@ fn simplify_preserves_points_and_multipoints() {
 fn simplify_keeps_degenerate_ring() {
     // 4-point ring (triangle + closure); simplification at huge tol would
     // otherwise drop interior vertices, but we preserve to avoid bad output.
-    let ring = vec![(0.0, 0.0), (1.0, 0.0), (0.5, 0.5), (0.0, 0.0)];
+    let ring = vec![[0.0, 0.0], [1.0, 0.0], [0.5, 0.5], [0.0, 0.0]];
     let g = GeomKind::Polygon(vec![ring.clone()]);
     let s = simplify_naive(&g, 100.0);
     match s {
@@ -105,7 +105,7 @@ fn simplify_keeps_degenerate_ring() {
 
 #[test]
 fn dispatch_naive_matches_naive_directly() {
-    let g = GeomKind::LineString(vec![(0.0, 0.0), (1.0, 0.0), (2.0, 0.0), (3.0, 0.0)]);
+    let g = GeomKind::LineString(vec![[0.0, 0.0], [1.0, 0.0], [2.0, 0.0], [3.0, 0.0]]);
     let dispatched = simplify(&g, 0.5, SimplifierKind::Naive);
     let direct = simplify_naive(&g, 0.5);
     assert_eq!(dispatched, direct);

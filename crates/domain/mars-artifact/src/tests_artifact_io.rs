@@ -11,7 +11,7 @@ fn build_simple_artifact() -> Bytes {
     let features = vec![FeatureGeom {
         user_id: 1,
         bbox: [0.0, 0.0, 10.0, 10.0],
-        geom: GeomKind::LineString(vec![(0.0, 0.0), (10.0, 10.0)]),
+        geom: GeomKind::LineString(vec![[0.0, 0.0], [10.0, 10.0]]),
     }];
     let mut w = ArtifactWriter::new(ArtifactKind::Source);
     w.add_geometry_payload(features)
@@ -128,7 +128,7 @@ fn reader_tolerates_unknown_section_kind() {
     let features = vec![FeatureGeom {
         user_id: 1,
         bbox: [0.0, 0.0, 1.0, 1.0],
-        geom: GeomKind::Point((0.0, 0.0)),
+        geom: GeomKind::Point([0.0, 0.0]),
     }];
     const UNKNOWN_KIND: u16 = 0xFF;
     let mut w = ArtifactWriter::new(ArtifactKind::Source);
@@ -189,7 +189,7 @@ fn writer_validates_feature_count_against_payload() {
     let features = vec![FeatureGeom {
         user_id: 1,
         bbox: [0.0; 4],
-        geom: GeomKind::Point((0.0, 0.0)),
+        geom: GeomKind::Point([0.0, 0.0]),
     }];
     let mut w = ArtifactWriter::new(ArtifactKind::Source);
     w.add_geometry_payload(features)
@@ -204,12 +204,12 @@ fn writer_derives_feature_count_from_staged_payload() {
         FeatureGeom {
             user_id: 1,
             bbox: [0.0; 4],
-            geom: GeomKind::Point((0.0, 0.0)),
+            geom: GeomKind::Point([0.0, 0.0]),
         },
         FeatureGeom {
             user_id: 2,
             bbox: [0.0; 4],
-            geom: GeomKind::Point((1.0, 1.0)),
+            geom: GeomKind::Point([1.0, 1.0]),
         },
     ];
     let mut w = ArtifactWriter::new(ArtifactKind::Source);

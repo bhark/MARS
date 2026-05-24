@@ -8,17 +8,17 @@ fn decode_geometry_at_slots_returns_only_requested() {
         FeatureGeom {
             user_id: 10,
             bbox: [0.0, 0.0, 1.0, 1.0],
-            geom: GeomKind::Point((0.5, 0.5)),
+            geom: GeomKind::Point([0.5, 0.5]),
         },
         FeatureGeom {
             user_id: 20,
             bbox: [1.0, 1.0, 2.0, 2.0],
-            geom: GeomKind::Point((1.5, 1.5)),
+            geom: GeomKind::Point([1.5, 1.5]),
         },
         FeatureGeom {
             user_id: 30,
             bbox: [2.0, 2.0, 3.0, 3.0],
-            geom: GeomKind::Point((2.5, 2.5)),
+            geom: GeomKind::Point([2.5, 2.5]),
         },
     ];
     let bytes = encode_geometry_payload(&features).unwrap();
@@ -35,7 +35,7 @@ fn decode_geometry_at_slots_dedupes_input() {
     let features = vec![FeatureGeom {
         user_id: 7,
         bbox: [0.0, 0.0, 1.0, 1.0],
-        geom: GeomKind::Point((0.0, 0.0)),
+        geom: GeomKind::Point([0.0, 0.0]),
     }];
     let bytes = encode_geometry_payload(&features).unwrap();
     let got = decode_geometry_at_slots(&bytes, &[0, 0, 0]).unwrap();
@@ -48,7 +48,7 @@ fn decode_geometry_at_slots_silently_drops_oob() {
     let features = vec![FeatureGeom {
         user_id: 1,
         bbox: [0.0, 0.0, 1.0, 1.0],
-        geom: GeomKind::Point((0.0, 0.0)),
+        geom: GeomKind::Point([0.0, 0.0]),
     }];
     let bytes = encode_geometry_payload(&features).unwrap();
     let got = decode_geometry_at_slots(&bytes, &[42]).unwrap();

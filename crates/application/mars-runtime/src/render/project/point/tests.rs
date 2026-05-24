@@ -26,7 +26,7 @@ fn test_style() -> Arc<ResolvedStyle> {
 
 #[test]
 fn feature_to_drawop_point_uses_marker_when_set() {
-    let geom = GeomKind::Point((5.0, 5.0));
+    let geom = GeomKind::Point([5.0, 5.0]);
     let v = Bbox::new(0.0, 0.0, 10.0, 10.0);
     let style = Arc::new(
         Style {
@@ -54,7 +54,7 @@ fn feature_to_drawop_point_uses_marker_when_set() {
 
 #[test]
 fn feature_to_drawop_point_without_marker_emits_single_anchor() {
-    let geom = GeomKind::Point((5.0, 5.0));
+    let geom = GeomKind::Point([5.0, 5.0]);
     let v = Bbox::new(0.0, 0.0, 10.0, 10.0);
     let mut ops = feature_to_drawops(&geom, v, 100, 100, test_style());
     assert_eq!(ops.len(), 1);

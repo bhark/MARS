@@ -124,7 +124,7 @@ fn inspect_accepts_synthetic_artifact() {
     w.add_geometry_payload(vec![FeatureGeom {
         user_id: 1,
         bbox: [0.0, 0.0, 1.0, 1.0],
-        geom: GeomKind::Point((0.5, 0.5)),
+        geom: GeomKind::Point([0.5, 0.5]),
     }])
     .set_bbox(Bbox::new(0.0, 0.0, 1.0, 1.0))
     .set_feature_count(1);

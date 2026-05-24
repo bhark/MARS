@@ -156,9 +156,9 @@ fn dp(line: &[Coord], lo: usize, hi: usize, tol: f64, keep: &mut [bool]) {
 
 #[inline]
 fn perp_distance_sq(p: Coord, a: Coord, b: Coord) -> f64 {
-    let (px, py) = p;
-    let (ax, ay) = a;
-    let (bx, by) = b;
+    let [px, py] = p;
+    let [ax, ay] = a;
+    let [bx, by] = b;
     let dx = bx - ax;
     let dy = by - ay;
     let len2 = dx * dx + dy * dy;

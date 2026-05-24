@@ -242,7 +242,7 @@ fn read_coord(c: &mut Cursor<'_>, le: bool, has_z: bool, has_m: bool, acc: &mut 
         return Err(WkbError::NonFiniteCoord);
     }
     acc.add(x, y);
-    Ok((x, y))
+    Ok([x, y])
 }
 
 fn read_ring(

@@ -13,7 +13,7 @@ fn sample(seed: u64) -> KeyedRow {
         feature: FeatureGeom {
             user_id: seed,
             bbox: [seed as f32, seed as f32, seed as f32, seed as f32],
-            geom: GeomKind::Polygon(vec![vec![(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 0.0)]]),
+            geom: GeomKind::Polygon(vec![vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 0.0]]]),
         },
         feature_id: FeatureId::I64(seed as i64),
         attrs: Arc::new(vec![

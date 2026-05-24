@@ -33,10 +33,10 @@ pub(super) fn write_ring(out: &mut Vec<u8>, ring: &[Coord]) -> Result<(), Artifa
     if ring.is_empty() {
         return Ok(());
     }
-    let (mut px, mut py) = (quantize(ring[0].0)?, quantize(ring[0].1)?);
+    let (mut px, mut py) = (quantize(ring[0][0])?, quantize(ring[0][1])?);
     write_ivarint(out, px);
     write_ivarint(out, py);
-    for &(x, y) in &ring[1..] {
+    for &[x, y] in &ring[1..] {
         let (qx, qy) = (quantize(x)?, quantize(y)?);
         let dx = qx.checked_sub(px).ok_or(ArtifactError::CoordOutOfRange(x))?;
         let dy = qy.checked_sub(py).ok_or(ArtifactError::CoordOutOfRange(y))?;
@@ -65,7 +65,7 @@ pub(super) fn read_ring(buf: &[u8], pos: &mut usize) -> Result<Vec<Coord>, Artif
     let mut out = Vec::with_capacity(n);
     let mut px = read_ivarint(buf, pos)?;
     let mut py = read_ivarint(buf, pos)?;
-    out.push((dequantize(px), dequantize(py)));
+    out.push([dequantize(px), dequantize(py)]);
     for _ in 1..n {
         let dx = read_ivarint(buf, pos)?;
         let dy = read_ivarint(buf, pos)?;
@@ -75,14 +75,14 @@ pub(super) fn read_ring(buf: &[u8], pos: &mut usize) -> Result<Vec<Coord>, Artif
         py = py
             .checked_add(dy)
             .ok_or(ArtifactError::Malformed("coord delta overflow"))?;
-        out.push((dequantize(px), dequantize(py)));
+        out.push([dequantize(px), dequantize(py)]);
     }
     Ok(out)
 }
 
 pub(super) fn write_geom(out: &mut Vec<u8>, g: &GeomKind) -> Result<(), ArtifactError> {
     match g {
-        GeomKind::Point((x, y)) => {
+        GeomKind::Point([x, y]) => {
             write_ivarint(out, quantize(*x)?);
             write_ivarint(out, quantize(*y)?);
         }
@@ -95,7 +95,7 @@ pub(super) fn write_geom(out: &mut Vec<u8>, g: &GeomKind) -> Result<(), Artifact
         }
         GeomKind::MultiPoint(parts) => {
             write_uvarint(out, parts.len() as u64);
-            for &(x, y) in parts {
+            for &[x, y] in parts {
                 write_ivarint(out, quantize(x)?);
                 write_ivarint(out, quantize(y)?);
             }
@@ -124,7 +124,7 @@ pub(super) fn read_geom(geom_type: u8, buf: &[u8], pos: &mut usize) -> Result<Ge
         GT_POINT => {
             let x = read_ivarint(buf, pos)?;
             let y = read_ivarint(buf, pos)?;
-            GeomKind::Point((dequantize(x), dequantize(y)))
+            GeomKind::Point([dequantize(x), dequantize(y)])
         }
         GT_LINESTRING => GeomKind::LineString(read_ring(buf, pos)?),
         GT_POLYGON => {
@@ -147,7 +147,7 @@ pub(super) fn read_geom(geom_type: u8, buf: &[u8], pos: &mut usize) -> Result<Ge
             for _ in 0..n {
                 let x = read_ivarint(buf, pos)?;
                 let y = read_ivarint(buf, pos)?;
-                pts.push((dequantize(x), dequantize(y)));
+                pts.push([dequantize(x), dequantize(y)]);
             }
             GeomKind::MultiPoint(pts)
         }

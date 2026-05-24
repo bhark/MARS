@@ -92,13 +92,13 @@ fn roundtrip(row: KeyedRow) -> KeyedRow {
 
 #[test]
 fn point_roundtrip() {
-    let r = row_with(GeomKind::Point((1.5, 2.5)), vec![]);
+    let r = row_with(GeomKind::Point([1.5, 2.5]), vec![]);
     assert!(rows_eq(&r, &roundtrip(r.clone())));
 }
 
 #[test]
 fn linestring_roundtrip() {
-    let r = row_with(GeomKind::LineString(vec![(0.0, 0.0), (1.0, 1.0), (2.0, 2.0)]), vec![]);
+    let r = row_with(GeomKind::LineString(vec![[0.0, 0.0], [1.0, 1.0], [2.0, 2.0]]), vec![]);
     assert!(rows_eq(&r, &roundtrip(r.clone())));
 }
 
@@ -111,7 +111,7 @@ fn polygon_empty_rings_roundtrip() {
 #[test]
 fn polygon_one_ring_roundtrip() {
     let r = row_with(
-        GeomKind::Polygon(vec![vec![(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 0.0)]]),
+        GeomKind::Polygon(vec![vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 0.0]]]),
         vec![],
     );
     assert!(rows_eq(&r, &roundtrip(r.clone())));
@@ -119,14 +119,14 @@ fn polygon_one_ring_roundtrip() {
 
 #[test]
 fn multipoint_roundtrip() {
-    let r = row_with(GeomKind::MultiPoint(vec![(1.0, 1.0), (2.0, 2.0)]), vec![]);
+    let r = row_with(GeomKind::MultiPoint(vec![[1.0, 1.0], [2.0, 2.0]]), vec![]);
     assert!(rows_eq(&r, &roundtrip(r.clone())));
 }
 
 #[test]
 fn multilinestring_roundtrip() {
     let r = row_with(
-        GeomKind::MultiLineString(vec![vec![(0.0, 0.0), (1.0, 1.0)], vec![(2.0, 2.0), (3.0, 3.0)]]),
+        GeomKind::MultiLineString(vec![vec![[0.0, 0.0], [1.0, 1.0]], vec![[2.0, 2.0], [3.0, 3.0]]]),
         vec![],
     );
     assert!(rows_eq(&r, &roundtrip(r.clone())));
@@ -136,10 +136,10 @@ fn multilinestring_roundtrip() {
 fn multipolygon_roundtrip() {
     let r = row_with(
         GeomKind::MultiPolygon(vec![
-            vec![vec![(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (0.0, 0.0)]],
+            vec![vec![[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [0.0, 0.0]]],
             vec![
-                vec![(2.0, 2.0), (3.0, 2.0), (3.0, 3.0), (2.0, 2.0)],
-                vec![(2.2, 2.2), (2.8, 2.2), (2.5, 2.8), (2.2, 2.2)],
+                vec![[2.0, 2.0], [3.0, 2.0], [3.0, 3.0], [2.0, 2.0]],
+                vec![[2.2, 2.2], [2.8, 2.2], [2.5, 2.8], [2.2, 2.2]],
             ],
         ]),
         vec![],
@@ -150,7 +150,7 @@ fn multipolygon_roundtrip() {
 #[test]
 fn attr_variants_roundtrip() {
     let r = row_with(
-        GeomKind::Point((0.0, 0.0)),
+        GeomKind::Point([0.0, 0.0]),
         vec![
             ("a_null".into(), AttrValue::Null),
             ("a_true".into(), AttrValue::Bool(true)),

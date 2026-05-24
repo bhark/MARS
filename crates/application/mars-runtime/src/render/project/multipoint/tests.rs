@@ -11,7 +11,7 @@ use crate::render::project::feature_to_drawops;
 
 #[test]
 fn feature_to_drawop_multipoint_marker_emits_one_subpath_per_point() {
-    let geom = GeomKind::MultiPoint(vec![(2.0, 2.0), (5.0, 5.0), (8.0, 8.0)]);
+    let geom = GeomKind::MultiPoint(vec![[2.0, 2.0], [5.0, 5.0], [8.0, 8.0]]);
     let v = Bbox::new(0.0, 0.0, 10.0, 10.0);
     let style = Arc::new(
         Style {

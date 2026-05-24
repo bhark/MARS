@@ -27,11 +27,11 @@ fn test_style() -> Arc<ResolvedStyle> {
 #[test]
 fn feature_to_drawop_polygon_rings_closed() {
     let geom = GeomKind::Polygon(vec![vec![
-        (0.0, 0.0),
-        (10.0, 0.0),
-        (10.0, 10.0),
-        (0.0, 10.0),
-        (0.0, 0.0),
+        [0.0, 0.0],
+        [10.0, 0.0],
+        [10.0, 10.0],
+        [0.0, 10.0],
+        [0.0, 0.0],
     ]]);
     let v = Bbox::new(0.0, 0.0, 10.0, 10.0);
     let mut ops = feature_to_drawops(&geom, v, 100, 100, test_style());

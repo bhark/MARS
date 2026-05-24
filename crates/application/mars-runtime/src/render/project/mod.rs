@@ -22,7 +22,7 @@ mod polygon;
 
 use std::sync::Arc;
 
-use mars_artifact::{FeatureGeom, GeomKind};
+use mars_artifact::{Coord, FeatureGeom, GeomKind};
 use mars_render_port::{DrawOp, Path, Subpath};
 use mars_style::ResolvedStyle;
 use mars_types::Bbox;
@@ -131,7 +131,7 @@ pub(super) fn feature_to_drawops(
 // of a point-bearing geometry. line / polygon geoms have no canonical anchor
 // for a stamped marker, so they degrade to an empty stamp set rather than
 // guessing a centroid (label::position handles centroid placement separately).
-fn symbol_anchors(g: &GeomKind, derived_pts: Option<&[(f64, f64)]>, viewport: Bbox, w: u32, h: u32) -> Vec<(f32, f32)> {
+fn symbol_anchors(g: &GeomKind, derived_pts: Option<&[Coord]>, viewport: Bbox, w: u32, h: u32) -> Vec<(f32, f32)> {
     if let Some(pts) = derived_pts {
         return pts.iter().map(|&c| world_to_pixel(c, viewport, w, h)).collect();
     }
@@ -142,16 +142,18 @@ fn symbol_anchors(g: &GeomKind, derived_pts: Option<&[(f64, f64)]>, viewport: Bb
     }
 }
 
-fn project_ring(coords: &[(f64, f64)], xform: &mars_proj::Transformer) -> Result<Vec<(f64, f64)>, RuntimeError> {
+// `Coord` is `[f64; 2]`, the canonical strided layout PROJ wants, so the
+// reprojection FFI walks the input vec in place with zero per-ring shuffle.
+fn project_ring(coords: &[Coord], xform: &mars_proj::Transformer) -> Result<Vec<Coord>, RuntimeError> {
     if coords.is_empty() {
         return Ok(Vec::new());
     }
-    let mut buf: Vec<[f64; 2]> = coords.iter().map(|&(x, y)| [x, y]).collect();
+    let mut buf: Vec<Coord> = coords.to_vec();
     xform.transform_points(&mut buf).map_err(map_proj_err)?;
-    Ok(buf.into_iter().map(|p| (p[0], p[1])).collect())
+    Ok(buf)
 }
 
-fn ring_to_subpath(coords: &[(f64, f64)], viewport: Bbox, w: u32, h: u32, closed: bool) -> Subpath {
+fn ring_to_subpath(coords: &[Coord], viewport: Bbox, w: u32, h: u32, closed: bool) -> Subpath {
     Subpath {
         points: coords.iter().map(|&c| world_to_pixel(c, viewport, w, h)).collect(),
         closed,
@@ -167,7 +169,7 @@ pub(super) fn pixel_extent(geom: &GeomKind, viewport: Bbox, w: u32, h: u32) -> f
     let mut min_y = f32::INFINITY;
     let mut max_x = f32::NEG_INFINITY;
     let mut max_y = f32::NEG_INFINITY;
-    let mut visit = |c: (f64, f64)| {
+    let mut visit = |c: Coord| {
         let (px, py) = world_to_pixel(c, viewport, w, h);
         if px < min_x {
             min_x = px;
@@ -189,7 +191,7 @@ pub(super) fn pixel_extent(geom: &GeomKind, viewport: Bbox, w: u32, h: u32) -> f
     (max_x - min_x).max(max_y - min_y)
 }
 
-fn walk_coords(g: &GeomKind, visit: &mut impl FnMut((f64, f64))) {
+fn walk_coords(g: &GeomKind, visit: &mut impl FnMut(Coord)) {
     match g {
         GeomKind::Point(c) => visit(*c),
         GeomKind::LineString(coords) | GeomKind::MultiPoint(coords) => coords.iter().copied().for_each(visit),
@@ -213,14 +215,14 @@ fn walk_coords(g: &GeomKind, visit: &mut impl FnMut((f64, f64))) {
     }
 }
 
-pub(super) fn world_to_pixel(c: (f64, f64), viewport: Bbox, w: u32, h: u32) -> (f32, f32) {
+pub(super) fn world_to_pixel(c: Coord, viewport: Bbox, w: u32, h: u32) -> (f32, f32) {
     let dx = viewport.width();
     let dy = viewport.height();
     if !dx.is_finite() || !dy.is_finite() || dx <= 0.0 || dy <= 0.0 {
         return (0.0, 0.0);
     }
-    let nx = (c.0 - viewport.min_x) / dx;
-    let ny = (c.1 - viewport.min_y) / dy;
+    let nx = (c[0] - viewport.min_x) / dx;
+    let ny = (c[1] - viewport.min_y) / dy;
     let px = nx * f64::from(w);
     let py = (1.0 - ny) * f64::from(h);
     (px as f32, py as f32)

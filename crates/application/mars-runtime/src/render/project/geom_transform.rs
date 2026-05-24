@@ -3,10 +3,10 @@
 //! the render dispatch routes the derived coords through the multipoint
 //! subpath builder, so the existing marker pipeline stamps each point.
 
-use mars_artifact::GeomKind;
+use mars_artifact::{Coord, GeomKind};
 use mars_style::GeomTransform;
 
-pub(super) fn derived_points(g: &GeomKind, t: GeomTransform) -> Vec<(f64, f64)> {
+pub(super) fn derived_points(g: &GeomKind, t: GeomTransform) -> Vec<Coord> {
     match g {
         GeomKind::Point(c) => vec![*c],
         GeomKind::MultiPoint(coords) => coords.clone(),
@@ -20,7 +20,7 @@ pub(super) fn derived_points(g: &GeomKind, t: GeomTransform) -> Vec<(f64, f64)> 
     }
 }
 
-fn sample_ring(coords: &[(f64, f64)], t: GeomTransform) -> Vec<(f64, f64)> {
+fn sample_ring(coords: &[Coord], t: GeomTransform) -> Vec<Coord> {
     match t {
         GeomTransform::Start => coords.first().copied().into_iter().collect(),
         GeomTransform::End => coords.last().copied().into_iter().collect(),

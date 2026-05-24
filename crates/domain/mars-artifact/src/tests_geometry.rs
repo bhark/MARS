@@ -8,7 +8,7 @@ use crate::{
 const MM_TOL: f64 = 1.0 / 1000.0;
 
 fn coord_close(a: Coord, b: Coord) -> bool {
-    (a.0 - b.0).abs() <= MM_TOL && (a.1 - b.1).abs() <= MM_TOL
+    (a[0] - b[0]).abs() <= MM_TOL && (a[1] - b[1]).abs() <= MM_TOL
 }
 
 fn ring_close(a: &[Coord], b: &[Coord]) -> bool {
@@ -37,7 +37,7 @@ fn geom_close(a: &GeomKind, b: &GeomKind) -> bool {
 }
 
 fn coord_strategy() -> impl Strategy<Value = Coord> {
-    (-1_000_000.0_f64..1_000_000.0, -1_000_000.0_f64..1_000_000.0)
+    (-1_000_000.0_f64..1_000_000.0, -1_000_000.0_f64..1_000_000.0).prop_map(|(x, y)| [x, y])
 }
 
 fn ring_strategy() -> impl Strategy<Value = Vec<Coord>> {
@@ -146,7 +146,7 @@ struct PointCollector {
 
 impl GeomVisitor for PointCollector {
     fn point(&mut self, x: f64, y: f64) {
-        self.coords.push((x, y));
+        self.coords.push([x, y]);
     }
     fn begin_ring(&mut self) {}
     fn end_ring(&mut self) {}
@@ -201,17 +201,17 @@ impl GeomVisitor for EventTrace {
 fn visitor_event_shape_per_geom_kind() {
     use Event::*;
     let cases: &[(GeomKind, &[Event])] = &[
-        (GeomKind::Point((1.0, 2.0)), &[BeginPart, Point, EndPart]),
+        (GeomKind::Point([1.0, 2.0]), &[BeginPart, Point, EndPart]),
         (
-            GeomKind::LineString(vec![(0.0, 0.0), (1.0, 1.0)]),
+            GeomKind::LineString(vec![[0.0, 0.0], [1.0, 1.0]]),
             &[BeginPart, BeginRing, Point, Point, EndRing, EndPart],
         ),
         (
-            GeomKind::Polygon(vec![vec![(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 0.0)]]),
+            GeomKind::Polygon(vec![vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 0.0]]]),
             &[BeginPart, BeginRing, Point, Point, Point, Point, EndRing, EndPart],
         ),
         (
-            GeomKind::MultiPoint(vec![(0.0, 0.0), (1.0, 1.0)]),
+            GeomKind::MultiPoint(vec![[0.0, 0.0], [1.0, 1.0]]),
             &[BeginPart, Point, EndPart, BeginPart, Point, EndPart],
         ),
     ];
@@ -267,17 +267,17 @@ fn geometry_payload_accepts_any_user_id_input_order() {
         FeatureGeom {
             user_id: 5,
             bbox: [0.0; 4],
-            geom: GeomKind::Point((0.0, 0.0)),
+            geom: GeomKind::Point([0.0, 0.0]),
         },
         FeatureGeom {
             user_id: 5,
             bbox: [0.0; 4],
-            geom: GeomKind::Point((1.0, 1.0)),
+            geom: GeomKind::Point([1.0, 1.0]),
         },
         FeatureGeom {
             user_id: 1,
             bbox: [0.0; 4],
-            geom: GeomKind::Point((2.0, 2.0)),
+            geom: GeomKind::Point([2.0, 2.0]),
         },
     ];
     let bytes = encode_geometry_payload(&features).unwrap();
@@ -293,7 +293,7 @@ fn geometry_rejects_non_finite_coord() {
     let features = vec![FeatureGeom {
         user_id: 0,
         bbox: [0.0; 4],
-        geom: GeomKind::Point((f64::NAN, 0.0)),
+        geom: GeomKind::Point([f64::NAN, 0.0]),
     }];
     assert!(matches!(
         encode_geometry_payload(&features),
@@ -306,7 +306,7 @@ fn geometry_rejects_oversize_coord() {
     let features = vec![FeatureGeom {
         user_id: 0,
         bbox: [0.0; 4],
-        geom: GeomKind::Point((1e20, 0.0)),
+        geom: GeomKind::Point([1e20, 0.0]),
     }];
     assert!(matches!(
         encode_geometry_payload(&features),

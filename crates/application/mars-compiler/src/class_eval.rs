@@ -172,31 +172,31 @@ fn expand_template<A: AttributeAccess>(t: &Template, attrs: &A) -> Option<String
 
 fn label_shape_from_geom(feature: &FeatureGeom, placement: &Placement) -> Option<LabelShape> {
     match (&feature.geom, placement) {
-        (GeomKind::Point((x, y)), _) => Some(LabelShape::Point {
+        (GeomKind::Point([x, y]), _) => Some(LabelShape::Point {
             x: *x as f32,
             y: *y as f32,
         }),
-        (GeomKind::MultiPoint(pts), _) => pts.first().map(|&(x, y)| LabelShape::Point {
+        (GeomKind::MultiPoint(pts), _) => pts.first().map(|&[x, y]| LabelShape::Point {
             x: x as f32,
             y: y as f32,
         }),
         (GeomKind::LineString(line), Placement::Line { .. }) if !line.is_empty() => Some(LabelShape::Polyline(
-            line.iter().map(|&(x, y)| (x as f32, y as f32)).collect(),
+            line.iter().map(|&[x, y]| (x as f32, y as f32)).collect(),
         )),
         (GeomKind::MultiLineString(parts), Placement::Line { .. }) => parts
             .iter()
             .find(|p| !p.is_empty())
-            .map(|p| LabelShape::Polyline(p.iter().map(|&(x, y)| (x as f32, y as f32)).collect())),
+            .map(|p| LabelShape::Polyline(p.iter().map(|&[x, y]| (x as f32, y as f32)).collect())),
         (GeomKind::LineString(line), _) if !line.is_empty() => {
             let mid = line[line.len() / 2];
             Some(LabelShape::Point {
-                x: mid.0 as f32,
-                y: mid.1 as f32,
+                x: mid[0] as f32,
+                y: mid[1] as f32,
             })
         }
         (g @ (GeomKind::Polygon(_) | GeomKind::MultiPolygon(_)), Placement::Polygon { strategy }) => {
             let poly = polylabel::pick_largest_polygon(g)?;
-            let (x, y) = match strategy {
+            let [x, y] = match strategy {
                 PolygonStrategy::Polylabel => {
                     let prec = polylabel::default_precision(poly);
                     polylabel::pole_of_inaccessibility(poly, prec)

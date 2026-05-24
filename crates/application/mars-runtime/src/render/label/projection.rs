@@ -15,7 +15,7 @@ pub(super) fn project_polyline_to_pixels(
             None => (f64::from(x), f64::from(y)),
             Some(t) => t.transform_point(f64::from(x), f64::from(y)).ok()?,
         };
-        out.push(world_to_pixel((wx, wy), plan.bbox, plan.width, plan.height));
+        out.push(world_to_pixel([wx, wy], plan.bbox, plan.width, plan.height));
     }
     Some(out)
 }

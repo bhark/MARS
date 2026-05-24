@@ -160,7 +160,7 @@ fn decode_feature_id<R: ScratchReader>(r: &mut R) -> Result<FeatureId, CompilerE
 
 fn encode_geom(buf: &mut Vec<u8>, g: &GeomKind) {
     match g {
-        GeomKind::Point((x, y)) => {
+        GeomKind::Point([x, y]) => {
             buf.push(GT_POINT);
             buf.extend_from_slice(&x.to_le_bytes());
             buf.extend_from_slice(&y.to_le_bytes());
@@ -205,7 +205,7 @@ fn decode_geom<R: ScratchReader>(r: &mut R) -> Result<GeomKind, CompilerError> {
         GT_POINT => {
             let x = r.f64()?;
             let y = r.f64()?;
-            GeomKind::Point((x, y))
+            GeomKind::Point([x, y])
         }
         GT_LINESTRING => GeomKind::LineString(decode_coords(r)?),
         GT_POLYGON => {
@@ -248,7 +248,7 @@ fn decode_geom<R: ScratchReader>(r: &mut R) -> Result<GeomKind, CompilerError> {
 
 fn encode_coords(buf: &mut Vec<u8>, c: &[Coord]) {
     buf.extend_from_slice(&u32_try(c.len()).to_le_bytes());
-    for (x, y) in c {
+    for [x, y] in c {
         buf.extend_from_slice(&x.to_le_bytes());
         buf.extend_from_slice(&y.to_le_bytes());
     }
@@ -260,7 +260,7 @@ fn decode_coords<R: ScratchReader>(r: &mut R) -> Result<Vec<Coord>, CompilerErro
     for _ in 0..n {
         let x = r.f64()?;
         let y = r.f64()?;
-        out.push((x, y));
+        out.push([x, y]);
     }
     Ok(out)
 }

@@ -15,7 +15,7 @@ fn sample_row(seed: u64) -> KeyedRow {
         feature: FeatureGeom {
             user_id: seed,
             bbox: [seed as f32, seed as f32 + 1.0, seed as f32 + 2.0, seed as f32 + 3.0],
-            geom: GeomKind::Polygon(vec![vec![(1.0, 2.0), (3.0, 4.0), (5.0, 6.0), (1.0, 2.0)]]),
+            geom: GeomKind::Polygon(vec![vec![[1.0, 2.0], [3.0, 4.0], [5.0, 6.0], [1.0, 2.0]]]),
         },
         feature_id: FeatureId::I64(seed as i64),
         attrs: Arc::new(vec![

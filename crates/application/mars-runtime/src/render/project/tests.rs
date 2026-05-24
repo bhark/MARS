@@ -5,7 +5,7 @@ use super::*;
 #[test]
 fn world_to_pixel_origin_top_left() {
     let v = Bbox::new(0.0, 0.0, 10.0, 10.0);
-    let (px, py) = world_to_pixel((0.0, 10.0), v, 100, 100);
+    let (px, py) = world_to_pixel([0.0, 10.0], v, 100, 100);
     assert!(px.abs() < 0.001);
     assert!(py.abs() < 0.001);
 }
@@ -13,7 +13,7 @@ fn world_to_pixel_origin_top_left() {
 #[test]
 fn world_to_pixel_far_corner_bottom_right() {
     let v = Bbox::new(0.0, 0.0, 10.0, 10.0);
-    let (px, py) = world_to_pixel((10.0, 0.0), v, 100, 100);
+    let (px, py) = world_to_pixel([10.0, 0.0], v, 100, 100);
     assert!((px - 100.0).abs() < 0.001);
     assert!((py - 100.0).abs() < 0.001);
 }
@@ -21,7 +21,7 @@ fn world_to_pixel_far_corner_bottom_right() {
 #[test]
 fn world_to_pixel_clamps_degenerate_viewport() {
     let v = Bbox::new(0.0, 0.0, 0.0, 0.0);
-    assert_eq!(world_to_pixel((1.0, 1.0), v, 10, 10), (0.0, 0.0));
+    assert_eq!(world_to_pixel([1.0, 1.0], v, 10, 10), (0.0, 0.0));
 }
 
 use mars_style::{Colour, FillPaint, FillSpec, GeomTransform, MarkerShape, MarkerSymbol, Style};
@@ -52,7 +52,7 @@ fn single_path(ops: Vec<DrawOp>) -> mars_render_port::Path {
 
 #[test]
 fn geom_transform_vertices_on_linestring_stamps_marker_per_vertex() {
-    let g = GeomKind::LineString(vec![(0.0, 0.0), (5.0, 5.0), (10.0, 10.0)]);
+    let g = GeomKind::LineString(vec![[0.0, 0.0], [5.0, 5.0], [10.0, 10.0]]);
     let v = Bbox::new(0.0, 0.0, 10.0, 10.0);
     let path = single_path(feature_to_drawops(
         &g,
@@ -70,7 +70,7 @@ fn geom_transform_vertices_on_linestring_stamps_marker_per_vertex() {
 
 #[test]
 fn geom_transform_start_on_linestring_yields_one_marker() {
-    let g = GeomKind::LineString(vec![(0.0, 0.0), (5.0, 5.0), (10.0, 10.0)]);
+    let g = GeomKind::LineString(vec![[0.0, 0.0], [5.0, 5.0], [10.0, 10.0]]);
     let v = Bbox::new(0.0, 0.0, 10.0, 10.0);
     let path = single_path(feature_to_drawops(&g, v, 100, 100, marker_style(GeomTransform::Start)));
     assert_eq!(path.subpaths.len(), 1);
@@ -78,7 +78,7 @@ fn geom_transform_start_on_linestring_yields_one_marker() {
 
 #[test]
 fn geom_transform_end_on_linestring_yields_one_marker() {
-    let g = GeomKind::LineString(vec![(0.0, 0.0), (5.0, 5.0), (10.0, 10.0)]);
+    let g = GeomKind::LineString(vec![[0.0, 0.0], [5.0, 5.0], [10.0, 10.0]]);
     let v = Bbox::new(0.0, 0.0, 10.0, 10.0);
     let path = single_path(feature_to_drawops(&g, v, 100, 100, marker_style(GeomTransform::End)));
     assert_eq!(path.subpaths.len(), 1);
@@ -87,11 +87,11 @@ fn geom_transform_end_on_linestring_yields_one_marker() {
 #[test]
 fn geom_transform_vertices_on_polygon_flattens_rings() {
     let g = GeomKind::Polygon(vec![vec![
-        (0.0, 0.0),
-        (10.0, 0.0),
-        (10.0, 10.0),
-        (0.0, 10.0),
-        (0.0, 0.0),
+        [0.0, 0.0],
+        [10.0, 0.0],
+        [10.0, 10.0],
+        [0.0, 10.0],
+        [0.0, 0.0],
     ]]);
     let v = Bbox::new(0.0, 0.0, 10.0, 10.0);
     let path = single_path(feature_to_drawops(
@@ -125,7 +125,7 @@ fn image_marker_on_point_emits_symbol_op_with_anchor() {
         }
         .resolve(0),
     );
-    let g = GeomKind::Point((5.0, 5.0));
+    let g = GeomKind::Point([5.0, 5.0]);
     let v = Bbox::new(0.0, 0.0, 10.0, 10.0);
     let ops = feature_to_drawops(&g, v, 100, 100, style);
     assert_eq!(ops.len(), 1);
@@ -151,7 +151,7 @@ fn image_marker_on_multipoint_emits_one_symbol_per_anchor() {
         }
         .resolve(0),
     );
-    let g = GeomKind::MultiPoint(vec![(1.0, 1.0), (5.0, 5.0), (9.0, 9.0)]);
+    let g = GeomKind::MultiPoint(vec![[1.0, 1.0], [5.0, 5.0], [9.0, 9.0]]);
     let v = Bbox::new(0.0, 0.0, 10.0, 10.0);
     let ops = feature_to_drawops(&g, v, 100, 100, style);
     assert_eq!(ops.len(), 3);

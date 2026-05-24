@@ -5,12 +5,17 @@ use mars_artifact::{
     ArtifactKind, ArtifactWriter, AttrValue, FeatureGeom, GeomKind, SpatialIndexBuilder, compute_content_hash,
     encode_row,
 };
+use mars_observability::Metrics;
 use mars_render_port::DrawOp;
 use mars_style::{Colour, FillPaint, FillSpec, Style, Stylesheet};
 use mars_types::{
     Bbox, BindingId, BindingMetadata, CrsCode, DecimationLevel, DimensionTuple, HilbertKey, ImageFormat, LayerId,
     PageEntry, PageId, PageKey,
 };
+
+fn test_metrics() -> Metrics {
+    Metrics::new().expect("metrics registry")
+}
 
 fn solid(r: u8, g: u8, b: u8) -> Style {
     Style {
@@ -26,11 +31,11 @@ fn build_single_feature_page(style_ref: &str) -> (Bytes, Bytes, Bbox) {
         user_id: 1,
         bbox: [0.0, 0.0, 10.0, 10.0],
         geom: GeomKind::Polygon(vec![vec![
-            (0.0, 0.0),
-            (10.0, 0.0),
-            (10.0, 10.0),
-            (0.0, 10.0),
-            (0.0, 0.0),
+            [0.0, 0.0],
+            [10.0, 0.0],
+            [10.0, 10.0],
+            [0.0, 10.0],
+            [0.0, 0.0],
         ]]),
     };
     let mut spatial = SpatialIndexBuilder::new(mars_artifact::DEFAULT_NODE_SIZE).unwrap();
@@ -121,9 +126,10 @@ fn multi_pass_entry_emits_one_drawop_per_pass_in_declared_order() {
     let plan = render_plan_for(bbox);
     let meta = binding_meta(bbox);
     let pe = page_entry(bbox, &page_bytes);
+    let class_h = compute_content_hash(&class_bytes);
     let decoded = decode_page_to_ops(
         page_bytes,
-        Some(class_bytes),
+        Some((&class_h, class_bytes)),
         None,
         &pe,
         &plan,
@@ -133,6 +139,7 @@ fn multi_pass_entry_emits_one_drawop_per_pass_in_declared_order() {
         true,
         &[true],
         0,
+        &test_metrics(),
     )
     .unwrap();
 
@@ -165,9 +172,10 @@ fn single_pass_entry_emits_one_drawop() {
     let plan = render_plan_for(bbox);
     let meta = binding_meta(bbox);
     let pe = page_entry(bbox, &page_bytes);
+    let class_h = compute_content_hash(&class_bytes);
     let decoded = decode_page_to_ops(
         page_bytes,
-        Some(class_bytes),
+        Some((&class_h, class_bytes)),
         None,
         &pe,
         &plan,
@@ -177,6 +185,7 @@ fn single_pass_entry_emits_one_drawop() {
         true,
         &[true],
         0,
+        &test_metrics(),
     )
     .unwrap();
     assert_eq!(decoded.ops.len(), 1);
@@ -197,9 +206,10 @@ fn min_feature_size_gate_drops_pass_below_threshold() {
     let plan = render_plan_for(view);
     let meta = binding_meta(view);
     let pe = page_entry(view, &page_bytes);
+    let class_h = compute_content_hash(&class_bytes);
     let decoded = decode_page_to_ops(
         page_bytes,
-        Some(class_bytes),
+        Some((&class_h, class_bytes)),
         None,
         &pe,
         &plan,
@@ -209,6 +219,7 @@ fn min_feature_size_gate_drops_pass_below_threshold() {
         true,
         &[true],
         0,
+        &test_metrics(),
     )
     .unwrap();
     // gated pass dropped; unconditional pass survives.
@@ -230,11 +241,11 @@ fn build_multi_attr_page(style_ref: &str, n: u32) -> (Bytes, Bytes, Bbox) {
             user_id: u64::from(i + 1),
             bbox,
             geom: GeomKind::Polygon(vec![vec![
-                (x0.into(), 0.0),
-                ((x0 + 5.0).into(), 0.0),
-                ((x0 + 5.0).into(), 5.0),
-                (x0.into(), 5.0),
-                (x0.into(), 0.0),
+                [x0.into(), 0.0],
+                [(x0 + 5.0).into(), 0.0],
+                [(x0 + 5.0).into(), 5.0],
+                [x0.into(), 5.0],
+                [x0.into(), 0.0],
             ]]),
         });
     }
@@ -273,9 +284,10 @@ fn decode_with_filter(filter: Option<mars_expr::Expr>, n: u32) -> DecodedPage {
     plan.overrides.filter = filter;
     let meta = binding_meta(bbox);
     let pe = page_entry(bbox, &page_bytes);
+    let class_h = compute_content_hash(&class_bytes);
     decode_page_to_ops(
         page_bytes,
-        Some(class_bytes),
+        Some((&class_h, class_bytes)),
         None,
         &pe,
         &plan,
@@ -285,6 +297,7 @@ fn decode_with_filter(filter: Option<mars_expr::Expr>, n: u32) -> DecodedPage {
         true,
         &[true],
         0,
+        &test_metrics(),
     )
     .unwrap()
 }
@@ -351,10 +364,12 @@ fn computed_fill_substituted_from_sidecar() {
     let pe = page_entry(bbox, &page_bytes);
     let computed_bytes = build_computed_sidecar(&[(0u32, [0x12, 0x34, 0x56, 0x78])], bbox);
 
+    let class_h = compute_content_hash(&class_bytes);
+    let comp_h = compute_content_hash(&computed_bytes);
     let decoded = decode_page_to_ops(
         page_bytes,
-        Some(class_bytes),
-        Some(computed_bytes),
+        Some((&class_h, class_bytes)),
+        Some((&comp_h, computed_bytes)),
         &pe,
         &plan,
         &meta,
@@ -363,6 +378,7 @@ fn computed_fill_substituted_from_sidecar() {
         true,
         &[true],
         0,
+        &test_metrics(),
     )
     .unwrap();
     assert_eq!(decoded.ops.len(), 1);
@@ -389,9 +405,10 @@ fn literal_fill_unchanged_without_computed_sidecar() {
     let meta = binding_meta(bbox);
     let pe = page_entry(bbox, &page_bytes);
 
+    let class_h = compute_content_hash(&class_bytes);
     let decoded = decode_page_to_ops(
         page_bytes,
-        Some(class_bytes),
+        Some((&class_h, class_bytes)),
         None,
         &pe,
         &plan,
@@ -401,6 +418,7 @@ fn literal_fill_unchanged_without_computed_sidecar() {
         true,
         &[true],
         0,
+        &test_metrics(),
     )
     .unwrap();
     let DrawOp::Path { style, .. } = &decoded.ops[0] else {
@@ -428,10 +446,12 @@ fn computed_fill_miss_falls_through_to_computed_arm() {
     // empty sidecar: no entry for slot 0.
     let computed_bytes = build_computed_sidecar(&[], bbox);
 
+    let class_h = compute_content_hash(&class_bytes);
+    let comp_h = compute_content_hash(&computed_bytes);
     let decoded = decode_page_to_ops(
         page_bytes,
-        Some(class_bytes),
-        Some(computed_bytes),
+        Some((&class_h, class_bytes)),
+        Some((&comp_h, computed_bytes)),
         &pe,
         &plan,
         &meta,
@@ -440,6 +460,7 @@ fn computed_fill_miss_falls_through_to_computed_arm() {
         true,
         &[true],
         0,
+        &test_metrics(),
     )
     .unwrap();
     assert_eq!(decoded.ops.len(), 1);
@@ -466,9 +487,10 @@ fn min_feature_size_gate_keeps_pass_above_threshold() {
     let plan = render_plan_for(view);
     let meta = binding_meta(view);
     let pe = page_entry(view, &page_bytes);
+    let class_h = compute_content_hash(&class_bytes);
     let decoded = decode_page_to_ops(
         page_bytes,
-        Some(class_bytes),
+        Some((&class_h, class_bytes)),
         None,
         &pe,
         &plan,
@@ -478,6 +500,7 @@ fn min_feature_size_gate_keeps_pass_above_threshold() {
         true,
         &[true],
         0,
+        &test_metrics(),
     )
     .unwrap();
     assert_eq!(decoded.ops.len(), 1);
