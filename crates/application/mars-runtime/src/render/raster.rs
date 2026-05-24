@@ -113,6 +113,7 @@ pub(crate) async fn render_raster_layer(
                     dst,
                     opacity: entry.opacity,
                     blend_mode: None,
+                    symbol: None,
                 }
             })
             .collect();

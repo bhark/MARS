@@ -200,6 +200,11 @@ pub enum DrawOp {
         /// emit a non-default blend mode (multiply, screen, ...) just like
         /// a vector pass.
         blend_mode: Option<mars_style::BlendMode>,
+        /// Optional pixel-level transform (SLD `RasterSymbolizer`: channel
+        /// selection, contrast enhancement, colour map, per-symbol opacity).
+        /// The renderer applies this transform to `tile` before compositing.
+        /// `None` paints the tile unchanged.
+        symbol: Option<mars_style::RasterSymbol>,
     },
 }
 
@@ -384,13 +389,17 @@ pub trait Surface: Send {
 
     /// Composite a decoded raster tile at the destination rectangle.
     /// Mirrors [`DrawOp::Raster`]. `blend_mode = None` falls back to
-    /// source-over.
+    /// source-over. `symbol = None` paints the tile unchanged; otherwise
+    /// the renderer applies the SLD `RasterSymbolizer` transform (channel
+    /// selection, contrast enhancement, colour map, per-symbol opacity)
+    /// before compositing.
     fn draw_raster(
         &mut self,
         tile: &DecodedImage,
         dst: PixelRect,
         opacity: f32,
         blend_mode: Option<mars_style::BlendMode>,
+        symbol: Option<&mars_style::RasterSymbol>,
     ) -> Result<(), RenderError>;
 
     /// Consume the surface and yield the rasterised pixmap. Allows the
@@ -431,7 +440,8 @@ pub fn dispatch_ops(surface: &mut dyn Surface, ops: &[DrawOp]) -> Result<(), Ren
                 dst,
                 opacity,
                 blend_mode,
-            } => surface.draw_raster(tile, *dst, *opacity, *blend_mode)?,
+                symbol,
+            } => surface.draw_raster(tile, *dst, *opacity, *blend_mode, symbol.as_ref())?,
         }
     }
     Ok(())

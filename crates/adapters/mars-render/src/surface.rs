@@ -17,6 +17,7 @@ use tiny_skia::Pixmap as SkPixmap;
 
 use crate::canvas::fill_background;
 use crate::ops;
+use crate::pool::{self, PooledPixmap};
 
 /// Concrete `Surface` impl backed by a tiny-skia `Pixmap`. Constructed once
 /// per render call; consumed via `finish` which yields the port-level
@@ -43,7 +44,7 @@ impl TinySkiaSurface {
         images: Arc<dyn mars_render_port::ImageRegistry>,
         metrics: Option<Metrics>,
     ) -> Result<Self, RenderError> {
-        let pm = SkPixmap::new(width, height)
+        let pm = pool::acquire(width, height)
             .ok_or_else(|| RenderError::Backend(format!("pixmap alloc {width}x{height}")))?;
         Ok(Self {
             pm,
@@ -127,9 +128,15 @@ impl Surface for TinySkiaSurface {
         dst: PixelRect,
         opacity: f32,
         blend_mode: Option<mars_style::BlendMode>,
+        symbol: Option<&mars_style::RasterSymbol>,
     ) -> Result<(), RenderError> {
         let started = Instant::now();
-        let result = crate::raster::draw(&mut self.pm, tile, dst, opacity, blend_mode);
+        // symbol-driven pixel transform (channel selection / contrast /
+        // colour map / per-symbol opacity) happens here so the raster
+        // compositor stays a single blit.
+        let transformed = symbol.map(|s| crate::raster_symbol::apply(tile, s));
+        let tile_ref = transformed.as_ref().unwrap_or(tile);
+        let result = crate::raster::draw(&mut self.pm, tile_ref, dst, opacity, blend_mode);
         self.observe(paint_subsystem::RASTER, started);
         result
     }
@@ -138,9 +145,9 @@ impl Surface for TinySkiaSurface {
         let pm = self.pm;
         let width = pm.width();
         let height = pm.height();
-        // pm.take() moves the Vec out without a memcpy; the pool-aware
-        // flavour lives behind Pixmap::from_pooled and will swap in once
-        // the per-thread SkPixmap pool lands.
-        Pixmap::new_owned(width, height, pm.take())
+        // hand the SkPixmap to the pool handle; on Drop (after encode) the
+        // buffer goes back to the per-thread free-list, so the next render
+        // on this worker reuses the same 4 MiB without malloc+zero.
+        Pixmap::from_pooled(width, height, Box::new(PooledPixmap::new(pm)))
     }
 }

@@ -122,6 +122,7 @@ fn raster_op_paints_tile_pixels_into_canvas() {
         },
         opacity: 1.0,
         blend_mode: None,
+        symbol: None,
     };
     let pm = renderer().render(canvas(), &[op]).expect("raster paints");
     // rendered output is premultiplied RGBA. opaque red premultiplies to

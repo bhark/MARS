@@ -241,6 +241,7 @@ async fn world_view_renders_single_z0_tile() {
             dst,
             opacity,
             blend_mode,
+            symbol,
         } => {
             assert_eq!(tile.width, 256);
             assert_eq!(tile.height, 256);
@@ -248,6 +249,7 @@ async fn world_view_renders_single_z0_tile() {
             assert!((dst.h - 256.0).abs() < 1e-3);
             assert!((opacity - 1.0).abs() < f32::EPSILON);
             assert_eq!(*blend_mode, None);
+            assert!(symbol.is_none(), "default raster has no symbol");
         }
         other => panic!("expected DrawOp::Raster, got {other:?}"),
     }
