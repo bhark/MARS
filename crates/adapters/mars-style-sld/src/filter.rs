@@ -7,14 +7,16 @@
 //!   filter and store `Some(returned_string)` into `RuleImport.when`.
 //! - lossy mappings (`matchCase="false"` on equality / like) push
 //!   [`SldWarning`] into the shared collector instead of failing.
-//! - unsupported branches (spatial ops, function calls, id ops, arithmetic
-//!   operands) surface as [`SldError::Unsupported`] with a stable `what` tag
-//!   so the caller can demote to a warning if it wants lenient mode.
+//! - unsupported branches (spatial ops, id ops, functions outside the curated
+//!   vocabulary) surface as [`SldError::Unsupported`] /
+//!   [`SldError::UnsupportedFunction`] with a stable `what` tag so the caller
+//!   can demote to a warning if it wants lenient mode.
 
-use mars_expr::{CmpOp, Expr, Literal, LogicOp};
+use mars_expr::{ArithOp, CmpOp, Expr, Literal, LogicOp};
 
 use crate::ast::{
-    BetweenOp, BinaryCmp, Boundary, Filter, FilterExpr, FilterOperand, LikeOp, LogicOp as AstLogicOp, NotOp, NullOp,
+    BetweenOp, BinaryArith, BinaryCmp, Boundary, Filter, FilterExpr, FilterOperand, LikeOp,
+    LogicOp as AstLogicOp, NotOp, NullOp,
 };
 use crate::error::{SldError, SldWarning};
 
@@ -202,11 +204,30 @@ fn lower_operand(op: &FilterOperand) -> Result<Expr, SldError> {
         FilterOperand::Function(fc) => Err(SldError::Unsupported {
             what: format!("ogc:Function/{}", fc.name),
         }),
-        FilterOperand::Add(_) => unsupported("ogc:Add"),
-        FilterOperand::Sub(_) => unsupported("ogc:Sub"),
-        FilterOperand::Mul(_) => unsupported("ogc:Mul"),
-        FilterOperand::Div(_) => unsupported("ogc:Div"),
+        FilterOperand::Add(b) => lower_arith(ArithOp::Add, b, "ogc:Add"),
+        FilterOperand::Sub(b) => lower_arith(ArithOp::Sub, b, "ogc:Sub"),
+        FilterOperand::Mul(b) => lower_arith(ArithOp::Mul, b, "ogc:Mul"),
+        FilterOperand::Div(b) => lower_arith(ArithOp::Div, b, "ogc:Div"),
     }
+}
+
+fn lower_arith(op: ArithOp, node: &BinaryArith, tag: &'static str) -> Result<Expr, SldError> {
+    let (lhs_op, rhs_op) = match node.operands.as_slice() {
+        [a, b] => (a, b),
+        _ => {
+            return Err(SldError::Malformed(format!(
+                "{tag}: binary arithmetic needs exactly two operands, got {}",
+                node.operands.len()
+            )));
+        }
+    };
+    let lhs = lower_operand(lhs_op)?;
+    let rhs = lower_operand(rhs_op)?;
+    Ok(Expr::Arith {
+        op,
+        lhs: Box::new(lhs),
+        rhs: Box::new(rhs),
+    })
 }
 
 fn require_ident(name: &Option<String>, ctx: &'static str) -> Result<String, SldError> {

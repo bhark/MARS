@@ -2,7 +2,7 @@
 
 use super::*;
 
-use crate::ast::{FunctionCall, Opaque};
+use crate::ast::{BinaryArith, FunctionCall, Opaque};
 
 fn lower(xml_filter: &Filter) -> Result<(String, Vec<SldWarning>), SldError> {
     let mut warnings = Vec::new();
@@ -500,17 +500,75 @@ fn function_call_in_operand_is_unsupported() {
     assert_eq!(what, "ogc:Function/abs");
 }
 
+fn arith(
+    ctor: fn(BinaryArith) -> FilterOperand,
+    lhs: FilterOperand,
+    rhs: FilterOperand,
+) -> FilterOperand {
+    ctor(BinaryArith {
+        operands: vec![lhs, rhs],
+    })
+}
+
 #[test]
-fn arithmetic_operand_is_unsupported() {
+fn arithmetic_add_lowers_to_arith_add() {
     let f = cmp(
         FilterExpr::PropertyIsEqualTo,
-        prop("x"),
-        FilterOperand::Add(Opaque::default()),
+        arith(FilterOperand::Add, prop("a"), lit("1")),
+        lit("5"),
     );
-    let SldError::Unsupported { what } = lower(&f).unwrap_err() else {
-        panic!("expected Unsupported");
-    };
-    assert_eq!(what, "ogc:Add");
+    let (out, _) = lower(&f).unwrap();
+    assert_eq!(out, "a + 1 = 5");
+    assert_round_trips(&out);
+}
+
+#[test]
+fn arithmetic_sub_mul_div_lower() {
+    type ArithCtor = fn(BinaryArith) -> FilterOperand;
+    let cases: [(ArithCtor, &str); 3] = [
+        (FilterOperand::Sub, "a - 1 = 5"),
+        (FilterOperand::Mul, "a * 1 = 5"),
+        (FilterOperand::Div, "a / 1 = 5"),
+    ];
+    for (ctor, expected) in cases {
+        let f = cmp(
+            FilterExpr::PropertyIsEqualTo,
+            arith(ctor, prop("a"), lit("1")),
+            lit("5"),
+        );
+        let (out, _) = lower(&f).unwrap();
+        assert_eq!(out, expected);
+        assert_round_trips(&out);
+    }
+}
+
+#[test]
+fn arithmetic_nested_mul_in_add_preserves_precedence() {
+    // (a * 2) + 1 = 10 — inner * binds tighter than outer +, no parens needed.
+    let f = cmp(
+        FilterExpr::PropertyIsEqualTo,
+        arith(
+            FilterOperand::Add,
+            arith(FilterOperand::Mul, prop("a"), lit("2")),
+            lit("1"),
+        ),
+        lit("10"),
+    );
+    let (out, _) = lower(&f).unwrap();
+    assert_eq!(out, "a * 2 + 1 = 10");
+    assert_round_trips(&out);
+}
+
+#[test]
+fn arithmetic_wrong_arity_is_malformed() {
+    let f = cmp(
+        FilterExpr::PropertyIsEqualTo,
+        FilterOperand::Add(BinaryArith {
+            operands: vec![prop("a")],
+        }),
+        lit("5"),
+    );
+    assert!(matches!(lower(&f), Err(SldError::Malformed(_))));
 }
 
 #[test]

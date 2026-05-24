@@ -598,11 +598,19 @@ pub(crate) enum FilterOperand {
     PropertyName(String),
     Literal(String),
     Function(FunctionCall),
-    // arithmetic operators in the filter operand grammar
-    Add(Opaque),
-    Sub(Opaque),
-    Mul(Opaque),
-    Div(Opaque),
+    // arithmetic operators in the filter operand grammar; each carries the
+    // two expression operands from the OGC grammar (ogc:Add takes two child
+    // expressions, etc.). nesting is recursive via FilterOperand itself.
+    Add(BinaryArith),
+    Sub(BinaryArith),
+    Mul(BinaryArith),
+    Div(BinaryArith),
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub(crate) struct BinaryArith {
+    #[serde(rename = "$value", default)]
+    pub operands: Vec<FilterOperand>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
