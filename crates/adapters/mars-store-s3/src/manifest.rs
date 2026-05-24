@@ -1,71 +1,28 @@
-//! object-store-backed [`ManifestStore`].
+//! object-store-backed [`ManifestStore`]. Thin wrapper around the shared
+//! [`CasManifestPublisher`] from `mars-store-objectstore-common`.
 //!
-//! publish flow:
-//!   1. write `manifests/v{N}.json` with `PutMode::Create` so a duplicate
-//!      version errors instead of being silently overwritten.
-//!   2. CAS-update `manifests/current` from its prior etag.
-//!
-//! a backend that does not support `PutMode::Update` returns
-//! `NotSupported`; we fall back to plain overwrite and log a warning. for
-//! AWS S3 + MinIO + R2 the update path is supported.
-//!
-//! singleton-compiler invariant: only one compiler process publishes at a
-//! time (enforced by the leader-lock in mars-source). step 1's create-only
-//! write is a belt-and-braces guard: if two writers ever race past the
-//! leader lock, one body write fails fast rather than silently overwriting
-//! the peer's serialised manifest.
+//! S3-class backends (Garage, SeaweedFS, etc) sometimes lack conditional-put
+//! support; this wrapper exposes `with_allow_non_atomic_publish` so operators
+//! can opt in to a non-atomic fallback when they know their backend doesn't
+//! honour `If-Match` / `PutMode::Update`.
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use bytes::Bytes;
 use futures_core::stream::BoxStream;
-use futures_util::stream;
 use mars_store::{ManifestStore, StoreError};
+use mars_store_objectstore_common::CasManifestPublisher;
 use mars_types::Manifest;
-use object_store::path::Path as OsPath;
-use object_store::{GetOptions, ObjectStore as OsStore, ObjectStoreExt, PutMode, PutOptions, UpdateVersion};
+use object_store::ObjectStore as OsStore;
 
-use crate::store::{S3Store, join_prefix, map_backend_error, retry_transient};
-
-/// Result of a conditional read of `manifests/current`.
-enum ReadCurrent {
-    Body {
-        pointer: String,
-        version: Option<UpdateVersion>,
-    },
-    NotModified,
-    Missing,
-}
-
-const MANIFEST_DIR: &str = "manifests";
-const CURRENT_FILE: &str = "manifests/current";
-
-/// Steady-state poll cadence on `manifests/current`. Compiler windows are on
-/// the order of minutes, so a per-second poll on every replica is wasted GETs
-/// against the bucket. 15 s keeps freshness within one or two compile windows
-/// without paying ongoing scrape cost; the conditional GET below makes the
-/// happy path a no-body 304 when the pointer hasn't moved.
-const DEFAULT_POLL_INTERVAL: Duration = Duration::from_secs(15);
+use crate::store::S3Store;
 
 /// object-store-backed manifest publisher. shares its backend (and prefix)
 /// with [`S3Store`] so a single bucket holds artifacts and manifests.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct S3Publisher {
-    backend: Arc<dyn OsStore>,
-    prefix: String,
-    poll_interval: Duration,
-    allow_non_atomic_publish: bool,
-}
-
-impl std::fmt::Debug for S3Publisher {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("S3Publisher")
-            .field("prefix", &self.prefix)
-            .field("poll_interval", &self.poll_interval)
-            .finish()
-    }
+    inner: CasManifestPublisher,
 }
 
 impl S3Publisher {
@@ -74,242 +31,48 @@ impl S3Publisher {
     #[must_use]
     pub fn from_store(store: &S3Store) -> Self {
         Self {
-            backend: store.backend(),
-            prefix: store.prefix().to_owned(),
-            poll_interval: DEFAULT_POLL_INTERVAL,
-            allow_non_atomic_publish: false,
+            inner: CasManifestPublisher::new(store.backend(), store.prefix().to_owned(), "s3"),
+        }
+    }
+
+    /// Wrap an arbitrary `object_store` backend directly (primarily for tests
+    /// that supply a `NoCasBackend` shim).
+    #[must_use]
+    pub fn from_backend(backend: Arc<dyn OsStore>, prefix: String) -> Self {
+        Self {
+            inner: CasManifestPublisher::new(backend, prefix, "s3"),
         }
     }
 
     /// Override the watch poll interval.
     #[must_use]
-    pub fn with_poll_interval(mut self, d: Duration) -> Self {
-        self.poll_interval = d;
-        self
+    pub fn with_poll_interval(self, d: Duration) -> Self {
+        Self {
+            inner: self.inner.with_poll_interval(d),
+        }
     }
 
-    /// Allow non-atomic manifest publish when the backend lacks CAS support.
+    /// Allow non-atomic manifest publish when the backend lacks CAS support
+    /// (Garage, SeaweedFS, operators who disabled conditional put on MinIO).
     #[must_use]
-    pub fn with_allow_non_atomic_publish(mut self, allow: bool) -> Self {
-        self.allow_non_atomic_publish = allow;
-        self
-    }
-
-    fn current_path(&self) -> OsPath {
-        join_prefix(&self.prefix, CURRENT_FILE)
-    }
-
-    fn body_path(&self, n: u64) -> OsPath {
-        join_prefix(&self.prefix, &format!("{MANIFEST_DIR}/v{n}.json"))
-    }
-
-    /// Read the raw `manifests/current` body and its etag; returns `None` if
-    /// not yet published.
-    async fn read_current(&self) -> Result<Option<(String, Option<UpdateVersion>)>, StoreError> {
-        self.read_current_if_changed(None).await.map(|res| match res {
-            ReadCurrent::Body { pointer, version } => Some((pointer, version)),
-            // explicit `None` etag never produces NotModified; assert by mapping it away.
-            ReadCurrent::NotModified | ReadCurrent::Missing => None,
-        })
-    }
-
-    /// Conditional read of `manifests/current`. When `if_none_match` is `Some`
-    /// the request includes the etag and the backend returns `NotModified`
-    /// (no body) on a hit, turning steady-state polling into metadata-only
-    /// roundtrips.
-    async fn read_current_if_changed(&self, if_none_match: Option<String>) -> Result<ReadCurrent, StoreError> {
-        let path = self.current_path();
-        let result = retry_transient(|| async {
-            let opts = GetOptions {
-                if_none_match: if_none_match.clone(),
-                ..GetOptions::default()
-            };
-            let r = self.backend.get_opts(&path, opts).await?;
-            let etag = r.meta.e_tag.clone();
-            let version = r.meta.version.clone();
-            let bytes = r.bytes().await?;
-            Ok((bytes, etag, version))
-        })
-        .await;
-        match result {
-            Ok((bytes, etag, version)) => {
-                let pointer = String::from_utf8(bytes.to_vec())
-                    .map_err(|e| StoreError::Backend(format!("manifest pointer not utf-8: {e}")))?
-                    .trim()
-                    .to_owned();
-                mars_types::validate_manifest_pointer(&pointer)
-                    .map_err(|e| StoreError::Backend(format!("malformed manifest pointer {pointer:?}: {e}")))?;
-                Ok(ReadCurrent::Body {
-                    pointer,
-                    version: Some(UpdateVersion { e_tag: etag, version }),
-                })
-            }
-            Err(object_store::Error::NotFound { .. }) => Ok(ReadCurrent::Missing),
-            // 304 Not Modified surfaces as Precondition once the conditional
-            // matches; same etag means the pointer is unchanged.
-            Err(object_store::Error::NotModified { .. }) => Ok(ReadCurrent::NotModified),
-            Err(e) => Err(StoreError::Backend(format!("s3 get current: {e}"))),
+    pub fn with_allow_non_atomic_publish(self, allow: bool) -> Self {
+        Self {
+            inner: self.inner.with_allow_non_atomic_publish(allow),
         }
-    }
-
-    async fn fetch_manifest_body(&self, pointer: &str) -> Result<Manifest, StoreError> {
-        if let Err(e) = mars_types::validate_manifest_pointer(pointer) {
-            return Err(StoreError::Backend(format!(
-                "malformed manifest pointer {pointer:?}: {e}"
-            )));
-        }
-        let path = join_prefix(&self.prefix, &format!("{MANIFEST_DIR}/{pointer}.json"));
-        let bytes = retry_transient(|| async {
-            let r = self.backend.get(&path).await?;
-            r.bytes().await
-        })
-        .await
-        .map_err(|e| StoreError::Backend(format!("s3 get manifest {pointer}: {e}")))?;
-        mars_store::decode_manifest(&bytes, pointer)
     }
 }
 
 #[async_trait]
 impl ManifestStore for S3Publisher {
     async fn publish(&self, manifest: &Manifest) -> Result<u64, StoreError> {
-        let n = manifest.version;
-        let body = Bytes::from(
-            serde_json::to_vec_pretty(manifest).map_err(|e| StoreError::Backend(format!("serialise manifest: {e}")))?,
-        );
-        let body_path = self.body_path(n);
-        match self
-            .backend
-            .put_opts(&body_path, body.clone().into(), PutOptions::from(PutMode::Create))
-            .await
-        {
-            Ok(_) => {}
-            // body at v{N} already exists. under the singleton-compiler invariant
-            // this means a prior publish left orphaned bytes (crashed between
-            // body write and current-pointer CAS); under a leader-lock failure
-            // a concurrent writer beat us. either way we refuse to overwrite.
-            Err(object_store::Error::AlreadyExists { .. }) => {
-                return Err(StoreError::Backend(format!(
-                    "manifest body v{n} already exists; refusing to overwrite (orphaned publish or concurrent writer)"
-                )));
-            }
-            // backends that disable conditional put (Garage, SeaweedFS, etc) return
-            // Error::NotImplemented from object_store; explicit non-CAS backends
-            // surface as Error::NotSupported. both mean "cannot CAS"; fall back to
-            // a plain overwrite only when the operator has opted in.
-            Err(object_store::Error::NotSupported { .. } | object_store::Error::NotImplemented { .. })
-                if self.allow_non_atomic_publish =>
-            {
-                self.backend
-                    .put(&body_path, body.into())
-                    .await
-                    .map_err(|e| StoreError::Backend(format!("s3 put manifest body: {e}")))?;
-            }
-            Err(object_store::Error::NotSupported { .. } | object_store::Error::NotImplemented { .. }) => {
-                return Err(StoreError::Backend(
-                    "s3 backend does not support conditional create; set allow_non_atomic_publish to override".into(),
-                ));
-            }
-            Err(e) => return Err(map_backend_error("s3 put manifest body", e)),
-        }
-
-        let pointer_body = Bytes::from(format!("v{n}"));
-        let current_path = self.current_path();
-
-        let prior = self.read_current().await?;
-        let opts = match prior {
-            Some((_, Some(version))) => PutOptions::from(PutMode::Update(version)),
-            _ => PutOptions::from(PutMode::Create),
-        };
-
-        match self
-            .backend
-            .put_opts(&current_path, pointer_body.clone().into(), opts)
-            .await
-        {
-            Ok(_) => Ok(n),
-            // bucket lacks CAS support -> fall back to overwrite only when allowed.
-            // see body-put match above for why both error variants are caught here.
-            Err(object_store::Error::NotSupported { .. } | object_store::Error::NotImplemented { .. }) => {
-                if self.allow_non_atomic_publish {
-                    // operator opted in via `allow_non_atomic_publish` (or a
-                    // compat profile that implies it); skip the per-publish
-                    // warn that mirrors what the config already encodes.
-                    tracing::debug!("s3 backend does not support conditional put; non-atomic manifest swap");
-                    self.backend
-                        .put(&current_path, pointer_body.into())
-                        .await
-                        .map_err(|e| StoreError::Backend(format!("s3 put current: {e}")))?;
-                    Ok(n)
-                } else {
-                    Err(StoreError::Backend(
-                        "s3 backend does not support conditional put; set allow_non_atomic_publish to override".into(),
-                    ))
-                }
-            }
-            Err(object_store::Error::Precondition { .. } | object_store::Error::AlreadyExists { .. }) => Err(
-                StoreError::Transient("manifest pointer changed concurrently; retry publish".into()),
-            ),
-            Err(e) => Err(map_backend_error("s3 put current", e)),
-        }
+        self.inner.publish(manifest).await
     }
 
     async fn current(&self) -> Result<Option<Manifest>, StoreError> {
-        let Some((pointer, _)) = self.read_current().await? else {
-            return Ok(None);
-        };
-        Ok(Some(self.fetch_manifest_body(&pointer).await?))
+        self.inner.current().await
     }
 
     async fn watch(&self) -> Result<BoxStream<'static, Result<Manifest, StoreError>>, StoreError> {
-        struct State {
-            publisher: S3Publisher,
-            last_pointer: Option<String>,
-            // last seen etag of `manifests/current`; powers If-None-Match so
-            // steady-state polls are 304s without bodies.
-            last_etag: Option<String>,
-            sleep_first: bool,
-        }
-        let state = State {
-            publisher: self.clone(),
-            last_pointer: None,
-            last_etag: None,
-            sleep_first: false,
-        };
-        let stream = stream::unfold(state, |mut state| async move {
-            loop {
-                if state.sleep_first {
-                    tokio::time::sleep(state.publisher.poll_interval).await;
-                    state.sleep_first = false;
-                }
-                let res = state.publisher.read_current_if_changed(state.last_etag.clone()).await;
-                match res {
-                    Ok(ReadCurrent::Body { pointer, version }) => {
-                        // refresh etag whether or not pointer text changed; a
-                        // republish under the same vN keeps the etag stable so
-                        // future polls stay cheap.
-                        state.last_etag = version.as_ref().and_then(|v| v.e_tag.clone());
-                        if state.last_pointer.as_deref() != Some(pointer.as_str()) {
-                            match state.publisher.fetch_manifest_body(&pointer).await {
-                                Ok(m) => {
-                                    state.last_pointer = Some(pointer);
-                                    return Some((Ok(m), state));
-                                }
-                                Err(e) => {
-                                    state.sleep_first = true;
-                                    return Some((Err(e), state));
-                                }
-                            }
-                        }
-                    }
-                    Ok(ReadCurrent::NotModified | ReadCurrent::Missing) => {}
-                    Err(e) => {
-                        state.sleep_first = true;
-                        return Some((Err(e), state));
-                    }
-                }
-                tokio::time::sleep(state.publisher.poll_interval).await;
-            }
-        });
-        Ok(Box::pin(stream))
+        self.inner.watch().await
     }
 }

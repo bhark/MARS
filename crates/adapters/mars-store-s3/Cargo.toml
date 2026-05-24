@@ -17,6 +17,7 @@ mars-store     = { workspace = true }
 mars-types     = { workspace = true }
 mars-artifact  = { workspace = true }
 mars-observability = { workspace = true }
+mars-store-objectstore-common = { workspace = true }
 async-trait    = { workspace = true }
 bytes          = { workspace = true }
 tokio          = { workspace = true }
