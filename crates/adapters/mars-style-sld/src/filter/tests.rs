@@ -2,7 +2,10 @@
 
 use super::*;
 
-use crate::ast::{BinaryArith, FunctionCall, Opaque};
+use crate::ast::{
+    BinaryArith, FunctionCall, GmlBox, GmlEnvelope, GmlLineString, GmlLinearRing, GmlPoint, GmlPolygon, GmlRingHolder,
+    Opaque, SpatialOp,
+};
 
 fn lower(xml_filter: &Filter) -> Result<(String, Vec<SldWarning>), SldError> {
     let mut warnings = Vec::new();
@@ -700,22 +703,189 @@ fn arithmetic_wrong_arity_is_malformed() {
     assert!(matches!(lower(&f), Err(SldError::Malformed(_))));
 }
 
+fn bbox_payload() -> SpatialOp {
+    SpatialOp {
+        property_name: Some("geom".into()),
+        gml_box: Some(GmlBox {
+            srs_name: Some("EPSG:4326".into()),
+            coordinates: Some("1,2 3,4".into()),
+        }),
+        ..Default::default()
+    }
+}
+
+fn polygon_payload() -> SpatialOp {
+    SpatialOp {
+        property_name: Some("geom".into()),
+        polygon: Some(GmlPolygon {
+            srs_name: None,
+            outer_boundary_is: None,
+            exterior: Some(GmlRingHolder {
+                linear_ring: Some(GmlLinearRing {
+                    coordinates: Some("0,0 1,0 1,1 0,1 0,0".into()),
+                    pos_list: None,
+                }),
+            }),
+        }),
+        ..Default::default()
+    }
+}
+
 #[test]
-fn spatial_ops_are_unsupported() {
-    let cases: [(FilterExpr, &str); 11] = [
-        (FilterExpr::Bbox(Opaque::default()), "ogc:BBOX"),
-        (FilterExpr::Intersects(Opaque::default()), "ogc:Intersects"),
-        (FilterExpr::Contains(Opaque::default()), "ogc:Contains"),
-        (FilterExpr::Crosses(Opaque::default()), "ogc:Crosses"),
-        (FilterExpr::Disjoint(Opaque::default()), "ogc:Disjoint"),
-        (FilterExpr::Equals(Opaque::default()), "ogc:Equals"),
-        (FilterExpr::Overlaps(Opaque::default()), "ogc:Overlaps"),
-        (FilterExpr::Touches(Opaque::default()), "ogc:Touches"),
-        (FilterExpr::Within(Opaque::default()), "ogc:Within"),
-        (FilterExpr::DWithin(Opaque::default()), "ogc:DWithin"),
-        (FilterExpr::Beyond(Opaque::default()), "ogc:Beyond"),
-    ];
-    for (variant, tag) in cases {
+fn bbox_lowers_to_s_bbox_overlaps_with_envelope_literal() {
+    let f = Filter {
+        expr: FilterExpr::Bbox(bbox_payload()),
+    };
+    let (out, w) = lower(&f).unwrap();
+    assert_eq!(out, "S_BBOX_OVERLAPS(geom, BBOX(1,2,3,4,'EPSG:4326'))");
+    // single warning: the CQL2-required notice. no property-name retarget.
+    assert_eq!(w.len(), 1);
+    assert_eq!(w[0].kind, "spatial-cql2-required");
+}
+
+#[test]
+fn intersects_with_polygon_lowers_to_s_intersects_wkt() {
+    let f = Filter {
+        expr: FilterExpr::Intersects(polygon_payload()),
+    };
+    let (out, w) = lower(&f).unwrap();
+    assert_eq!(out, "S_INTERSECTS(geom, POLYGON((0 0, 1 0, 1 1, 0 1, 0 0)))");
+    assert_eq!(w.len(), 1);
+    assert_eq!(w[0].kind, "spatial-cql2-required");
+}
+
+#[test]
+fn within_with_point_lowers_to_s_within_point() {
+    let payload = SpatialOp {
+        property_name: Some("geom".into()),
+        point: Some(GmlPoint {
+            srs_name: None,
+            coordinates: Some("10.5,55.2".into()),
+            pos: None,
+        }),
+        ..Default::default()
+    };
+    let f = Filter {
+        expr: FilterExpr::Within(payload),
+    };
+    let (out, _) = lower(&f).unwrap();
+    assert_eq!(out, "S_WITHIN(geom, POINT(10.5 55.2))");
+}
+
+#[test]
+fn contains_with_linestring_pos_list_lowers_to_s_contains() {
+    let payload = SpatialOp {
+        property_name: Some("geom".into()),
+        line_string: Some(GmlLineString {
+            srs_name: None,
+            coordinates: None,
+            pos_list: Some("0 0 1 1 2 0".into()),
+        }),
+        ..Default::default()
+    };
+    let f = Filter {
+        expr: FilterExpr::Contains(payload),
+    };
+    let (out, _) = lower(&f).unwrap();
+    assert_eq!(out, "S_CONTAINS(geom, LINESTRING(0 0, 1 1, 2 0))");
+}
+
+#[test]
+fn envelope_lower_upper_corner_lowers_to_bbox() {
+    let payload = SpatialOp {
+        property_name: Some("geom".into()),
+        envelope: Some(GmlEnvelope {
+            srs_name: Some("urn:ogc:def:crs:EPSG::4326".into()),
+            lower_corner: Some("10 55".into()),
+            upper_corner: Some("11 56".into()),
+            coordinates: None,
+        }),
+        ..Default::default()
+    };
+    let f = Filter {
+        expr: FilterExpr::Bbox(payload),
+    };
+    let (out, _) = lower(&f).unwrap();
+    assert_eq!(out, "S_BBOX_OVERLAPS(geom, BBOX(10,55,11,56,'EPSG:4326'))");
+}
+
+#[test]
+fn polygon_outer_boundary_is_2x_form_lowers_same_as_exterior() {
+    let payload = SpatialOp {
+        property_name: Some("geom".into()),
+        polygon: Some(GmlPolygon {
+            srs_name: None,
+            outer_boundary_is: Some(GmlRingHolder {
+                linear_ring: Some(GmlLinearRing {
+                    coordinates: Some("0,0 1,0 1,1 0,1 0,0".into()),
+                    pos_list: None,
+                }),
+            }),
+            exterior: None,
+        }),
+        ..Default::default()
+    };
+    let f = Filter {
+        expr: FilterExpr::Intersects(payload),
+    };
+    let (out, _) = lower(&f).unwrap();
+    assert_eq!(out, "S_INTERSECTS(geom, POLYGON((0 0, 1 0, 1 1, 0 1, 0 0)))");
+}
+
+#[test]
+fn unclosed_polygon_ring_is_malformed() {
+    let payload = SpatialOp {
+        property_name: Some("geom".into()),
+        polygon: Some(GmlPolygon {
+            srs_name: None,
+            outer_boundary_is: None,
+            exterior: Some(GmlRingHolder {
+                linear_ring: Some(GmlLinearRing {
+                    coordinates: Some("0,0 1,0 1,1 0,1".into()),
+                    pos_list: None,
+                }),
+            }),
+        }),
+        ..Default::default()
+    };
+    let f = Filter {
+        expr: FilterExpr::Intersects(payload),
+    };
+    assert!(matches!(lower(&f), Err(SldError::Malformed(_))));
+}
+
+#[test]
+fn spatial_op_with_no_geometry_is_malformed() {
+    let f = Filter {
+        expr: FilterExpr::Intersects(SpatialOp::default()),
+    };
+    assert!(matches!(lower(&f), Err(SldError::Malformed(_))));
+}
+
+#[test]
+fn property_name_not_geom_emits_retarget_warning() {
+    let payload = SpatialOp {
+        property_name: Some("the_geom".into()),
+        gml_box: Some(GmlBox {
+            srs_name: None,
+            coordinates: Some("0,0 1,1".into()),
+        }),
+        ..Default::default()
+    };
+    let f = Filter {
+        expr: FilterExpr::Bbox(payload),
+    };
+    let (_, w) = lower(&f).unwrap();
+    assert!(w.iter().any(|x| x.kind == "spatial-property-name-retargeted"));
+    assert!(w.iter().any(|x| x.kind == "spatial-cql2-required"));
+}
+
+#[test]
+fn dwithin_and_beyond_remain_unsupported() {
+    for (variant, tag) in [
+        (FilterExpr::DWithin(SpatialOp::default()), "ogc:DWithin"),
+        (FilterExpr::Beyond(SpatialOp::default()), "ogc:Beyond"),
+    ] {
         let f = Filter { expr: variant };
         let SldError::Unsupported { what } = lower(&f).unwrap_err() else {
             panic!("expected Unsupported for {tag}");

@@ -12,11 +12,12 @@
 //!   [`SldError::UnsupportedFunction`] with a stable `what` tag so the caller
 //!   can demote to a warning if it wants lenient mode.
 
-use mars_expr::{ArithOp, CmpOp, Expr, Literal, LogicOp};
+use mars_expr::{ArithOp, CmpOp, Expr, GeometryLit, GeometryRef, Literal, LogicOp, SpatialOp as ExprSpatialOp};
 
 use crate::ast::{
-    BetweenOp, BinaryArith, BinaryCmp, Boundary, Filter, FilterExpr, FilterOperand, FunctionCall, LikeOp,
-    LogicOp as AstLogicOp, NotOp, NullOp,
+    BetweenOp, BinaryArith, BinaryCmp, Boundary, Filter, FilterExpr, FilterOperand, FunctionCall, GmlBox, GmlEnvelope,
+    GmlLineString, GmlLinearRing, GmlPoint, GmlPolygon, LikeOp, LogicOp as AstLogicOp, NotOp, NullOp,
+    SpatialOp as AstSpatialOp,
 };
 use crate::error::{SldError, SldWarning};
 
@@ -81,15 +82,15 @@ fn lower_expr(node: &FilterExpr, element_path: &str, warnings: &mut Vec<SldWarni
         FilterExpr::PropertyIsLike(like) => lower_like(like, element_path, warnings),
         FilterExpr::PropertyIsNull(n) => lower_null(n),
         FilterExpr::Function(fc) => lower_function(fc),
-        FilterExpr::Bbox(_) => unsupported("ogc:BBOX"),
-        FilterExpr::Intersects(_) => unsupported("ogc:Intersects"),
-        FilterExpr::Contains(_) => unsupported("ogc:Contains"),
-        FilterExpr::Crosses(_) => unsupported("ogc:Crosses"),
-        FilterExpr::Disjoint(_) => unsupported("ogc:Disjoint"),
-        FilterExpr::Equals(_) => unsupported("ogc:Equals"),
-        FilterExpr::Overlaps(_) => unsupported("ogc:Overlaps"),
-        FilterExpr::Touches(_) => unsupported("ogc:Touches"),
-        FilterExpr::Within(_) => unsupported("ogc:Within"),
+        FilterExpr::Bbox(op) => lower_spatial(SpatialKind::Bbox, op, warnings),
+        FilterExpr::Intersects(op) => lower_spatial(SpatialKind::Intersects, op, warnings),
+        FilterExpr::Contains(op) => lower_spatial(SpatialKind::Contains, op, warnings),
+        FilterExpr::Crosses(op) => lower_spatial(SpatialKind::Crosses, op, warnings),
+        FilterExpr::Disjoint(op) => lower_spatial(SpatialKind::Disjoint, op, warnings),
+        FilterExpr::Equals(op) => lower_spatial(SpatialKind::Equals, op, warnings),
+        FilterExpr::Overlaps(op) => lower_spatial(SpatialKind::Overlaps, op, warnings),
+        FilterExpr::Touches(op) => lower_spatial(SpatialKind::Touches, op, warnings),
+        FilterExpr::Within(op) => lower_spatial(SpatialKind::Within, op, warnings),
         FilterExpr::DWithin(_) => unsupported("ogc:DWithin"),
         FilterExpr::Beyond(_) => unsupported("ogc:Beyond"),
         FilterExpr::FeatureId(_) => unsupported("ogc:FeatureId"),
@@ -402,6 +403,357 @@ fn single_char_attr(raw: Option<&str>, name: &'static str) -> Result<Option<char
 
 fn unsupported(what: &str) -> Result<Expr, SldError> {
     Err(SldError::Unsupported { what: what.to_string() })
+}
+
+#[derive(Debug, Clone, Copy)]
+enum SpatialKind {
+    Bbox,
+    Intersects,
+    Contains,
+    Crosses,
+    Disjoint,
+    Equals,
+    Overlaps,
+    Touches,
+    Within,
+}
+
+impl SpatialKind {
+    fn tag(self) -> &'static str {
+        match self {
+            SpatialKind::Bbox => "ogc:BBOX",
+            SpatialKind::Intersects => "ogc:Intersects",
+            SpatialKind::Contains => "ogc:Contains",
+            SpatialKind::Crosses => "ogc:Crosses",
+            SpatialKind::Disjoint => "ogc:Disjoint",
+            SpatialKind::Equals => "ogc:Equals",
+            SpatialKind::Overlaps => "ogc:Overlaps",
+            SpatialKind::Touches => "ogc:Touches",
+            SpatialKind::Within => "ogc:Within",
+        }
+    }
+
+    // ogc:BBOX is cheaper as the bbox-overlap predicate. all other ops map 1:1.
+    fn expr_op(self) -> ExprSpatialOp {
+        match self {
+            SpatialKind::Bbox => ExprSpatialOp::BBoxOverlaps,
+            SpatialKind::Intersects => ExprSpatialOp::Intersects,
+            SpatialKind::Contains => ExprSpatialOp::Contains,
+            SpatialKind::Crosses => ExprSpatialOp::Crosses,
+            SpatialKind::Disjoint => ExprSpatialOp::Disjoint,
+            SpatialKind::Equals => ExprSpatialOp::Equals,
+            SpatialKind::Overlaps => ExprSpatialOp::Overlaps,
+            SpatialKind::Touches => ExprSpatialOp::Touches,
+            SpatialKind::Within => ExprSpatialOp::Within,
+        }
+    }
+}
+
+// lower an ogc spatial predicate. emits an `Expr::SpatialPred` whose Display
+// form is the CQL2-style `S_FOO(geom, WKT|BBOX(...))` accepted by
+// `mars_expr::cql2::parse_cql2_text`. the standard `mars_expr::parse` used by
+// `mars_config::Class.when` does not yet accept that form; we emit a warning
+// so callers know the resulting `when:` requires the CQL2 parsing seam.
+fn lower_spatial(kind: SpatialKind, op: &AstSpatialOp, warnings: &mut Vec<SldWarning>) -> Result<Expr, SldError> {
+    if op
+        .property_name
+        .as_deref()
+        .map(|n| {
+            let norm = normalize_property_name(n);
+            !norm.is_empty() && !norm.eq_ignore_ascii_case("geom") && !norm.eq_ignore_ascii_case("geometry")
+        })
+        .unwrap_or(false)
+    {
+        // mars-expr's SpatialPred refers to the binding's canonical geometry
+        // attribute; we preserve the author's intent as a warning rather than
+        // silently retargeting an attribute the runtime does not address.
+        warnings.push(SldWarning {
+            kind: "spatial-property-name-retargeted",
+            message: format!(
+                "{}: PropertyName `{}` retargeted to the binding's canonical geometry attribute",
+                kind.tag(),
+                op.property_name.as_deref().unwrap_or("")
+            ),
+            element_path: kind.tag().into(),
+        });
+    }
+
+    let rhs = extract_geometry_lit(kind, op)?;
+    warnings.push(SldWarning {
+        kind: "spatial-cql2-required",
+        message: format!(
+            "{} lowered to CQL2 form; downstream `when:` parsing must use parse_cql2_text",
+            kind.tag()
+        ),
+        element_path: kind.tag().into(),
+    });
+    Ok(Expr::SpatialPred {
+        op: kind.expr_op(),
+        lhs: GeometryRef::AttrGeom,
+        rhs,
+    })
+}
+
+fn extract_geometry_lit(kind: SpatialKind, op: &AstSpatialOp) -> Result<GeometryLit, SldError> {
+    // BBOX prefers the rectangular forms; geometric ops prefer point/line/polygon.
+    // either is acceptable for either kind in practice, so we try in priority
+    // order and accept whichever shape the author supplied.
+    if let Some(b) = op.gml_box.as_ref() {
+        return gml_box_to_lit(b, kind.tag());
+    }
+    if let Some(e) = op.envelope.as_ref() {
+        return gml_envelope_to_lit(e, kind.tag());
+    }
+    if let Some(p) = op.point.as_ref() {
+        return gml_point_to_lit(p, kind.tag()).map(GeometryLit::Wkt);
+    }
+    if let Some(l) = op.line_string.as_ref() {
+        return gml_line_string_to_lit(l, kind.tag()).map(GeometryLit::Wkt);
+    }
+    if let Some(p) = op.polygon.as_ref() {
+        return gml_polygon_to_lit(p, kind.tag()).map(GeometryLit::Wkt);
+    }
+    Err(SldError::Malformed(format!(
+        "{}: missing geometry operand (expected gml:Box/Envelope/Point/LineString/Polygon)",
+        kind.tag()
+    )))
+}
+
+fn gml_box_to_lit(b: &GmlBox, ctx: &str) -> Result<GeometryLit, SldError> {
+    let raw = b
+        .coordinates
+        .as_deref()
+        .ok_or_else(|| SldError::Malformed(format!("{ctx}: gml:Box missing coordinates")))?;
+    let coords = parse_coordinate_list(raw)?;
+    if coords.len() != 2 {
+        return Err(SldError::Malformed(format!(
+            "{ctx}: gml:Box requires exactly two coordinate pairs, got {}",
+            coords.len()
+        )));
+    }
+    Ok(GeometryLit::Bbox {
+        coords: [coords[0][0], coords[0][1], coords[1][0], coords[1][1]],
+        crs: srs_to_crs(b.srs_name.as_deref()),
+    })
+}
+
+fn gml_envelope_to_lit(e: &GmlEnvelope, ctx: &str) -> Result<GeometryLit, SldError> {
+    if let (Some(lo), Some(hi)) = (e.lower_corner.as_deref(), e.upper_corner.as_deref()) {
+        let lo = parse_pos_pair(lo, ctx, "lowerCorner")?;
+        let hi = parse_pos_pair(hi, ctx, "upperCorner")?;
+        return Ok(GeometryLit::Bbox {
+            coords: [lo[0], lo[1], hi[0], hi[1]],
+            crs: srs_to_crs(e.srs_name.as_deref()),
+        });
+    }
+    if let Some(raw) = e.coordinates.as_deref() {
+        let coords = parse_coordinate_list(raw)?;
+        if coords.len() != 2 {
+            return Err(SldError::Malformed(format!(
+                "{ctx}: gml:Envelope coordinates needs two pairs, got {}",
+                coords.len()
+            )));
+        }
+        return Ok(GeometryLit::Bbox {
+            coords: [coords[0][0], coords[0][1], coords[1][0], coords[1][1]],
+            crs: srs_to_crs(e.srs_name.as_deref()),
+        });
+    }
+    Err(SldError::Malformed(format!(
+        "{ctx}: gml:Envelope needs either lowerCorner/upperCorner or coordinates"
+    )))
+}
+
+fn gml_point_to_lit(p: &GmlPoint, ctx: &str) -> Result<String, SldError> {
+    let pair = if let Some(raw) = p.pos.as_deref() {
+        parse_pos_pair(raw, ctx, "pos")?
+    } else if let Some(raw) = p.coordinates.as_deref() {
+        let coords = parse_coordinate_list(raw)?;
+        if coords.len() != 1 {
+            return Err(SldError::Malformed(format!(
+                "{ctx}: gml:Point coordinates needs exactly one pair, got {}",
+                coords.len()
+            )));
+        }
+        coords[0]
+    } else {
+        return Err(SldError::Malformed(format!(
+            "{ctx}: gml:Point missing coordinates or pos"
+        )));
+    };
+    Ok(format!("POINT({} {})", format_f64(pair[0]), format_f64(pair[1])))
+}
+
+fn gml_line_string_to_lit(l: &GmlLineString, ctx: &str) -> Result<String, SldError> {
+    let pairs = read_pos_or_coords(l.pos_list.as_deref(), l.coordinates.as_deref(), ctx, "gml:LineString")?;
+    if pairs.len() < 2 {
+        return Err(SldError::Malformed(format!(
+            "{ctx}: gml:LineString requires at least two coordinate pairs, got {}",
+            pairs.len()
+        )));
+    }
+    Ok(format!("LINESTRING({})", join_wkt_pairs(&pairs)))
+}
+
+fn gml_polygon_to_lit(p: &GmlPolygon, ctx: &str) -> Result<String, SldError> {
+    let ring = p
+        .exterior
+        .as_ref()
+        .or(p.outer_boundary_is.as_ref())
+        .and_then(|h| h.linear_ring.as_ref())
+        .ok_or_else(|| SldError::Malformed(format!("{ctx}: gml:Polygon missing exterior LinearRing")))?;
+    let pairs = ring_to_pairs(ring, ctx)?;
+    if pairs.len() < 4 {
+        return Err(SldError::Malformed(format!(
+            "{ctx}: gml:Polygon exterior ring needs at least 4 pairs, got {}",
+            pairs.len()
+        )));
+    }
+    if pairs.first() != pairs.last() {
+        return Err(SldError::Malformed(format!(
+            "{ctx}: gml:Polygon exterior ring is not closed"
+        )));
+    }
+    Ok(format!("POLYGON(({}))", join_wkt_pairs(&pairs)))
+}
+
+fn ring_to_pairs(r: &GmlLinearRing, ctx: &str) -> Result<Vec<[f64; 2]>, SldError> {
+    read_pos_or_coords(r.pos_list.as_deref(), r.coordinates.as_deref(), ctx, "gml:LinearRing")
+}
+
+fn read_pos_or_coords(
+    pos_list: Option<&str>,
+    coordinates: Option<&str>,
+    ctx: &str,
+    tag: &str,
+) -> Result<Vec<[f64; 2]>, SldError> {
+    if let Some(raw) = pos_list {
+        return parse_pos_list(raw, ctx, tag);
+    }
+    if let Some(raw) = coordinates {
+        return parse_coordinate_list(raw);
+    }
+    Err(SldError::Malformed(format!(
+        "{ctx}: {tag} missing coordinates or posList"
+    )))
+}
+
+// gml:coordinates: pairs separated by whitespace, components by ',' (cs/ts
+// attributes are spec-defined but rare in the wild; we accept the defaults).
+fn parse_coordinate_list(raw: &str) -> Result<Vec<[f64; 2]>, SldError> {
+    let mut out = Vec::new();
+    for tok in raw.split_whitespace() {
+        let mut parts = tok.split(',');
+        let x = parts
+            .next()
+            .ok_or_else(|| SldError::Malformed(format!("gml:coordinates empty token in `{raw}`")))?;
+        let y = parts
+            .next()
+            .ok_or_else(|| SldError::Malformed(format!("gml:coordinates missing y in `{tok}`")))?;
+        // ignore trailing z if present, per spec.
+        let _ = parts.next();
+        if parts.next().is_some() {
+            return Err(SldError::Malformed(format!(
+                "gml:coordinates too many components in `{tok}`"
+            )));
+        }
+        let x: f64 = x
+            .parse()
+            .map_err(|_| SldError::Malformed(format!("gml:coordinates non-numeric x `{x}`")))?;
+        let y: f64 = y
+            .parse()
+            .map_err(|_| SldError::Malformed(format!("gml:coordinates non-numeric y `{y}`")))?;
+        out.push([x, y]);
+    }
+    Ok(out)
+}
+
+// gml:posList: whitespace-separated doubles in pairs (x y x y ...).
+fn parse_pos_list(raw: &str, ctx: &str, tag: &str) -> Result<Vec<[f64; 2]>, SldError> {
+    let nums: Result<Vec<f64>, _> = raw
+        .split_whitespace()
+        .map(|t| {
+            t.parse::<f64>()
+                .map_err(|_| SldError::Malformed(format!("{ctx}: {tag} non-numeric `{t}`")))
+        })
+        .collect();
+    let nums = nums?;
+    if nums.len() % 2 != 0 {
+        return Err(SldError::Malformed(format!(
+            "{ctx}: {tag} odd component count {}",
+            nums.len()
+        )));
+    }
+    Ok(nums.chunks_exact(2).map(|c| [c[0], c[1]]).collect())
+}
+
+fn parse_pos_pair(raw: &str, ctx: &str, tag: &str) -> Result<[f64; 2], SldError> {
+    let pairs = parse_pos_list(raw, ctx, tag)?;
+    if pairs.len() != 1 {
+        return Err(SldError::Malformed(format!(
+            "{ctx}: {tag} expected one coordinate pair, got {}",
+            pairs.len()
+        )));
+    }
+    Ok(pairs[0])
+}
+
+fn join_wkt_pairs(pairs: &[[f64; 2]]) -> String {
+    let mut out = String::new();
+    for (i, p) in pairs.iter().enumerate() {
+        if i > 0 {
+            out.push_str(", ");
+        }
+        out.push_str(&format_f64(p[0]));
+        out.push(' ');
+        out.push_str(&format_f64(p[1]));
+    }
+    out
+}
+
+// emit integral doubles without a trailing `.0` so common BBOX/POINT inputs
+// look natural in the lowered when: string; non-integral values fall back to
+// the default Display.
+fn format_f64(v: f64) -> String {
+    if v.is_finite() && v.fract() == 0.0 && v.abs() < 1e16 {
+        format!("{}", v as i64)
+    } else {
+        format!("{v}")
+    }
+}
+
+// gml srsName forms: full URN (`urn:ogc:def:crs:EPSG::4326`), short URI
+// (`http://www.opengis.net/gml/srs/epsg.xml#4326`), or the authority code
+// directly (`EPSG:4326`). normalise to the `EPSG:<n>` form mars-expr's
+// GeometryLit::Bbox expects; pass anything else through verbatim so adapters
+// keep the author's text.
+fn srs_to_crs(srs: Option<&str>) -> String {
+    let Some(s) = srs.map(str::trim) else {
+        return String::new();
+    };
+    if s.is_empty() {
+        return String::new();
+    }
+    let lower = s.to_ascii_lowercase();
+    if let Some(rest) = lower.strip_prefix("urn:ogc:def:crs:epsg:") {
+        let code = rest.trim_start_matches(':');
+        if !code.is_empty() && code.chars().all(|c| c.is_ascii_digit()) {
+            return format!("EPSG:{code}");
+        }
+    }
+    if let Some(rest) = lower.strip_prefix("urn:x-ogc:def:crs:epsg:") {
+        let code = rest.trim_start_matches(':');
+        if !code.is_empty() && code.chars().all(|c| c.is_ascii_digit()) {
+            return format!("EPSG:{code}");
+        }
+    }
+    if let Some(idx) = s.rfind('#') {
+        let code = &s[idx + 1..];
+        if !code.is_empty() && code.chars().all(|c| c.is_ascii_digit()) {
+            return format!("EPSG:{code}");
+        }
+    }
+    s.to_string()
 }
 
 #[cfg(test)]

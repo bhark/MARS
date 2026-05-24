@@ -301,9 +301,10 @@ pub(crate) struct TextSymbolizer {
     pub graphic: Option<Graphic>,
 }
 
-/// Raster handling is a stub at A1 - children are captured opaquely; A9 emits
-/// `Unsupported` regardless. Keeps the schema honest without committing to a
-/// raster lowering model.
+/// `sld:RasterSymbolizer`. Captures the spec-meaningful raster styling knobs:
+/// `Opacity`, `ChannelSelection`, `ContrastEnhancement`, `ColorMap`. The
+/// remaining children (`OverlapBehavior`, `ShadedRelief`, `ImageOutline`)
+/// stay opaque - lowering warns and drops them.
 #[derive(Debug, Clone, Default, Deserialize)]
 pub(crate) struct RasterSymbolizer {
     #[serde(rename = "Geometry", default)]
@@ -311,17 +312,65 @@ pub(crate) struct RasterSymbolizer {
     #[serde(rename = "Opacity", default)]
     pub opacity: Option<Opaque>,
     #[serde(rename = "ChannelSelection", default)]
-    pub channel_selection: Option<Opaque>,
+    pub channel_selection: Option<ChannelSelection>,
     #[serde(rename = "OverlapBehavior", default)]
     pub overlap_behavior: Option<Opaque>,
     #[serde(rename = "ColorMap", default)]
-    pub color_map: Option<Opaque>,
+    pub color_map: Option<ColorMap>,
     #[serde(rename = "ContrastEnhancement", default)]
-    pub contrast_enhancement: Option<Opaque>,
+    pub contrast_enhancement: Option<ContrastEnhancement>,
     #[serde(rename = "ShadedRelief", default)]
     pub shaded_relief: Option<Opaque>,
     #[serde(rename = "ImageOutline", default)]
     pub image_outline: Option<Opaque>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub(crate) struct ChannelSelection {
+    #[serde(rename = "RedChannel", default)]
+    pub red: Option<SelectedChannel>,
+    #[serde(rename = "GreenChannel", default)]
+    pub green: Option<SelectedChannel>,
+    #[serde(rename = "BlueChannel", default)]
+    pub blue: Option<SelectedChannel>,
+    #[serde(rename = "GrayChannel", default)]
+    pub gray: Option<SelectedChannel>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub(crate) struct SelectedChannel {
+    #[serde(rename = "SourceChannelName", default)]
+    pub source_channel_name: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub(crate) struct ContrastEnhancement {
+    #[serde(rename = "Normalize", default)]
+    pub normalize: Option<Opaque>,
+    #[serde(rename = "Histogram", default)]
+    pub histogram: Option<Opaque>,
+    #[serde(rename = "GammaValue", default)]
+    pub gamma_value: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub(crate) struct ColorMap {
+    #[serde(rename = "@type", default)]
+    pub map_type: Option<String>,
+    #[serde(rename = "ColorMapEntry", default)]
+    pub entries: Vec<ColorMapEntry>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub(crate) struct ColorMapEntry {
+    #[serde(rename = "@color", default)]
+    pub color: Option<String>,
+    #[serde(rename = "@quantity", default)]
+    pub quantity: Option<String>,
+    #[serde(rename = "@opacity", default)]
+    pub opacity: Option<String>,
+    #[serde(rename = "@label", default)]
+    pub label: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -554,23 +603,126 @@ pub(crate) enum FilterExpr {
     PropertyIsBetween(BetweenOp),
     PropertyIsLike(LikeOp),
     PropertyIsNull(NullOp),
-    // unsupported branches; payload is intentionally opaque
     Function(FunctionCall),
+    // spatial predicates carry a structured payload: optional PropertyName,
+    // an inline gml geometry (Point/LineString/Polygon/Box/Envelope), and an
+    // optional ogc:Distance for DWithin/Beyond. lowering walks these and
+    // emits a CQL2-shaped `S_FOO(geom, WKT)` source string.
     #[serde(rename = "BBOX")]
-    Bbox(Opaque),
-    Intersects(Opaque),
-    Contains(Opaque),
-    Crosses(Opaque),
-    Disjoint(Opaque),
-    Equals(Opaque),
-    Overlaps(Opaque),
-    Touches(Opaque),
-    Within(Opaque),
-    DWithin(Opaque),
-    Beyond(Opaque),
+    Bbox(SpatialOp),
+    Intersects(SpatialOp),
+    Contains(SpatialOp),
+    Crosses(SpatialOp),
+    Disjoint(SpatialOp),
+    Equals(SpatialOp),
+    Overlaps(SpatialOp),
+    Touches(SpatialOp),
+    Within(SpatialOp),
+    DWithin(SpatialOp),
+    Beyond(SpatialOp),
+    // id ops carry no useful payload for mars-expr lowering; stay opaque.
     FeatureId(Opaque),
     GmlObjectId(Opaque),
     ResourceId(Opaque),
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub(crate) struct SpatialOp {
+    #[serde(rename = "PropertyName", default)]
+    pub property_name: Option<String>,
+    // gml 1.0 uses <Box>, gml 1.1 uses <Envelope>; both encode an
+    // axis-aligned rectangle for ogc:BBOX (or as the second operand of any
+    // geometric op when the author happens to inline a rectangle).
+    #[serde(rename = "Box", default)]
+    pub gml_box: Option<GmlBox>,
+    #[serde(rename = "Envelope", default)]
+    pub envelope: Option<GmlEnvelope>,
+    #[serde(rename = "Point", default)]
+    pub point: Option<GmlPoint>,
+    #[serde(rename = "LineString", default)]
+    pub line_string: Option<GmlLineString>,
+    #[serde(rename = "Polygon", default)]
+    pub polygon: Option<GmlPolygon>,
+    // ogc:Distance carries a units attribute and a numeric body; only used by
+    // DWithin / Beyond.
+    #[serde(rename = "Distance", default)]
+    pub distance: Option<DistanceValue>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub(crate) struct GmlBox {
+    #[serde(rename = "@srsName", default)]
+    pub srs_name: Option<String>,
+    // gml 1.0 / gml 2.x: <coordinates>x1,y1 x2,y2</coordinates>.
+    #[serde(rename = "coordinates", default)]
+    pub coordinates: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub(crate) struct GmlEnvelope {
+    #[serde(rename = "@srsName", default)]
+    pub srs_name: Option<String>,
+    // gml 3.x: <lowerCorner>x y</lowerCorner><upperCorner>x y</upperCorner>.
+    #[serde(rename = "lowerCorner", default)]
+    pub lower_corner: Option<String>,
+    #[serde(rename = "upperCorner", default)]
+    pub upper_corner: Option<String>,
+    // gml 2.x fallback uses the same <coordinates> shape as gml:Box.
+    #[serde(rename = "coordinates", default)]
+    pub coordinates: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub(crate) struct GmlPoint {
+    #[serde(rename = "@srsName", default)]
+    pub srs_name: Option<String>,
+    #[serde(rename = "coordinates", default)]
+    pub coordinates: Option<String>,
+    #[serde(rename = "pos", default)]
+    pub pos: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub(crate) struct GmlLineString {
+    #[serde(rename = "@srsName", default)]
+    pub srs_name: Option<String>,
+    #[serde(rename = "coordinates", default)]
+    pub coordinates: Option<String>,
+    #[serde(rename = "posList", default)]
+    pub pos_list: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub(crate) struct GmlPolygon {
+    #[serde(rename = "@srsName", default)]
+    pub srs_name: Option<String>,
+    // gml 2.x uses outerBoundaryIs/LinearRing; gml 3.x uses exterior/LinearRing.
+    #[serde(rename = "outerBoundaryIs", default)]
+    pub outer_boundary_is: Option<GmlRingHolder>,
+    #[serde(rename = "exterior", default)]
+    pub exterior: Option<GmlRingHolder>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub(crate) struct GmlRingHolder {
+    #[serde(rename = "LinearRing", default)]
+    pub linear_ring: Option<GmlLinearRing>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub(crate) struct GmlLinearRing {
+    #[serde(rename = "coordinates", default)]
+    pub coordinates: Option<String>,
+    #[serde(rename = "posList", default)]
+    pub pos_list: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub(crate) struct DistanceValue {
+    #[serde(rename = "@units", default)]
+    pub units: Option<String>,
+    #[serde(rename = "$text", default)]
+    pub value: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
