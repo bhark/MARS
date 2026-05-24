@@ -1,34 +1,19 @@
-//! Feature-collection encoders. Both encoders take an iterator of `RowBytes`
-//! and write a complete document streamed against the caller's `Write` sink.
+//! Feature-encoding re-exports from the shared `mars-feature-encode` crate.
 //!
-//! Reprojection is **not** performed here: callers feed `RowBytes` whose
-//! geometry is already in `crs_out`. `mars-proj::transform_wkb` handles the
-//! reprojection upstream when the request CRS differs from the binding's
-//! native CRS.
+//! The GeoJSON + GML 3.2 writers themselves live in `mars-feature-encode` so
+//! that both WFS and OGC API Features can consume one implementation. This
+//! module keeps the historical `mars_wfs::encode::{geojson, gml32}` import
+//! path intact for existing call sites; new code should depend on
+//! `mars-feature-encode` directly.
 
-pub mod geojson;
-pub mod gml32;
-mod wkb;
+pub use mars_feature_encode::EncodeError;
 
-pub use geojson::write_feature_collection_geojson;
-pub use gml32::write_feature_collection_gml32;
-
-/// Errors raised by the encoders.
-#[derive(Debug, thiserror::Error)]
-pub enum EncodeError {
-    /// WKB parsing failed (truncated bytes, unsupported flags, etc.).
-    #[error("WKB parse: {0}")]
-    InvalidWkb(String),
-    /// Output sink error.
-    #[error("io: {0}")]
-    Io(#[from] std::io::Error),
-    /// JSON serialisation error.
-    #[error("json: {0}")]
-    Json(#[from] serde_json::Error),
-    /// XML emit error.
-    #[error("xml: {0}")]
-    Xml(String),
+pub mod geojson {
+    //! GeoJSON FeatureCollection / Feature writer (re-export).
+    pub use mars_feature_encode::geojson::{write_feature, write_feature_collection_geojson};
 }
 
-#[cfg(test)]
-mod tests;
+pub mod gml32 {
+    //! GML 3.2 FeatureCollection writer (re-export).
+    pub use mars_feature_encode::gml32::{write_feature, write_feature_collection_gml32};
+}
