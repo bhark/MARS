@@ -15,6 +15,15 @@ fn fill_with(params: Vec<ParameterValueType>) -> ast::Fill {
     ast::Fill {
         parameters: params,
         graphic_fill: None,
+        vendor_options: Vec::new(),
+    }
+}
+
+fn fill_with_vendor(params: Vec<ParameterValueType>, vendor_options: Vec<ast::VendorOption>) -> ast::Fill {
+    ast::Fill {
+        parameters: params,
+        graphic_fill: None,
+        vendor_options,
     }
 }
 
@@ -316,4 +325,135 @@ fn full_polygon_with_solid_fill_and_stroke_produces_complete_style() {
     assert!(style.stroke_width.is_some());
     assert_eq!(style.opacity, Some(0.8));
     assert!(w.is_empty());
+}
+
+// --- gradient vendor-option lowering ---
+
+fn vendor(name: &str, body: &str) -> ast::VendorOption {
+    ast::VendorOption {
+        name: name.into(),
+        value: body.into(),
+    }
+}
+
+#[test]
+fn linear_gradient_vendor_option_lowers_to_linear_gradient() {
+    let fill = fill_with_vendor(
+        vec![],
+        vec![vendor(
+            "gradient",
+            "linear; start=0,0; end=1,0; stops=0:#ff0000,1:#0000ff",
+        )],
+    );
+    let mut w = Vec::new();
+    let (style, _) = lower_polygon(&polygon(Some(fill), None), &mut w).unwrap();
+    let Some(FillSpec::Literal(FillPaint::LinearGradient { stops, start, end })) = style.fill else {
+        panic!("expected LinearGradient, got {:?}", style.fill);
+    };
+    assert_eq!(start, [0.0, 0.0]);
+    assert_eq!(end, [1.0, 0.0]);
+    assert_eq!(stops.len(), 2);
+    assert_eq!(stops[0].offset, 0.0);
+    assert_eq!(stops[0].colour, Colour::rgb(0xff, 0, 0));
+    assert_eq!(stops[1].offset, 1.0);
+    assert_eq!(stops[1].colour, Colour::rgb(0, 0, 0xff));
+    assert!(w.is_empty(), "unexpected warnings: {w:?}");
+}
+
+#[test]
+fn radial_gradient_vendor_option_lowers_to_radial_gradient() {
+    let fill = fill_with_vendor(
+        vec![],
+        vec![vendor(
+            "gradient",
+            "radial; center=0.5,0.5; radius=0.5; stops=0:#ffffff,0.5:#808080,1:#000000",
+        )],
+    );
+    let mut w = Vec::new();
+    let (style, _) = lower_polygon(&polygon(Some(fill), None), &mut w).unwrap();
+    let Some(FillSpec::Literal(FillPaint::RadialGradient { stops, center, radius })) = style.fill else {
+        panic!("expected RadialGradient");
+    };
+    assert_eq!(center, [0.5, 0.5]);
+    assert_eq!(radius, 0.5);
+    assert_eq!(stops.len(), 3);
+    assert!(w.is_empty());
+}
+
+#[test]
+fn gradient_vendor_option_shadows_solid_css_with_warning() {
+    let fill = fill_with_vendor(
+        vec![css("fill", "#abcdef"), css("fill-opacity", "0.7")],
+        vec![vendor(
+            "gradient",
+            "linear; start=0,0; end=1,1; stops=0:#000000,1:#ffffff",
+        )],
+    );
+    let mut w = Vec::new();
+    let (style, _) = lower_polygon(&polygon(Some(fill), None), &mut w).unwrap();
+    assert!(matches!(
+        style.fill,
+        Some(FillSpec::Literal(FillPaint::LinearGradient { .. }))
+    ));
+    // fill-opacity flows onto Style.opacity even when colour is shadowed.
+    assert_eq!(style.opacity, Some(0.7));
+    assert!(w.iter().any(|x| x.kind == "fill-css-shadowed-by-gradient"));
+}
+
+#[test]
+fn linear_gradient_missing_endpoint_is_malformed() {
+    let fill = fill_with_vendor(
+        vec![],
+        vec![vendor("gradient", "linear; start=0,0; stops=0:#000,1:#fff")],
+    );
+    let mut w = Vec::new();
+    match lower_polygon(&polygon(Some(fill), None), &mut w) {
+        Err(SldError::Malformed(msg)) => assert!(msg.contains("missing `end`"), "msg={msg}"),
+        other => panic!("expected Malformed, got {other:?}"),
+    }
+}
+
+#[test]
+fn radial_gradient_missing_radius_is_malformed() {
+    let fill = fill_with_vendor(
+        vec![],
+        vec![vendor("gradient", "radial; center=0.5,0.5; stops=0:#000,1:#fff")],
+    );
+    let mut w = Vec::new();
+    assert!(matches!(
+        lower_polygon(&polygon(Some(fill), None), &mut w),
+        Err(SldError::Malformed(_))
+    ));
+}
+
+#[test]
+fn gradient_kind_unknown_is_malformed() {
+    let fill = fill_with_vendor(vec![], vec![vendor("gradient", "conic; stops=0:#000,1:#fff")]);
+    let mut w = Vec::new();
+    assert!(matches!(
+        lower_polygon(&polygon(Some(fill), None), &mut w),
+        Err(SldError::Malformed(_))
+    ));
+}
+
+#[test]
+fn gradient_with_single_stop_is_malformed() {
+    let fill = fill_with_vendor(
+        vec![],
+        vec![vendor("gradient", "linear; start=0,0; end=1,0; stops=0:#000")],
+    );
+    let mut w = Vec::new();
+    assert!(matches!(
+        lower_polygon(&polygon(Some(fill), None), &mut w),
+        Err(SldError::Malformed(_))
+    ));
+}
+
+#[test]
+fn unknown_vendor_option_on_fill_is_warned() {
+    let fill = fill_with_vendor(vec![css("fill", "#ff0000")], vec![vendor("shadow", "5px")]);
+    let mut w = Vec::new();
+    let (style, _) = lower_polygon(&polygon(Some(fill), None), &mut w).unwrap();
+    assert!(matches!(style.fill, Some(FillSpec::Literal(FillPaint::Solid(_)))));
+    assert!(w.iter().any(|x| x.kind == "fill-vendor-option-unknown"));
 }

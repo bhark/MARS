@@ -8,7 +8,7 @@
 //! [`crate::lower::line::lower_stroke`] so the SVG-style stroke knobs live
 //! in one place.
 
-use mars_style::{Colour, FillPaint, FillSpec, Style};
+use mars_style::{Colour, FillPaint, FillSpec, GradientStop, Style};
 
 use crate::GeomKindHint;
 use crate::ast;
@@ -88,11 +88,28 @@ pub(crate) fn lower_polygon(
     Ok((style, GeomKindHint::Polygon))
 }
 
-// fill dispatch: GraphicFill (if present) takes precedence over the
-// CssParameter colour, mirroring SLD spec semantics where Graphic-based
-// fills override the solid colour.
+// fill dispatch precedence:
+// 1. VendorOption[name="gradient"] - mars convention for sld gradient fills
+// 2. GraphicFill                   - sld spec graphic-based fill
+// 3. CssParameter fill/fill-opacity - sld spec solid colour
+//
+// gradient wins over both because authors who opt into the vendor extension
+// have explicitly chosen the procedural paint; graphicfill wins over solid
+// per the sld spec.
 fn apply_fill(fill: &ast::Fill, style: &mut Style, warnings: &mut Vec<SldWarning>) -> Result<(), SldError> {
     let (colour, opacity) = extract_fill_paint(fill, warnings)?;
+
+    if let Some(vo) = find_gradient_vendor_option(&fill.vendor_options) {
+        let paint = parse_gradient_vendor_option(&vo.value, warnings)?;
+        style.fill = Some(FillSpec::Literal(paint));
+        if let Some(o) = opacity {
+            style.opacity = Some(o);
+        }
+        warn_unused_fill_companions(colour.is_some(), fill.graphic_fill.is_some(), warnings);
+        warn_other_vendor_options(&fill.vendor_options, warnings);
+        return Ok(());
+    }
+    warn_other_vendor_options(&fill.vendor_options, warnings);
 
     if let Some(gf) = fill.graphic_fill.as_ref() {
         apply_graphic_fill(gf, style, opacity, warnings)?;
@@ -124,6 +141,182 @@ fn apply_fill(fill: &ast::Fill, style: &mut Style, warnings: &mut Vec<SldWarning
         }
     }
     Ok(())
+}
+
+fn find_gradient_vendor_option(vos: &[ast::VendorOption]) -> Option<&ast::VendorOption> {
+    vos.iter().find(|v| v.name.eq_ignore_ascii_case("gradient"))
+}
+
+fn warn_unused_fill_companions(has_solid: bool, has_graphic: bool, warnings: &mut Vec<SldWarning>) {
+    if has_solid {
+        warnings.push(SldWarning {
+            kind: "fill-css-shadowed-by-gradient",
+            message:
+                "PolygonSymbolizer/Fill has both CssParameter colour and gradient VendorOption; CssParameter ignored"
+                    .into(),
+            element_path: "PolygonSymbolizer/Fill".into(),
+        });
+    }
+    if has_graphic {
+        warnings.push(SldWarning {
+            kind: "graphic-fill-shadowed-by-gradient",
+            message: "PolygonSymbolizer/Fill GraphicFill ignored - gradient VendorOption wins".into(),
+            element_path: "PolygonSymbolizer/Fill".into(),
+        });
+    }
+}
+
+fn warn_other_vendor_options(vos: &[ast::VendorOption], warnings: &mut Vec<SldWarning>) {
+    for vo in vos {
+        if vo.name.eq_ignore_ascii_case("gradient") {
+            continue;
+        }
+        warnings.push(SldWarning {
+            kind: "fill-vendor-option-unknown",
+            message: format!("PolygonSymbolizer/Fill/VendorOption[@name=\"{}\"] dropped", vo.name),
+            element_path: "PolygonSymbolizer/Fill/VendorOption".into(),
+        });
+    }
+}
+
+// Parse the body of `<VendorOption name="gradient">...</VendorOption>` into a
+// FillPaint. Grammar:
+//   body      := kind ';' kv (';' kv)*
+//   kind      := "linear" | "radial"
+//   kv        := key '=' value
+//   key       := "start" | "end" | "center" | "radius" | "stops"
+//   start/end/center := "x,y"      (floats, bbox-relative)
+//   radius           := f32        (bbox-relative)
+//   stops            := "off:#rrggbb[aa],off:#rrggbb[aa],..." (>=2 stops)
+//
+// linear requires start+end+stops. radial requires center+radius+stops. unknown
+// keys are warned and dropped so authors can experiment without breaking the
+// parse. validation matches what mars-style's serde de does at config-load.
+fn parse_gradient_vendor_option(body: &str, warnings: &mut Vec<SldWarning>) -> Result<FillPaint, SldError> {
+    let mut tokens = body.split(';').map(str::trim).filter(|t| !t.is_empty());
+    let kind = tokens
+        .next()
+        .ok_or_else(|| SldError::Malformed("PolygonSymbolizer/Fill/VendorOption[gradient]: empty body".into()))?;
+
+    let mut start: Option<[f32; 2]> = None;
+    let mut end: Option<[f32; 2]> = None;
+    let mut center: Option<[f32; 2]> = None;
+    let mut radius: Option<f32> = None;
+    let mut stops: Option<Vec<GradientStop>> = None;
+
+    for kv in tokens {
+        let Some((k, v)) = kv.split_once('=') else {
+            return Err(SldError::Malformed(format!(
+                "PolygonSymbolizer/Fill/VendorOption[gradient]: expected key=value in `{kv}`"
+            )));
+        };
+        let key = k.trim();
+        let val = v.trim();
+        match key.to_ascii_lowercase().as_str() {
+            "start" => start = Some(parse_pair_f32(val, "start")?),
+            "end" => end = Some(parse_pair_f32(val, "end")?),
+            "center" => center = Some(parse_pair_f32(val, "center")?),
+            "radius" => {
+                radius = Some(val.parse::<f32>().map_err(|_| {
+                    SldError::Malformed(format!(
+                        "PolygonSymbolizer/Fill/VendorOption[gradient]: radius `{val}` not numeric"
+                    ))
+                })?)
+            }
+            "stops" => stops = Some(parse_stops(val)?),
+            _ => warnings.push(SldWarning {
+                kind: "gradient-vendor-option-key-unknown",
+                message: format!("VendorOption[gradient] key `{key}` dropped"),
+                element_path: "PolygonSymbolizer/Fill/VendorOption".into(),
+            }),
+        }
+    }
+
+    let stops = stops
+        .ok_or_else(|| SldError::Malformed("PolygonSymbolizer/Fill/VendorOption[gradient]: missing `stops`".into()))?;
+    if stops.len() < 2 {
+        return Err(SldError::Malformed(
+            "PolygonSymbolizer/Fill/VendorOption[gradient]: at least two stops are required".into(),
+        ));
+    }
+
+    match kind.to_ascii_lowercase().as_str() {
+        "linear" => {
+            let start = start.ok_or_else(|| {
+                SldError::Malformed("PolygonSymbolizer/Fill/VendorOption[linear gradient]: missing `start`".into())
+            })?;
+            let end = end.ok_or_else(|| {
+                SldError::Malformed("PolygonSymbolizer/Fill/VendorOption[linear gradient]: missing `end`".into())
+            })?;
+            if center.is_some() || radius.is_some() {
+                warnings.push(SldWarning {
+                    kind: "gradient-vendor-option-irrelevant-key",
+                    message: "VendorOption[linear gradient] ignored center/radius keys".into(),
+                    element_path: "PolygonSymbolizer/Fill/VendorOption".into(),
+                });
+            }
+            Ok(FillPaint::LinearGradient { stops, start, end })
+        }
+        "radial" => {
+            let center = center.ok_or_else(|| {
+                SldError::Malformed("PolygonSymbolizer/Fill/VendorOption[radial gradient]: missing `center`".into())
+            })?;
+            let radius = radius.ok_or_else(|| {
+                SldError::Malformed("PolygonSymbolizer/Fill/VendorOption[radial gradient]: missing `radius`".into())
+            })?;
+            if start.is_some() || end.is_some() {
+                warnings.push(SldWarning {
+                    kind: "gradient-vendor-option-irrelevant-key",
+                    message: "VendorOption[radial gradient] ignored start/end keys".into(),
+                    element_path: "PolygonSymbolizer/Fill/VendorOption".into(),
+                });
+            }
+            Ok(FillPaint::RadialGradient { stops, center, radius })
+        }
+        other => Err(SldError::Malformed(format!(
+            "PolygonSymbolizer/Fill/VendorOption[gradient]: unknown kind `{other}` (expected linear|radial)"
+        ))),
+    }
+}
+
+fn parse_pair_f32(raw: &str, key: &str) -> Result<[f32; 2], SldError> {
+    let mut parts = raw.split(',').map(str::trim);
+    let x = parts
+        .next()
+        .ok_or_else(|| SldError::Malformed(format!("VendorOption[gradient] `{key}` empty")))?;
+    let y = parts
+        .next()
+        .ok_or_else(|| SldError::Malformed(format!("VendorOption[gradient] `{key}` requires `x,y`")))?;
+    if parts.next().is_some() {
+        return Err(SldError::Malformed(format!(
+            "VendorOption[gradient] `{key}` has too many components in `{raw}`"
+        )));
+    }
+    let x: f32 = x
+        .parse()
+        .map_err(|_| SldError::Malformed(format!("VendorOption[gradient] `{key}` non-numeric x `{x}`")))?;
+    let y: f32 = y
+        .parse()
+        .map_err(|_| SldError::Malformed(format!("VendorOption[gradient] `{key}` non-numeric y `{y}`")))?;
+    Ok([x, y])
+}
+
+fn parse_stops(raw: &str) -> Result<Vec<GradientStop>, SldError> {
+    let mut out = Vec::new();
+    for stop in raw.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+        let Some((off, hex)) = stop.split_once(':') else {
+            return Err(SldError::Malformed(format!(
+                "VendorOption[gradient] stop `{stop}` expected `offset:#rrggbb[aa]`"
+            )));
+        };
+        let offset: f32 = off
+            .trim()
+            .parse()
+            .map_err(|_| SldError::Malformed(format!("VendorOption[gradient] stop offset `{off}` non-numeric")))?;
+        let colour = parse_colour(hex.trim())?;
+        out.push(GradientStop { offset, colour });
+    }
+    Ok(out)
 }
 
 fn extract_fill_paint(

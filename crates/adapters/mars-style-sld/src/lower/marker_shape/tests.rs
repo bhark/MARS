@@ -193,6 +193,7 @@ fn hatch_falls_back_to_fill_colour_when_stroke_absent() {
     let fill = ast::Fill {
         parameters: vec![css("fill", "#ff0000")],
         graphic_fill: None,
+        vendor_options: Vec::new(),
     };
     let mut w = Vec::new();
     let g = graphic_with(ast::GraphicSource::Mark(Box::new(mark_with(
@@ -211,6 +212,7 @@ fn mark_fill_and_stroke_plumb_through_marker_bits() {
     let fill = ast::Fill {
         parameters: vec![css("fill", "#112233")],
         graphic_fill: None,
+        vendor_options: Vec::new(),
     };
     let stroke = ast::Stroke {
         parameters: vec![css("stroke", "#445566"), css("stroke-width", "1.5")],

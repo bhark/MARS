@@ -57,6 +57,7 @@ fn circle_marker_with_fill_and_stroke_mirrors_onto_style() {
     let fill = ast::Fill {
         parameters: vec![css("fill", "#ff0000")],
         graphic_fill: None,
+        vendor_options: Vec::new(),
     };
     let stroke = ast::Stroke {
         parameters: vec![css("stroke", "#000000"), css("stroke-width", "1.5")],

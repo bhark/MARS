@@ -395,6 +395,10 @@ pub(crate) struct Fill {
     pub parameters: Vec<ParameterValueType>,
     #[serde(rename = "GraphicFill", default)]
     pub graphic_fill: Option<GraphicFill>,
+    // SLD/SE has no first-class gradient symbolizer; MARS carries gradients
+    // via a vendor-option convention documented in bin/mars-import-sld/.
+    #[serde(rename = "VendorOption", default)]
+    pub vendor_options: Vec<VendorOption>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]

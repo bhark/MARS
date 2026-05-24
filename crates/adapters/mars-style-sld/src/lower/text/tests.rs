@@ -152,6 +152,7 @@ fn halo_radius_and_fill() {
             fill: Some(ast::Fill {
                 parameters: vec![css("fill", "#ffffff"), css("fill-opacity", "0.8")],
                 graphic_fill: None,
+                vendor_options: Vec::new(),
             }),
         }),
         ..ast::TextSymbolizer::default()
@@ -366,6 +367,7 @@ fn fill_solid_with_opacity() {
         fill: Some(ast::Fill {
             parameters: vec![css("fill", "#112233"), css("fill-opacity", "0.5")],
             graphic_fill: None,
+            vendor_options: Vec::new(),
         }),
         ..ast::TextSymbolizer::default()
     };
