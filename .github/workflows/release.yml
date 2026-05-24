@@ -19,21 +19,31 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # single source of truth for the release target/runner matrix; both
+  # build-binaries and the packaging jobs consume targets via needs (the
+  # only matrix-eligible context shared across jobs).
+  matrix-setup:
+    name: matrix setup
+    runs-on: ubuntu-latest
+    outputs:
+      targets: ${{ steps.set.outputs.targets }}
+    steps:
+      - id: set
+        run: |
+          echo 'targets=[{"target":"x86_64-unknown-linux-gnu","runner":"ubuntu-22.04"},{"target":"aarch64-unknown-linux-gnu","runner":"ubuntu-22.04-arm"}]' >> "$GITHUB_OUTPUT"
+
   # build the release binaries up front, exactly once, and upload them as
   # an artifact. downstream jobs (verify-e2e, binary, container) pull from
   # the artifact instead of re-compiling. ubuntu-22.04 pins glibc to 2.35
   # so the binaries load on distroless/cc-debian12 (glibc 2.36).
   build-binaries:
     name: build binaries (${{ matrix.target }})
+    needs: matrix-setup
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - target: x86_64-unknown-linux-gnu
-            runner: ubuntu-22.04
-          - target: aarch64-unknown-linux-gnu
-            runner: ubuntu-22.04-arm
+        include: ${{ fromJSON(needs.matrix-setup.outputs.targets) }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v6
@@ -102,13 +112,17 @@ jobs:
 
   binary:
     name: package binaries (${{ matrix.target }})
-    needs: [build-binaries, verify-ci, verify-e2e, verify-bench]
+    needs: [matrix-setup, build-binaries, verify-ci, verify-e2e, verify-bench]
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - target: x86_64-unknown-linux-gnu
+        # share the canonical target list with build-binaries; aarch64 is
+        # excluded from packaging here and re-enabled in a follow-up ticket.
+        include: ${{ fromJSON(needs.matrix-setup.outputs.targets) }}
+        exclude:
+          - target: aarch64-unknown-linux-gnu
+            runner: ubuntu-22.04-arm
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
