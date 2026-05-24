@@ -13,6 +13,7 @@
     "containerSecurityContext",
     "serviceAccount",
     "rbac",
+    "operator",
     "metrics",
     "health",
     "log",
@@ -127,6 +128,14 @@
       "required": ["create"],
       "properties": {
         "create": { "type": "boolean" }
+      }
+    },
+    "operator": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["scope"],
+      "properties": {
+        "scope": { "type": "string", "enum": ["cluster", "namespace"] }
       }
     },
     "metrics": {

@@ -45,6 +45,17 @@ pub(crate) struct Cli {
     #[arg(long, env = "MARS_OPERATOR_NAMESPACE", default_value = "mars-system")]
     pub(crate) namespace: String,
 
+    /// Scope the MarsService watch and child reconcile to a single namespace.
+    /// When unset (default), the operator watches every namespace and uses a
+    /// ClusterRole. When set, the operator uses `Api::namespaced` for the
+    /// MarsService controller and its children, and the chart binds a Role
+    /// (one operator install per tenant namespace). The cluster-scoped
+    /// `MarsServiceCluster` controller is disabled in namespace mode; the
+    /// cluster catalogs must be provisioned out-of-band by an operator with
+    /// cluster-wide permissions, or pre-staged by an admin.
+    #[arg(long, env = "MARS_OPERATOR_WATCH_NAMESPACE")]
+    pub(crate) watch_namespace: Option<String>,
+
     /// Log level (e.g. info, debug). Accepts standard `RUST_LOG`-style filters.
     #[arg(long, env = "MARS_OPERATOR_LOG_LEVEL", default_value = "info")]
     pub(crate) log_level: String,
@@ -64,6 +75,7 @@ pub(crate) struct Cli {
 }
 
 #[derive(Debug, Subcommand)]
+#[allow(clippy::enum_variant_names)]
 pub(crate) enum Command {
     /// Print the MarsService CRD to stdout as YAML.
     PrintCrd {
@@ -77,4 +89,11 @@ pub(crate) enum Command {
     /// Print the operator ClusterRole (Helm template) to stdout as YAML.
     #[command(name = "print-clusterrole")]
     PrintClusterRole,
+    /// Print the operator namespace-scoped Role (Helm template) to stdout
+    /// as YAML. Used by `operator.scope: namespace` chart installs.
+    #[command(name = "print-role")]
+    PrintRole,
 }
+
+#[cfg(test)]
+mod tests;

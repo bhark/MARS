@@ -29,6 +29,9 @@ spec:
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           args:
             - "--namespace={{ .Release.Namespace }}"
+            {{- if eq .Values.operator.scope "namespace" }}
+            - "--watch-namespace={{ .Release.Namespace }}"
+            {{- end }}
             - "--metrics-addr=0.0.0.0:{{ .Values.metrics.port }}"
             - "--health-addr=0.0.0.0:{{ .Values.health.port }}"
             - "--leader-elect={{ gt (int .Values.replicaCount) 1 }}"

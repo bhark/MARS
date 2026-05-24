@@ -46,6 +46,7 @@ fn main() -> Result<()> {
             preserve_unknown_fields,
         }) => return crd::spec::print_crd(preserve_unknown_fields),
         Some(Command::PrintClusterRole) => return clusterrole::print_clusterrole(),
+        Some(Command::PrintRole) => return clusterrole::print_role(),
         None => {}
     }
 

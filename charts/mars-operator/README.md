@@ -2,8 +2,19 @@
 
 A Kubernetes operator that reconciles `MarsService` custom resources into a
 ConfigMap, the compiler/runtime Deployments, their PVCs, and the runtime
-Service. One CR = one logical MARS service in a namespace. Operator scope is
-cluster-wide; CRs are namespaced.
+Service. One CR = one logical MARS service in a namespace.
+
+The operator supports two install scopes via `operator.scope`:
+
+- `cluster` (default): one operator install watches every namespace and binds
+  a ClusterRole + ClusterRoleBinding. The cluster-scoped `MarsServiceCluster`
+  catalog controller runs alongside the MarsService controller.
+- `namespace`: one operator install per tenant namespace. The operator binds
+  a Role + RoleBinding scoped to the Helm release namespace; the
+  `MarsServiceCluster` controller is disabled (a Role cannot grant
+  cluster-scoped reads), so catalogs must be pre-staged by an admin or by a
+  sibling cluster-scoped operator. Install the chart once per tenant
+  namespace.
 
 ## What this chart installs
 

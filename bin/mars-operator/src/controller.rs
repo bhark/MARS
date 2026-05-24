@@ -85,13 +85,23 @@ pub(crate) async fn run(cli: Cli) -> Result<()> {
         operator_namespace: cli.namespace.clone(),
     });
 
-    let crs: Api<MarsService> = Api::all(client.clone());
-    let cms: Api<ConfigMap> = Api::all(client.clone());
-    let deps: Api<Deployment> = Api::all(client.clone());
-    let svcs: Api<Service> = Api::all(client.clone());
-    let pvcs: Api<PersistentVolumeClaim> = Api::all(client.clone());
-    let jobs: Api<Job> = Api::all(client.clone());
-    let sas: Api<ServiceAccount> = Api::all(client.clone());
+    // namespace-scoped mode binds every MarsService-side API to a single
+    // tenant namespace, matching the chart's Role/RoleBinding install. The
+    // cluster-scoped MarsServiceCluster controller is skipped further down
+    // since a Role cannot grant cluster-scoped reads.
+    let watch_ns = cli.watch_namespace.as_deref();
+    if let Some(ns) = watch_ns {
+        info!(namespace = %ns, "watch scope: namespace");
+    } else {
+        info!("watch scope: cluster-wide");
+    }
+    let crs: Api<MarsService> = scoped_api(&client, watch_ns);
+    let cms: Api<ConfigMap> = scoped_api(&client, watch_ns);
+    let deps: Api<Deployment> = scoped_api(&client, watch_ns);
+    let svcs: Api<Service> = scoped_api(&client, watch_ns);
+    let pvcs: Api<PersistentVolumeClaim> = scoped_api(&client, watch_ns);
+    let jobs: Api<Job> = scoped_api(&client, watch_ns);
+    let sas: Api<ServiceAccount> = scoped_api(&client, watch_ns);
 
     let trigger_stream =
         ReceiverStream::new(trigger_rx).map(|t| ObjectRef::<MarsService>::new(&t.name).within(&t.namespace));
@@ -113,64 +123,97 @@ pub(crate) async fn run(cli: Cli) -> Result<()> {
             }
         });
 
-    // fan-in: cluster status flips wake every MarsService that references
-    // the affected cluster, so the bootstrap gate converges without waiting
-    // for the 30s requeue. blocking list per cluster event is acceptable at
-    // the cluster-status-change rate; a reflector::Store for MarsService
-    // would be marginally cleaner but Controller::store() exposes only the
-    // primary store and maintaining a sibling reflector is out of scope.
-    let cluster_fanout = {
-        let client = client.clone();
-        tokio::spawn(async move {
-            cluster_watch_fanout(client, cluster_trigger_tx).await;
-        })
+    // cluster-scoped MarsServiceCluster catalog reconcile + fan-out cannot
+    // run under a Role; in namespace-scoped mode we drop them and assume
+    // the catalogs are pre-staged by an admin or a sibling cluster-wide
+    // operator. otherwise mount the cluster reconciler alongside.
+    let cluster_machinery = if watch_ns.is_some() {
+        warn!(
+            "watch-namespace set: skipping MarsServiceCluster controller and cluster fan-out (catalogs must be pre-staged)"
+        );
+        drop(cluster_trigger_tx);
+        drop(cluster_ctx);
+        None
+    } else {
+        let cluster_fanout = {
+            let client = client.clone();
+            tokio::spawn(async move {
+                cluster_watch_fanout(client, cluster_trigger_tx).await;
+            })
+        };
+        let cluster_crs: Api<MarsServiceCluster> = Api::all(client.clone());
+        let cluster_cms: Api<ConfigMap> = Api::namespaced(client.clone(), &cli.namespace);
+        let cluster_jobs: Api<Job> = Api::namespaced(client.clone(), &cli.namespace);
+        let cluster_controller = Controller::new(cluster_crs, WatcherConfig::default())
+            .owns(cluster_cms, WatcherConfig::default())
+            .owns(cluster_jobs, WatcherConfig::default())
+            .shutdown_on_signal()
+            .run(
+                cluster_reconcile::reconcile,
+                cluster_reconcile::error_policy,
+                cluster_ctx,
+            )
+            .for_each(|res| async move {
+                match res {
+                    Ok((obj, _)) => info!(name = %obj.name, "reconciled MarsServiceCluster"),
+                    Err(e) => error!(error = %e, "MarsServiceCluster reconcile loop error"),
+                }
+            });
+        Some((cluster_controller, cluster_fanout))
     };
 
-    // cluster-scoped reconciler: owns one bootstrap Job per
-    // sourcesCatalog[].bootstrap entry. shares the kube client with the
-    // MarsService controller; runs concurrently.
-    let cluster_crs: Api<MarsServiceCluster> = Api::all(client.clone());
-    let cluster_cms: Api<ConfigMap> = Api::namespaced(client.clone(), &cli.namespace);
-    let cluster_jobs: Api<Job> = Api::namespaced(client.clone(), &cli.namespace);
-    let cluster_controller = Controller::new(cluster_crs, WatcherConfig::default())
-        .owns(cluster_cms, WatcherConfig::default())
-        .owns(cluster_jobs, WatcherConfig::default())
-        .shutdown_on_signal()
-        .run(
-            cluster_reconcile::reconcile,
-            cluster_reconcile::error_policy,
-            cluster_ctx,
-        )
-        .for_each(|res| async move {
-            match res {
-                Ok((obj, _)) => info!(name = %obj.name, "reconciled MarsServiceCluster"),
-                Err(e) => error!(error = %e, "MarsServiceCluster reconcile loop error"),
+    match cluster_machinery {
+        Some((cluster_controller, cluster_fanout)) => {
+            tokio::select! {
+                _ = controller => {
+                    info!("MarsService controller exited");
+                }
+                _ = cluster_controller => {
+                    info!("MarsServiceCluster controller exited");
+                }
+                _ = cluster_fanout => {
+                    info!("MarsServiceCluster fan-out watcher exited");
+                }
+                _ = metrics_serve => {
+                    info!("metrics server exited");
+                }
+                _ = wait_for_lease_loss(lease_rx) => {
+                    // exit so the kubelet restarts us and re-enters acquisition;
+                    // matches client-go / controller-runtime convention and avoids
+                    // a multi-leader window from a half-shut-down replica.
+                    error!("lost leader lease; exiting");
+                    std::process::exit(1);
+                }
             }
-        });
-
-    tokio::select! {
-        _ = controller => {
-            info!("MarsService controller exited");
         }
-        _ = cluster_controller => {
-            info!("MarsServiceCluster controller exited");
-        }
-        _ = cluster_fanout => {
-            info!("MarsServiceCluster fan-out watcher exited");
-        }
-        _ = metrics_serve => {
-            info!("metrics server exited");
-        }
-        _ = wait_for_lease_loss(lease_rx) => {
-            // exit so the kubelet restarts us and re-enters acquisition;
-            // matches client-go / controller-runtime convention and avoids
-            // a multi-leader window from a half-shut-down replica.
-            error!("lost leader lease; exiting");
-            std::process::exit(1);
+        None => {
+            tokio::select! {
+                _ = controller => {
+                    info!("MarsService controller exited");
+                }
+                _ = metrics_serve => {
+                    info!("metrics server exited");
+                }
+                _ = wait_for_lease_loss(lease_rx) => {
+                    error!("lost leader lease; exiting");
+                    std::process::exit(1);
+                }
+            }
         }
     }
 
     Ok(())
+}
+
+fn scoped_api<K>(client: &Client, watch_ns: Option<&str>) -> Api<K>
+where
+    K: kube::Resource<Scope = k8s_openapi::NamespaceResourceScope>,
+    <K as kube::Resource>::DynamicType: Default,
+{
+    match watch_ns {
+        Some(ns) => Api::namespaced(client.clone(), ns),
+        None => Api::all(client.clone()),
+    }
 }
 
 /// Watch `MarsServiceCluster` and, for every applied event, find every

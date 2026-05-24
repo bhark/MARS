@@ -70,6 +70,15 @@ rbac:
   # Set false if installing into a cluster that pre-provisions the ClusterRole.
   create: true
 
+# Operator watch scope. `cluster` (default) watches every namespace and
+# binds a ClusterRole + ClusterRoleBinding. `namespace` watches only the
+# Helm release namespace and binds a Role + RoleBinding; install one
+# operator per tenant namespace. The cluster-scoped MarsServiceCluster
+# controller is only active in cluster scope; under namespace scope the
+# catalogs must be pre-staged out of band.
+operator:
+  scope: cluster
+
 # Operator HTTP endpoints.
 metrics:
   enabled: true
