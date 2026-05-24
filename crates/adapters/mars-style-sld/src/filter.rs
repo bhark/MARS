@@ -462,10 +462,9 @@ impl SpatialKind {
 }
 
 // lower an ogc spatial predicate. emits an `Expr::SpatialPred` whose Display
-// form is the CQL2-style `S_FOO(geom, WKT|BBOX(...))` accepted by
-// `mars_expr::cql2::parse_cql2_text`. the standard `mars_expr::parse` used by
-// `mars_config::Class.when` does not yet accept that form; we emit a warning
-// so callers know the resulting `when:` requires the CQL2 parsing seam.
+// form is the CQL2-style `S_FOO(geom, WKT|BBOX(...))`; `mars_expr::parse`
+// accepts this form natively, so downstream `when:` parsing requires no
+// special routing.
 fn lower_spatial(kind: SpatialKind, op: &AstSpatialOp, warnings: &mut Vec<SldWarning>) -> Result<Expr, SldError> {
     if op
         .property_name
@@ -491,14 +490,6 @@ fn lower_spatial(kind: SpatialKind, op: &AstSpatialOp, warnings: &mut Vec<SldWar
     }
 
     let rhs = extract_geometry_lit(kind, op)?;
-    warnings.push(SldWarning {
-        kind: "spatial-cql2-required",
-        message: format!(
-            "{} lowered to CQL2 form; downstream `when:` parsing must use parse_cql2_text",
-            kind.tag()
-        ),
-        element_path: kind.tag().into(),
-    });
     Ok(Expr::SpatialPred {
         op: kind.expr_op(),
         lhs: GeometryRef::AttrGeom,

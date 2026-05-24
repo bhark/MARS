@@ -1046,6 +1046,56 @@ fn spatial_pred_accepts_centroid_call_ast() {
 }
 
 #[test]
+fn parse_accepts_cql2_spatial_call_intersects_with_bbox() {
+    // native `parse` now delegates spatial-call syntax to the cql2 parser,
+    // so a bare `S_INTERSECTS(...)` in a when: string works without routing
+    // through the cql2 seam.
+    let e = parse("S_INTERSECTS(geom, BBOX(0, 0, 1, 1))").unwrap();
+    match e {
+        Expr::SpatialPred {
+            op: crate::SpatialOp::Intersects,
+            rhs: crate::GeomExpr::Lit(crate::GeometryLit::Bbox { coords, .. }),
+            ..
+        } => assert_eq!(coords, [0.0, 0.0, 1.0, 1.0]),
+        other => panic!("expected SpatialPred Intersects, got {other:?}"),
+    }
+}
+
+#[test]
+fn parse_accepts_cql2_spatial_call_within_with_wkt() {
+    let e = parse("S_WITHIN(geom, POLYGON((0 0, 1 0, 1 1, 0 1, 0 0)))").unwrap();
+    match e {
+        Expr::SpatialPred {
+            op: crate::SpatialOp::Within,
+            rhs: crate::GeomExpr::Lit(crate::GeometryLit::Wkt(s)),
+            ..
+        } => assert!(s.starts_with("POLYGON"), "wkt: {s}"),
+        other => panic!("expected SpatialPred Within, got {other:?}"),
+    }
+}
+
+#[test]
+fn parse_spatial_call_inside_logical_expression() {
+    // spatial predicates compose with the rest of the grammar.
+    let e = parse("status = 'active' AND S_INTERSECTS(geom, BBOX(0, 0, 1, 1))").unwrap();
+    match e {
+        Expr::Logic { op: LogicOp::And, args } => {
+            assert_eq!(args.len(), 2);
+            assert!(matches!(args[1], Expr::SpatialPred { .. }));
+        }
+        other => panic!("expected AND, got {other:?}"),
+    }
+}
+
+#[test]
+fn parse_rejects_spatial_call_without_close_paren() {
+    assert!(matches!(
+        parse("S_INTERSECTS(geom, BBOX(0, 0, 1, 1)"),
+        Err(ExprError::Parse(_))
+    ));
+}
+
+#[test]
 fn eval_temporal_predicate_is_not_implemented() {
     let e = Expr::TemporalPred {
         op: crate::TemporalOp::TDuring,

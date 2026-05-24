@@ -39,7 +39,7 @@ pub(crate) fn parse(input: &str) -> Result<Expr, ExprError> {
     }
     let toks = tokenize(input)?;
     let end_pos = input.len();
-    let mut p = Parser::new(toks, end_pos);
+    let mut p = Parser::new(toks, end_pos, input);
     let expr = p.parse_or()?;
     if !p.at_end() {
         return Err(parse_err(p.pos(), "trailing tokens after expression"));

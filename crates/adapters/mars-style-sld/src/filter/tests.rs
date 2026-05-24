@@ -779,9 +779,9 @@ fn bbox_lowers_to_s_bbox_overlaps_with_envelope_literal() {
     };
     let (out, w) = lower(&f).unwrap();
     assert_eq!(out, "S_BBOX_OVERLAPS(geom, BBOX(1,2,3,4,'EPSG:4326'))");
-    // single warning: the CQL2-required notice. no property-name retarget.
-    assert_eq!(w.len(), 1);
-    assert_eq!(w[0].kind, "spatial-cql2-required");
+    // mars-expr's native parser accepts spatial calls directly now, so no
+    // routing warning is emitted.
+    assert!(w.is_empty(), "expected no warnings, got {w:?}");
 }
 
 #[test]
@@ -791,8 +791,19 @@ fn intersects_with_polygon_lowers_to_s_intersects_wkt() {
     };
     let (out, w) = lower(&f).unwrap();
     assert_eq!(out, "S_INTERSECTS(geom, POLYGON((0 0, 1 0, 1 1, 0 1, 0 0)))");
-    assert_eq!(w.len(), 1);
-    assert_eq!(w[0].kind, "spatial-cql2-required");
+    assert!(w.is_empty(), "expected no warnings, got {w:?}");
+}
+
+#[test]
+fn lowered_spatial_predicate_round_trips_through_mars_expr_parse() {
+    // the whole point of removing the spatial-cql2-required warning: the
+    // lowered when: string parses cleanly via `mars_expr::parse`, no special
+    // routing required.
+    let f = Filter {
+        expr: FilterExpr::Intersects(polygon_payload()),
+    };
+    let (out, _) = lower(&f).unwrap();
+    mars_expr::parse(&out).expect("mars-expr native parser must accept lowered spatial predicate");
 }
 
 #[test]
@@ -918,7 +929,6 @@ fn property_name_not_geom_emits_retarget_warning() {
     };
     let (_, w) = lower(&f).unwrap();
     assert!(w.iter().any(|x| x.kind == "spatial-property-name-retargeted"));
-    assert!(w.iter().any(|x| x.kind == "spatial-cql2-required"));
 }
 
 #[test]

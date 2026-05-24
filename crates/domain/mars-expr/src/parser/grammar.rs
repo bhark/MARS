@@ -16,6 +16,20 @@ fn tok_to_cmp(t: &Tok) -> Option<CmpOp> {
     }
 }
 
+fn is_spatial_kw(name: &str) -> bool {
+    matches!(
+        name.to_ascii_uppercase().as_str(),
+        "S_INTERSECTS"
+            | "S_WITHIN"
+            | "S_CONTAINS"
+            | "S_DISJOINT"
+            | "S_TOUCHES"
+            | "S_CROSSES"
+            | "S_OVERLAPS"
+            | "S_EQUALS"
+    )
+}
+
 /// `=`/`!=` against `NULL` is silently always-NULL in SQL - never matches.
 /// reject at parse time and steer authors to `IS NULL` / `IS NOT NULL`.
 fn reject_null_compare(lhs: &Expr, rhs: &Expr, op: CmpOp) -> Result<(), ExprError> {
@@ -27,20 +41,22 @@ fn reject_null_compare(lhs: &Expr, rhs: &Expr, op: CmpOp) -> Result<(), ExprErro
     Ok(())
 }
 
-pub(super) struct Parser {
+pub(super) struct Parser<'a> {
     toks: Vec<Spanned>,
     i: usize,
     end_pos: usize,
     depth: u32,
+    source: &'a str,
 }
 
-impl Parser {
-    pub(super) fn new(toks: Vec<Spanned>, end_pos: usize) -> Self {
+impl<'a> Parser<'a> {
+    pub(super) fn new(toks: Vec<Spanned>, end_pos: usize, source: &'a str) -> Self {
         Self {
             toks,
             i: 0,
             end_pos,
             depth: 0,
+            source,
         }
     }
 
@@ -274,6 +290,50 @@ impl Parser {
         }
     }
 
+    // delegate spatial-call parsing to the cql2 sub-parser by slicing the
+    // source from the spatial keyword through its matching `)`. keeps the
+    // spatial grammar single-sourced in `crate::cql2`.
+    fn parse_spatial_call_via_cql2(&mut self, start_pos: usize) -> Result<Expr, ExprError> {
+        let end = self.find_matching_close(start_pos)?;
+        let slice = &self.source[start_pos..=end];
+        // advance our cursor past the consumed tokens.
+        while self.i < self.toks.len() && self.toks[self.i].pos <= end {
+            self.i += 1;
+        }
+        crate::cql2::parse_cql2_text(slice)
+    }
+
+    // walk the token stream from `start_pos` to find the byte offset of the `)`
+    // that closes the spatial call. token positions are byte offsets into the
+    // source string; nested parens nest one level (e.g. POLYGON((...))).
+    fn find_matching_close(&self, start_pos: usize) -> Result<usize, ExprError> {
+        let first =
+            self.toks.iter().position(|s| s.pos == start_pos).ok_or_else(|| {
+                ExprError::Parse(format!("spatial call start position {start_pos} not in token stream"))
+            })?;
+        // first token is the ident; second is the opening LParen.
+        let lparen_idx = first + 1;
+        if self.toks.get(lparen_idx).map(|s| &s.tok) != Some(&Tok::LParen) {
+            return Err(parse_err(start_pos, "expected '(' after spatial function name"));
+        }
+        let mut depth = 1u32;
+        let mut i = lparen_idx + 1;
+        while i < self.toks.len() {
+            match &self.toks[i].tok {
+                Tok::LParen => depth += 1,
+                Tok::RParen => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return Ok(self.toks[i].pos);
+                    }
+                }
+                _ => {}
+            }
+            i += 1;
+        }
+        Err(parse_err(self.end_pos, "unterminated spatial call"))
+    }
+
     fn parse_call(&mut self, name: &str, pos: usize) -> Result<Expr, ExprError> {
         self.expect(&Tok::LParen, "'(' to open call")?;
         let mut args = Vec::new();
@@ -404,6 +464,13 @@ impl Parser {
                 Ok(e)
             }
             Some(Tok::Ident(name)) => {
+                // delegate cql2-style spatial call syntax (`S_INTERSECTS(geom, ...)`)
+                // to the shared cql2 parser. unifies grammar so authors can write
+                // spatial predicates inside any `when:` without routing through
+                // the cql2 parsing seam.
+                if is_spatial_kw(&name) && matches!(self.toks.get(self.i + 1).map(|s| &s.tok), Some(Tok::LParen)) {
+                    return self.parse_spatial_call_via_cql2(pos);
+                }
                 self.bump();
                 if matches!(self.peek(), Some(Tok::LParen)) {
                     return self.parse_call(&name, pos);
