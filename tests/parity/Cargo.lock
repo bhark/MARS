@@ -1988,7 +1988,9 @@ dependencies = [
  "mars-source-postgres",
  "mars-source-vectorfile",
  "mars-store",
+ "mars-store-azure",
  "mars-store-fs",
+ "mars-store-gcs",
  "mars-store-s3",
  "mars-style",
  "mars-text",
@@ -2014,6 +2016,7 @@ dependencies = [
  "mars-style",
  "mars-types",
  "parking_lot",
+ "rayon",
  "tempfile",
  "thiserror 2.0.18",
  "tokio",
@@ -2282,6 +2285,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "mars-store-azure"
+version = "0.0.0-dev"
+dependencies = [
+ "async-trait",
+ "bytes",
+ "futures-core",
+ "futures-util",
+ "mars-artifact",
+ "mars-observability",
+ "mars-store",
+ "mars-types",
+ "object_store",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "mars-store-fs"
 version = "0.0.0-dev"
 dependencies = [
@@ -2303,6 +2324,41 @@ dependencies = [
 ]
 
 [[package]]
+name = "mars-store-gcs"
+version = "0.0.0-dev"
+dependencies = [
+ "async-trait",
+ "bytes",
+ "futures-core",
+ "futures-util",
+ "mars-artifact",
+ "mars-observability",
+ "mars-store",
+ "mars-store-objectstore-common",
+ "mars-types",
+ "object_store",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "mars-store-objectstore-common"
+version = "0.0.0-dev"
+dependencies = [
+ "async-trait",
+ "bytes",
+ "futures-core",
+ "futures-util",
+ "mars-store",
+ "mars-types",
+ "object_store",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "mars-store-s3"
 version = "0.0.0-dev"
 dependencies = [
@@ -2313,6 +2369,7 @@ dependencies = [
  "mars-artifact",
  "mars-observability",
  "mars-store",
+ "mars-store-objectstore-common",
  "mars-types",
  "object_store",
  "serde_json",
@@ -2354,7 +2411,9 @@ name = "mars-text"
 version = "0.0.0-dev"
 dependencies = [
  "fontdb",
+ "hashlink 0.11.0",
  "mars-style",
+ "parking_lot",
  "rustybuzz",
  "thiserror 2.0.18",
  "tiny-skia",
