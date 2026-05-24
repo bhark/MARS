@@ -51,7 +51,7 @@ fn make_features(n: usize) -> Vec<FeatureGeom> {
             let mut ring = Vec::with_capacity(ring_len + 1);
             for v in 0..ring_len {
                 let theta = (v as f64) * std::f64::consts::TAU / (ring_len as f64);
-                ring.push((cx + theta.cos() * 0.5, cy + theta.sin() * 0.5));
+                ring.push([cx + theta.cos() * 0.5, cy + theta.sin() * 0.5]);
             }
             ring.push(ring[0]);
             FeatureGeom {
@@ -161,15 +161,15 @@ fn fallback_style() -> Arc<ResolvedStyle> {
 const CANVAS_W: u32 = 512;
 const CANVAS_H: u32 = 512;
 
-fn world_to_pixel(c: (f64, f64), v: Bbox) -> (f32, f32) {
-    let nx = (c.0 - v.min_x) / v.width();
-    let ny = (c.1 - v.min_y) / v.height();
+fn world_to_pixel(c: [f64; 2], v: Bbox) -> (f32, f32) {
+    let nx = (c[0] - v.min_x) / v.width();
+    let ny = (c[1] - v.min_y) / v.height();
     let px = nx * f64::from(CANVAS_W);
     let py = (1.0 - ny) * f64::from(CANVAS_H);
     (px as f32, py as f32)
 }
 
-fn polygon_to_drawop(rings: &[Vec<(f64, f64)>], v: Bbox, style: Arc<ResolvedStyle>) -> DrawOp {
+fn polygon_to_drawop(rings: &[Vec<[f64; 2]>], v: Bbox, style: Arc<ResolvedStyle>) -> DrawOp {
     let subpaths = rings
         .iter()
         .map(|r| Subpath {
@@ -294,9 +294,9 @@ fn project_geom(g: &GeomKind, t: &mars_proj::Transformer) -> GeomKind {
         GeomKind::Polygon(rings) => {
             let mut out = Vec::with_capacity(rings.len());
             for ring in rings {
-                let mut buf: Vec<[f64; 2]> = ring.iter().map(|&(x, y)| [x, y]).collect();
+                let mut buf: Vec<[f64; 2]> = ring.clone();
                 t.transform_points(&mut buf).unwrap();
-                out.push(buf.into_iter().map(|p| (p[0], p[1])).collect());
+                out.push(buf);
             }
             GeomKind::Polygon(out)
         }
