@@ -118,17 +118,20 @@ if [[ "${SKIP_BUILD}" != "1" ]]; then
   # libproj would otherwise create a dynamic dep the runtime image lacks.
   PKG_CONFIG_LIBDIR= PKG_CONFIG_PATH= cargo build --release --locked \
     -p mars -p mars-operator
-  # slim Dockerfile expects the binary alongside it in the context (release.yml
-  # does the same dance in its `images` job). repo's bin/ already holds crate
-  # sources, so stage into target/e2e-ctx to avoid path collisions.
+  # slim Dockerfile expects the binary at linux/${TARGETARCH}/${BIN} so the
+  # same image build works under buildx multi-platform (release.yml). repo's
+  # bin/ already holds crate sources, so stage into target/e2e-ctx to avoid
+  # path collisions. e2e only runs on the host arch (kind nodes inherit it),
+  # so we stage a single platform subdir matching `docker version`'s arch.
   CTX="${ROOT}/target/e2e-ctx"
   rm -rf "${CTX}"
-  mkdir -p "${CTX}"
-  cp "${ROOT}/target/release/mars" "${ROOT}/target/release/mars-operator" "${CTX}/"
+  HOST_ARCH="$(docker version -f '{{.Server.Arch}}')"
+  mkdir -p "${CTX}/linux/${HOST_ARCH}"
+  cp "${ROOT}/target/release/mars" "${ROOT}/target/release/mars-operator" "${CTX}/linux/${HOST_ARCH}/"
   cp "${ROOT}/Dockerfile" "${CTX}/Dockerfile"
   log "building mars + mars-operator images at ${MARS_TAG}"
-  docker build --build-arg BIN=mars          -t "${MARS_IMAGE}"     "${CTX}"
-  docker build --build-arg BIN=mars-operator -t "${OPERATOR_IMAGE}" "${CTX}"
+  docker build --build-arg BIN=mars          --build-arg TARGETARCH="${HOST_ARCH}" -t "${MARS_IMAGE}"     "${CTX}"
+  docker build --build-arg BIN=mars-operator --build-arg TARGETARCH="${HOST_ARCH}" -t "${OPERATOR_IMAGE}" "${CTX}"
 fi
 
 if ! kind get clusters | grep -qx "${CLUSTER}"; then
