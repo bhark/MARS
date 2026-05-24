@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# MARS pre-push hook. install with: ./scripts/install-git-hooks.sh
+#
+# delegates to scripts/check-prepush.sh, which runs the deterministic CI
+# gates that don't need docker. bypass in emergencies with `git push
+# --no-verify`.
+set -e
+exec "$(git rev-parse --show-toplevel)/scripts/check-prepush.sh"
