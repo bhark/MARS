@@ -5,13 +5,41 @@ import mars "github.com/forn/mars-schema:mars_schema"
 
 render: mars.#RenderDefinition & {
   interfaces: {
+    ogc_features: {
+      count_default: 1000
+      count_matched: false
+      declared_crs: []
+      enabled: false
+      formats: [
+        "application/geo+json",
+        "application/gml+xml;version=3.2",
+        "text/html",
+      ]
+      html: true
+      items_cache_max_age_seconds: 60
+      max_features: 10000
+      metadata_cache_max_age_seconds: 300
+    }
+    wfs: {
+      count_default: 1000
+      declared_crs: []
+      enabled: false
+      formats: [
+        "application/geo+json",
+        "application/gml+xml;version=3.2",
+      ]
+      max_features: 10000
+      versions: [
+        "2.0.0",
+      ]
+    }
     wms: {
       enabled: true
-      prefer_webp_when_accepted: false
       formats: [
         "image/png",
         "image/jpeg",
       ]
+      prefer_webp_when_accepted: false
       versions: [
         "1.3.0",
       ]
