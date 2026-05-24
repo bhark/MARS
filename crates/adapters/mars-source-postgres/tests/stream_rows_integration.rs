@@ -7,7 +7,7 @@
 use std::collections::BTreeSet;
 
 use futures_util::StreamExt;
-use mars_source::{Source, SourceBinding, SourceCollectionId};
+use mars_source::{FeatureId, Source, SourceBinding, SourceCollectionId};
 use mars_source_postgres::{PgConfig, PgSource};
 use mars_types::CrsCode;
 use rand::distr::{Alphanumeric, SampleString};
@@ -84,21 +84,21 @@ async fn stream_rows_yields_every_row() {
     .unwrap();
 
     let mut stream = src.stream_rows(&binding).await.unwrap();
-    let mut seen_ids: BTreeSet<u64> = BTreeSet::new();
+    let mut seen_ids: BTreeSet<i64> = BTreeSet::new();
     while let Some(item) = stream.next().await {
         let row = item.unwrap();
-        assert!(
-            seen_ids.insert(row.feature_id),
-            "duplicate feature_id {}",
-            row.feature_id
-        );
-        assert!(!row.geometry.is_empty(), "empty wkb for {}", row.feature_id);
+        let id = match row.feature_id {
+            FeatureId::I64(v) => v,
+            ref other => panic!("expected I64 feature id, got {other:?}"),
+        };
+        assert!(seen_ids.insert(id), "duplicate feature_id {id}");
+        assert!(!row.geometry.is_empty(), "empty wkb for {id}");
         assert_eq!(row.attributes.len(), 1);
         assert_eq!(row.attributes[0].0, "name");
     }
     assert_eq!(seen_ids.len(), ROW_COUNT as usize);
     assert_eq!(*seen_ids.first().unwrap(), 0);
-    assert_eq!(*seen_ids.last().unwrap(), (ROW_COUNT - 1) as u64);
+    assert_eq!(*seen_ids.last().unwrap(), ROW_COUNT - 1);
 }
 
 #[tokio::test]
@@ -156,10 +156,15 @@ async fn stream_rows_skips_null_geom_rows() {
     .unwrap();
 
     let mut stream = src.stream_rows(&binding).await.unwrap();
-    let mut seen_ids: BTreeSet<u64> = BTreeSet::new();
+    let mut seen_ids: BTreeSet<i64> = BTreeSet::new();
     while let Some(item) = stream.next().await {
         let row = item.unwrap();
-        seen_ids.insert(row.feature_id);
+        match row.feature_id {
+            FeatureId::I64(v) => {
+                seen_ids.insert(v);
+            }
+            other => panic!("expected I64 feature id, got {other:?}"),
+        }
     }
-    assert_eq!(seen_ids, BTreeSet::from([1u64, 3u64]));
+    assert_eq!(seen_ids, BTreeSet::from([1_i64, 3]));
 }

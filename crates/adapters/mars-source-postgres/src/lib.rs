@@ -18,8 +18,8 @@ use async_trait::async_trait;
 use deadpool_postgres::{Hook, HookError, Pool, Runtime};
 use futures_core::stream::BoxStream;
 use mars_source::{
-    AttrSchema, BindingHealth, ChangeFeed, ChangeSubscription, CompileSession, FeatureId, RowBytes, Source,
-    SourceBinding, SourceError,
+    AttrSchema, BindingHealth, ChangeFeed, ChangeSubscription, CompileSession, FeatureId, FeatureIdKind, RowBytes,
+    Source, SourceBinding, SourceError,
 };
 use tokio_postgres::NoTls;
 
@@ -305,21 +305,7 @@ impl Source for PgSource {
         binding: &'a SourceBinding,
         ids: &'a [FeatureId],
     ) -> Result<BoxStream<'a, Result<RowBytes, SourceError>>, SourceError> {
-        // commit 9 will widen the adapter to uuid/text ids; for now reject
-        // non-integer variants instead of silently dropping them.
-        let mut i64_ids: Vec<i64> = Vec::with_capacity(ids.len());
-        for id in ids {
-            match id {
-                FeatureId::I64(v) => i64_ids.push(*v),
-                FeatureId::Uuid(_) | FeatureId::String(_) => {
-                    return Err(SourceError::backend_msg(
-                        "stream_rows_by_id",
-                        "non-integer feature ids not yet supported by postgres adapter",
-                    ));
-                }
-            }
-        }
-        fetch::stream_rows_by_id(self.pool_for(binding)?, binding.clone(), i64_ids).await
+        fetch::stream_rows_by_id(self.pool_for(binding)?, binding.clone(), ids.to_vec()).await
     }
 
     async fn stream_feature_ids<'a>(
@@ -388,6 +374,11 @@ impl Source for PgSource {
     async fn introspect_attribute_schemas(&self, binding: &SourceBinding) -> Result<Vec<AttrSchema>, SourceError> {
         let pool = self.pool_for(binding)?;
         fetch::introspect_attribute_schemas(&pool, binding).await
+    }
+
+    async fn introspect_feature_id_kind(&self, binding: &SourceBinding) -> Result<FeatureIdKind, SourceError> {
+        let pool = self.pool_for(binding)?;
+        fetch::introspect_feature_id_kind(&pool, binding).await
     }
 }
 

@@ -6,7 +6,7 @@
 use std::collections::BTreeSet;
 
 use futures_util::StreamExt;
-use mars_source::{Source, SourceBinding, SourceCollectionId};
+use mars_source::{FeatureId, Source, SourceBinding, SourceCollectionId};
 use mars_source_postgres::{PgConfig, PgSource};
 use mars_types::CrsCode;
 use rand::distr::{Alphanumeric, SampleString};
@@ -78,15 +78,20 @@ async fn stream_rows_by_id_yields_matching_rows() {
     )
     .unwrap();
 
-    let ids = [7_i64, 3, 18, 3, 99];
+    let ids: Vec<FeatureId> = [7_i64, 3, 18, 3, 99].into_iter().map(FeatureId::I64).collect();
     let mut stream = src.stream_rows_by_id(&binding, &ids).await.unwrap();
-    let mut seen_ids: BTreeSet<u64> = BTreeSet::new();
+    let mut seen_ids: BTreeSet<i64> = BTreeSet::new();
     while let Some(item) = stream.next().await {
         let row = item.unwrap();
         assert!(!row.geometry.is_empty(), "empty wkb for {}", row.feature_id);
         assert_eq!(row.attributes.len(), 1);
-        seen_ids.insert(row.feature_id);
+        match row.feature_id {
+            FeatureId::I64(v) => {
+                seen_ids.insert(v);
+            }
+            other => panic!("expected I64 feature id, got {other:?}"),
+        }
     }
 
-    assert_eq!(seen_ids, BTreeSet::from([3, 7, 18]));
+    assert_eq!(seen_ids, BTreeSet::from([3_i64, 7, 18]));
 }

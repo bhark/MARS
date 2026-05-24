@@ -10,7 +10,7 @@
 use std::collections::BTreeSet;
 
 use futures_util::StreamExt;
-use mars_source::{Source, SourceBinding, SourceCollectionId};
+use mars_source::{FeatureId, Source, SourceBinding, SourceCollectionId};
 use mars_source_postgres::{PgConfig, PgSource};
 use mars_types::CrsCode;
 use rand::distr::{Alphanumeric, SampleString};
@@ -112,23 +112,29 @@ async fn sql_binding_compile_session_streams_pass1_and_pass2() {
         let mut stream = session.stream_geometry_summary().await.unwrap();
         while let Some(item) = stream.next().await {
             let row = item.unwrap();
-            assert!(pass1_ids.insert(row.feature_id));
+            match row.feature_id {
+                FeatureId::I64(v) => assert!(pass1_ids.insert(v)),
+                other => panic!("expected I64 feature id, got {other:?}"),
+            }
         }
     }
     assert_eq!(pass1_ids.len(), (ROW_COUNT * 2) as usize);
 
-    let mut pass2_ids: BTreeSet<u64> = BTreeSet::new();
+    let mut pass2_ids: BTreeSet<i64> = BTreeSet::new();
     {
         let mut stream = session.stream_rows().await.unwrap();
         while let Some(item) = stream.next().await {
             let row = item.unwrap();
-            assert!(pass2_ids.insert(row.feature_id));
+            match row.feature_id {
+                FeatureId::I64(v) => assert!(pass2_ids.insert(v)),
+                other => panic!("expected I64 feature id, got {other:?}"),
+            }
             assert!(!row.geometry.is_empty());
         }
     }
     assert_eq!(pass2_ids.len(), (ROW_COUNT * 2) as usize);
     for id in &pass1_ids {
-        assert!(pass2_ids.contains(&(*id as u64)));
+        assert!(pass2_ids.contains(id));
     }
 
     session.commit().await.unwrap();

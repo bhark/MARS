@@ -87,7 +87,7 @@ async fn compile_one(
     governor: &MemoryGovernor,
     disk_governor: &DiskGovernor,
 ) -> Result<BindingOutput, CompilerError> {
-    let port_binding = PortBinding::new(
+    let port_binding_seed = PortBinding::new(
         SourceCollectionId::new(binding_plan.binding_id.as_str()),
         binding_plan.source_table.clone(),
         binding_plan.geometry_field.clone(),
@@ -107,16 +107,23 @@ async fn compile_one(
     let source = deps.source_for(binding_plan)?;
     // introspect once per compile session; adapters with real type info
     // populate typed hints, the default impl falls back to the binding's
-    // own (typically Unknown) schemas.
+    // own (typically Unknown) schemas. the id-kind probe runs first so the
+    // session's id-array binding gets the right pg type from the start.
+    let feature_id_kind = source.introspect_feature_id_kind(&port_binding_seed).await?;
+    let port_binding = port_binding_seed.with_feature_id_kind(feature_id_kind);
     let attribute_schemas = source.introspect_attribute_schemas(&port_binding).await?;
     let mut session = source.open_compile_session(&port_binding).await?;
+    let resolved_plan = BindingPlan {
+        feature_id_kind,
+        ..binding_plan.clone()
+    };
     let work = async {
         let page_plan =
-            page_plan::compute_page_plan(session.as_mut(), binding_plan, plan_budget_bytes, spill_dir).await?;
+            page_plan::compute_page_plan(session.as_mut(), &resolved_plan, plan_budget_bytes, spill_dir).await?;
         render::rebuild_binding_from_plan(
             deps,
             bootstrap,
-            binding_plan,
+            &resolved_plan,
             &page_plan,
             session.as_mut(),
             attribute_schemas,

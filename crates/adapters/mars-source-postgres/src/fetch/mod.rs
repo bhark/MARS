@@ -6,7 +6,7 @@
 use deadpool_postgres::Pool;
 use futures_core::stream::BoxStream;
 use futures_util::StreamExt;
-use mars_source::{FeatureId, RowBytes, SourceBinding, SourceError};
+use mars_source::{FeatureId, FeatureIdKind, RowBytes, SourceBinding, SourceError};
 use tokio_postgres::types::ToSql;
 
 mod decode;
@@ -16,10 +16,13 @@ mod sql_build;
 mod tests;
 
 #[allow(unused_imports)]
-pub(crate) use decode::{decode_dim_tuple, decode_row_pub, introspect_attribute_schemas, pg_udt_name_to_hint};
+pub(crate) use decode::{
+    decode_dim_tuple, decode_row_pub, introspect_attribute_schemas, introspect_feature_id_kind, pg_udt_name_to_hint,
+    read_feature_id,
+};
 pub(crate) use sql_build::{append_binding_filter, append_dim_select, build_full_table_query};
 
-use decode::{decode_row, read_int};
+use decode::decode_row;
 use sql_build::{build_feature_ids_only_query, build_feature_ids_query};
 
 const PG_ID_BATCH: usize = 16_384;
@@ -80,7 +83,7 @@ pub(crate) async fn stream_rows(
 pub(crate) async fn stream_rows_by_id(
     pool: Pool,
     binding: SourceBinding,
-    ids: Vec<i64>,
+    ids: Vec<FeatureId>,
 ) -> Result<BoxStream<'static, Result<RowBytes, SourceError>>, SourceError> {
     let (sql, filter_params) = build_feature_ids_query(&binding)?;
     let (tx, rx) = tokio::sync::mpsc::channel::<Result<RowBytes, SourceError>>(64);
@@ -90,6 +93,14 @@ pub(crate) async fn stream_rows_by_id(
         let stream = futures_util::stream::unfold(rx, |mut rx| async move { rx.recv().await.map(|item| (item, rx)) });
         return Ok(Box::pin(stream));
     }
+
+    // collapse the heterogeneous id vec into a homogeneous typed array
+    // matching the binding's discriminator up front so the spawned task
+    // never has to mix bindings.
+    let id_array = match build_id_array(binding.feature_id_kind, &ids) {
+        Ok(a) => a,
+        Err(e) => return Err(e),
+    };
 
     tokio::spawn(async move {
         let send_err = |e: SourceError, tx: &tokio::sync::mpsc::Sender<_>| {
@@ -107,11 +118,12 @@ pub(crate) async fn stream_rows_by_id(
             }
         };
 
-        for chunk in ids.chunks(PG_ID_BATCH) {
-            let chunk_ids = chunk.to_vec();
-            // $1 = id array, $2.. = binding filter params (if any).
+        let chunks = id_array.chunks(PG_ID_BATCH);
+        for chunk in chunks {
+            // $1 = id array, $2.. = binding filter params (if any). bound
+            // borrows chunk for the duration of the query_raw call.
             let mut bound: Vec<&(dyn ToSql + Sync)> = Vec::with_capacity(1 + filter_params.len());
-            bound.push(&chunk_ids);
+            chunk.push_to(&mut bound);
             for p in &filter_params {
                 bound.push(p);
             }
@@ -137,6 +149,91 @@ pub(crate) async fn stream_rows_by_id(
 
     let stream = futures_util::stream::unfold(rx, |mut rx| async move { rx.recv().await.map(|item| (item, rx)) });
     Ok(Box::pin(stream))
+}
+
+/// Homogeneous typed id array bound as `$1` to the feature-ids SELECT.
+/// Each variant binds the matching SQL array element type so pg can
+/// pick up the relevant index without an implicit cast.
+enum IdArray {
+    I64(Vec<i64>),
+    Uuid(Vec<uuid::Uuid>),
+    String(Vec<String>),
+}
+
+impl IdArray {
+    fn chunks(&self, n: usize) -> Vec<IdArrayChunk<'_>> {
+        match self {
+            Self::I64(v) => v.chunks(n).map(IdArrayChunk::I64).collect(),
+            Self::Uuid(v) => v.chunks(n).map(IdArrayChunk::Uuid).collect(),
+            Self::String(v) => v.chunks(n).map(IdArrayChunk::String).collect(),
+        }
+    }
+}
+
+enum IdArrayChunk<'a> {
+    I64(&'a [i64]),
+    Uuid(&'a [uuid::Uuid]),
+    String(&'a [String]),
+}
+
+impl<'a> IdArrayChunk<'a> {
+    fn push_to(&'a self, out: &mut Vec<&'a (dyn ToSql + Sync)>) {
+        match self {
+            Self::I64(s) => out.push(s),
+            Self::Uuid(s) => out.push(s),
+            Self::String(s) => out.push(s),
+        }
+    }
+}
+
+fn build_id_array(kind: FeatureIdKind, ids: &[FeatureId]) -> Result<IdArray, SourceError> {
+    match kind {
+        FeatureIdKind::I64 => {
+            let mut out = Vec::with_capacity(ids.len());
+            for id in ids {
+                match id {
+                    FeatureId::I64(v) => out.push(*v),
+                    other => {
+                        return Err(SourceError::backend_msg(
+                            "stream_rows_by_id",
+                            format!("expected i64 feature id for binding, got {other:?}"),
+                        ));
+                    }
+                }
+            }
+            Ok(IdArray::I64(out))
+        }
+        FeatureIdKind::Uuid => {
+            let mut out = Vec::with_capacity(ids.len());
+            for id in ids {
+                match id {
+                    FeatureId::Uuid(u) => out.push(*u),
+                    other => {
+                        return Err(SourceError::backend_msg(
+                            "stream_rows_by_id",
+                            format!("expected uuid feature id for binding, got {other:?}"),
+                        ));
+                    }
+                }
+            }
+            Ok(IdArray::Uuid(out))
+        }
+        FeatureIdKind::String => {
+            let mut out = Vec::with_capacity(ids.len());
+            for id in ids {
+                match id {
+                    FeatureId::String(s) => out.push(s.clone()),
+                    other => {
+                        return Err(SourceError::backend_msg(
+                            "stream_rows_by_id",
+                            format!("expected string feature id for binding, got {other:?}"),
+                        ));
+                    }
+                }
+            }
+            Ok(IdArray::String(out))
+        }
+    }
 }
 
 /// stream every feature id from `binding`'s table; used by the periodic
@@ -173,8 +270,8 @@ pub(crate) async fn stream_feature_ids(
         tokio::pin!(row_stream);
         while let Some(item) = row_stream.next().await {
             let decoded = match item {
-                Ok(row) => match read_int(&row, 0) {
-                    Ok(Some(id)) => Ok(FeatureId::I64(id)),
+                Ok(row) => match read_feature_id(&row, 0) {
+                    Ok(Some(id)) => Ok(id),
                     Ok(None) => Err(SourceError::backend_msg(
                         "stream_feature_ids",
                         "feature id column is NULL",

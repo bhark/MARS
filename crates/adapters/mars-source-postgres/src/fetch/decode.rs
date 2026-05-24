@@ -1,8 +1,8 @@
 use bytes::Bytes;
 use deadpool_postgres::Pool;
 use mars_source::{
-    AttrSchema, AttrTypeHint, AttrValue, BucketProjection, DimensionTuple, DimensionValue, FeatureId, RowBytes,
-    SourceBinding, SourceError, SourceRowKey,
+    AttrSchema, AttrTypeHint, AttrValue, BucketProjection, DimensionTuple, DimensionValue, FeatureId, FeatureIdKind,
+    RowBytes, SourceBinding, SourceError, SourceRowKey,
 };
 use tokio_postgres::types::Type;
 
@@ -19,9 +19,8 @@ pub(super) fn decode_row(row: &tokio_postgres::Row, binding: &SourceBinding) -> 
     // one column per dimension projection (in declared order). NULL ids
     // would silently coerce to 0 in some pg type paths; reject them up front
     // so a row with no id can never collide with a real feature_id of zero.
-    let id_signed: i64 =
-        read_int(row, 0)?.ok_or_else(|| SourceError::backend_msg("decode_row", "feature id column is NULL"))?;
-    let feature_id = FeatureId::I64(id_signed);
+    let feature_id =
+        read_feature_id(row, 0)?.ok_or_else(|| SourceError::backend_msg("decode_row", "feature id column is NULL"))?;
 
     let wkb: Vec<u8> = row
         .try_get::<_, Vec<u8>>(1)
@@ -98,23 +97,33 @@ pub(crate) fn decode_dim_tuple(
     DimensionTuple::from_pairs(pairs).map_err(|e| SourceError::backend_msg("decode_dim_tuple", format!("tuple: {e}")))
 }
 
-/// read a signed integer id column accepting INT2/INT4/INT8. returns Ok(None)
-/// when the column is SQL NULL so the caller can decide whether NULL is valid;
-/// for feature ids it is not.
-pub(super) fn read_int(row: &tokio_postgres::Row, idx: usize) -> Result<Option<i64>, SourceError> {
+/// read a feature id column. branches on the column's pg type so int /
+/// uuid / text variants land as the matching [`FeatureId`]. returns
+/// `Ok(None)` when the column is SQL NULL; callers that consider NULL
+/// invalid (every snapshot / change-feed path) lift that into an error.
+pub(crate) fn read_feature_id(row: &tokio_postgres::Row, idx: usize) -> Result<Option<FeatureId>, SourceError> {
     let col_ty = row.columns()[idx].type_();
     let v = match *col_ty {
         Type::INT2 => row
             .try_get::<_, Option<i16>>(idx)
             .map_err(|e| SourceError::backend("decode_i2", e))?
-            .map(i64::from),
+            .map(|x| FeatureId::I64(i64::from(x))),
         Type::INT4 => row
             .try_get::<_, Option<i32>>(idx)
             .map_err(|e| SourceError::backend("decode_i4", e))?
-            .map(i64::from),
+            .map(|x| FeatureId::I64(i64::from(x))),
         Type::INT8 => row
             .try_get::<_, Option<i64>>(idx)
-            .map_err(|e| SourceError::backend("decode_i8", e))?,
+            .map_err(|e| SourceError::backend("decode_i8", e))?
+            .map(FeatureId::I64),
+        Type::UUID => row
+            .try_get::<_, Option<uuid::Uuid>>(idx)
+            .map_err(|e| SourceError::backend("decode_uuid", e))?
+            .map(FeatureId::Uuid),
+        Type::TEXT | Type::VARCHAR | Type::BPCHAR => row
+            .try_get::<_, Option<String>>(idx)
+            .map_err(|e| SourceError::backend("decode_text_id", e))?
+            .map(FeatureId::String),
         ref other => {
             return Err(SourceError::backend_msg(
                 "decode_row",
@@ -123,6 +132,18 @@ pub(super) fn read_int(row: &tokio_postgres::Row, idx: usize) -> Result<Option<i
         }
     };
     Ok(v)
+}
+
+/// Map a pg `Type` (as carried on prepared-statement column metadata) to
+/// the matching [`FeatureIdKind`]. Used at compile-session-open to set
+/// `SourceBinding.feature_id_kind` without needing a row first.
+pub(crate) fn pg_type_to_feature_id_kind(ty: &Type) -> Option<FeatureIdKind> {
+    match *ty {
+        Type::INT2 | Type::INT4 | Type::INT8 => Some(FeatureIdKind::I64),
+        Type::UUID => Some(FeatureIdKind::Uuid),
+        Type::TEXT | Type::VARCHAR | Type::BPCHAR => Some(FeatureIdKind::String),
+        _ => None,
+    }
 }
 
 fn decode_attr(row: &tokio_postgres::Row, idx: usize) -> Result<AttrValue, SourceError> {
@@ -185,6 +206,82 @@ pub(crate) fn pg_udt_name_to_hint(udt: &str) -> AttrTypeHint {
         "date" => AttrTypeHint::Date,
         "uuid" => AttrTypeHint::Uuid,
         _ => AttrTypeHint::Unknown,
+    }
+}
+
+/// Resolve the binding's id-column type and map it to a
+/// [`FeatureIdKind`]. View-shaped (`sql:`) bindings whose `from` is a
+/// parenthesised inline SELECT have no catalog entry; we fall back to
+/// preparing the binding's select to read the column type off the
+/// prepared statement's column metadata. Anything unmappable surfaces
+/// as `InvalidBinding` so the operator hears about it before a row ever
+/// lands.
+pub(crate) async fn introspect_feature_id_kind(
+    pool: &Pool,
+    binding: &SourceBinding,
+) -> Result<FeatureIdKind, SourceError> {
+    let client = pool
+        .get()
+        .await
+        .map_err(|e| SourceError::backend("pool checkout for id kind introspect", e))?;
+
+    if binding.from.starts_with('(') {
+        // inline SELECT: prepare a 1-row probe to discover the id column type.
+        // the binding's filter is irrelevant for type discovery; a LIMIT 0
+        // never returns rows and still lets pg report the column type.
+        let id_q = crate::quote::quote_ident(&binding.id_field)?;
+        let stmt = format!("SELECT {id_q} FROM {} LIMIT 0", binding.from);
+        let prepared = client
+            .prepare(&stmt)
+            .await
+            .map_err(|e| SourceError::backend("prepare id-type probe", e))?;
+        let ty = prepared.columns()[0].type_();
+        return pg_type_to_feature_id_kind(ty).ok_or_else(|| {
+            SourceError::InvalidBinding(format!(
+                "unsupported id column pg type {ty} for binding {}",
+                binding.collection
+            ))
+        });
+    }
+
+    let (schema, table) = split_schema_table(&binding.from);
+    let rows = client
+        .query(
+            "SELECT udt_name \
+               FROM information_schema.columns \
+              WHERE table_schema = $1 \
+                AND table_name = $2 \
+                AND column_name = $3",
+            &[&schema, &table, &binding.id_field],
+        )
+        .await
+        .map_err(|e| SourceError::backend("information_schema.columns id", e))?;
+    let row = rows.first().ok_or_else(|| {
+        SourceError::InvalidBinding(format!(
+            "id column {:?} not found on {}.{}",
+            binding.id_field, schema, table
+        ))
+    })?;
+    let udt: String = row
+        .try_get(0)
+        .map_err(|e| SourceError::backend("introspect id udt_name", e))?;
+    udt_name_to_feature_id_kind(&udt).ok_or_else(|| {
+        SourceError::InvalidBinding(format!(
+            "unsupported id column udt {udt:?} for binding {}",
+            binding.collection
+        ))
+    })
+}
+
+/// Mirror of [`pg_type_to_feature_id_kind`] for the stringly-typed
+/// `information_schema.columns.udt_name` values. Names are stable across
+/// pg versions and match `tokio_postgres::Type` names case-insensitively.
+fn udt_name_to_feature_id_kind(udt: &str) -> Option<FeatureIdKind> {
+    match udt.to_ascii_lowercase().as_str() {
+        "int2" | "int4" | "int8" => Some(FeatureIdKind::I64),
+        "uuid" => Some(FeatureIdKind::Uuid),
+        "text" | "varchar" | "bpchar" => Some(FeatureIdKind::String),
+        _ => None,
     }
 }
 

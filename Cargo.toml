@@ -238,7 +238,7 @@ tiny-skia           = "0.12.0"
 wide                = "1.4.0"
 tokio               = { version = "1.52.3", features = ["rt-multi-thread", "macros", "signal", "sync", "time", "fs", "net"] }
 tokio-stream        = "0.1.18"
-tokio-postgres      = "0.7.17"
+tokio-postgres      = { version = "0.7.17", features = ["with-uuid-1"] }
 tokio-postgres-rustls = "0.13.0"
 tokio-util          = { version = "0.7.18", features = ["rt"] }
 tower               = "0.5.3"

@@ -414,6 +414,68 @@ fn delete_extracts_feature_id_from_either_tuple() {
 }
 
 #[test]
+fn parse_binary_feature_id_int_variants() {
+    assert_eq!(
+        super::parse_binary_feature_id(&42i64.to_be_bytes(), 20).unwrap(),
+        FeatureId::I64(42),
+    );
+    assert_eq!(
+        super::parse_binary_feature_id(&7i32.to_be_bytes(), 23).unwrap(),
+        FeatureId::I64(7),
+    );
+    assert_eq!(
+        super::parse_binary_feature_id(&(-3i16).to_be_bytes(), 21).unwrap(),
+        FeatureId::I64(-3),
+    );
+}
+
+#[test]
+fn parse_binary_feature_id_uuid() {
+    let u = uuid::Uuid::parse_str("550e8400-e29b-41d4-a716-446655440000").unwrap();
+    let got = super::parse_binary_feature_id(u.as_bytes(), 2950).unwrap();
+    assert_eq!(got, FeatureId::Uuid(u));
+}
+
+#[test]
+fn parse_binary_feature_id_text_variants() {
+    assert_eq!(
+        super::parse_binary_feature_id(b"abc", 25).unwrap(),
+        FeatureId::String("abc".to_owned()),
+    );
+    assert_eq!(
+        super::parse_binary_feature_id(b"x", 1043).unwrap(),
+        FeatureId::String("x".to_owned()),
+    );
+}
+
+#[test]
+fn parse_text_feature_id_uuid_and_text() {
+    let raw = "550e8400-e29b-41d4-a716-446655440000";
+    let u = uuid::Uuid::parse_str(raw).unwrap();
+    assert_eq!(
+        super::parse_text_feature_id(raw.as_bytes(), 2950).unwrap(),
+        FeatureId::Uuid(u),
+    );
+    assert_eq!(
+        super::parse_text_feature_id(b"hello", 25).unwrap(),
+        FeatureId::String("hello".to_owned()),
+    );
+}
+
+#[test]
+fn id_type_oid_to_kind_mapping() {
+    use mars_types::FeatureIdKind;
+    assert_eq!(super::id_type_oid_to_kind(20), Some(FeatureIdKind::I64));
+    assert_eq!(super::id_type_oid_to_kind(21), Some(FeatureIdKind::I64));
+    assert_eq!(super::id_type_oid_to_kind(23), Some(FeatureIdKind::I64));
+    assert_eq!(super::id_type_oid_to_kind(2950), Some(FeatureIdKind::Uuid));
+    assert_eq!(super::id_type_oid_to_kind(25), Some(FeatureIdKind::String));
+    assert_eq!(super::id_type_oid_to_kind(1043), Some(FeatureIdKind::String));
+    assert_eq!(super::id_type_oid_to_kind(1042), Some(FeatureIdKind::String));
+    assert_eq!(super::id_type_oid_to_kind(700), None);
+}
+
+#[test]
 fn truncate_emits_collection_event() {
     let mut cache = RelationCache::default();
     let t = topo();

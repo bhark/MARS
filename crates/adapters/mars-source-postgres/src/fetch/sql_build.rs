@@ -1,4 +1,4 @@
-use mars_source::{BucketProjection, DimensionSpec, SourceBinding, SourceError};
+use mars_source::{BucketProjection, DimensionSpec, FeatureIdKind, SourceBinding, SourceError};
 use tokio_postgres::types::{ToSql, Type};
 
 use crate::SqlParam;
@@ -56,12 +56,26 @@ pub(super) fn build_feature_ids_query(binding: &SourceBinding) -> Result<(String
     }
     append_dim_select(&mut select, &binding.dimensions)?;
     // mirror build_full_table_query: NULL geoms have no rendering surface and
-    // would crash the non-Option Vec<u8> decoder.
-    let mut sql = format!("SELECT {select} FROM {from_q} WHERE {id_q} = ANY($1::bigint[]) AND {geom_q} IS NOT NULL");
+    // would crash the non-Option Vec<u8> decoder. id-array element type matches
+    // the binding's feature_id_kind so pg can index-probe instead of falling
+    // back to a sequential scan with implicit casts.
+    let array_cast = id_array_cast(binding.feature_id_kind);
+    let mut sql =
+        format!("SELECT {select} FROM {from_q} WHERE {id_q} = ANY($1::{array_cast}) AND {geom_q} IS NOT NULL");
     // id-array sits at $1, so the binding filter's placeholders start at $2.
     let mut params: Vec<SqlParam> = Vec::new();
     append_binding_filter(&mut sql, &mut params, binding, 1)?;
     Ok((sql, params))
+}
+
+/// SQL array type matching the binding's id discriminator. used as the
+/// `ANY($1::T[])` operand type in `build_feature_ids_query`.
+pub(crate) fn id_array_cast(kind: FeatureIdKind) -> &'static str {
+    match kind {
+        FeatureIdKind::I64 => "bigint[]",
+        FeatureIdKind::Uuid => "uuid[]",
+        FeatureIdKind::String => "text[]",
+    }
 }
 
 /// append per-dimension bucket projections to the SELECT list. each dim

@@ -28,7 +28,7 @@ use async_trait::async_trait;
 use deadpool_postgres::Object;
 use futures_core::stream::BoxStream;
 use futures_util::StreamExt;
-use mars_source::{CompileSession, FeatureId, RowBytes, RowSummary, SourceBinding, SourceError, SourceRowKey};
+use mars_source::{CompileSession, RowBytes, RowSummary, SourceBinding, SourceError, SourceRowKey};
 
 use crate::SqlParam;
 use crate::fetch::{append_binding_filter, append_dim_select, decode_row_pub};
@@ -193,9 +193,8 @@ impl Drop for PgCompileSession {
 }
 
 fn decode_summary(row: &tokio_postgres::Row) -> Result<RowSummary, SourceError> {
-    let id: i64 = row
-        .try_get::<_, i64>(0)
-        .map_err(|e| SourceError::backend("decode_summary id", e))?;
+    let feature_id = crate::fetch::read_feature_id(row, 0)?
+        .ok_or_else(|| SourceError::backend_msg("decode_summary", "feature id column is NULL"))?;
     let tableoid: u32 = row
         .try_get::<_, u32>(1)
         .map_err(|e| SourceError::backend("decode_summary tableoid", e))?;
@@ -221,7 +220,7 @@ fn decode_summary(row: &tokio_postgres::Row) -> Result<RowSummary, SourceError> 
         .map_err(|_| SourceError::backend_msg("decode_summary", "octet_length out of u32 range"))?;
     let (block, offset) = parse_ctid(ctid_text)?;
     Ok(RowSummary {
-        feature_id: FeatureId::I64(id),
+        feature_id,
         bbox: [xmin, ymin, xmax, ymax],
         geom_byte_length,
         row_key: pack_row_key(tableoid, block, offset),
@@ -275,8 +274,10 @@ fn build_summary_query(binding: &SourceBinding) -> Result<(String, Vec<SqlParam>
     let from_q = render_from_target(&binding.from)?;
     let id_q = quote_ident(&binding.id_field)?;
     let geom_q = quote_ident(&binding.geometry_field)?;
+    // id projected in its native type; the row decoder branches on the
+    // pg type (int / uuid / text) and folds into FeatureId.
     let mut sql = format!(
-        "SELECT {id_q}::int8, \
+        "SELECT {id_q}, \
                 tableoid::oid, \
                 ctid::text, \
                 ST_XMin({geom_q})::float4, \

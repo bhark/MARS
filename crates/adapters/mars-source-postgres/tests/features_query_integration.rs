@@ -7,7 +7,7 @@
 
 use mars_expr::{Expr, GeometryLit, GeometryRef, SpatialOp};
 use mars_features::{AttrProjection, BboxFilter, FeatureFilter, FeatureQuery, FeatureSource, SortKey};
-use mars_source::{SourceBinding, SourceCollectionId};
+use mars_source::{FeatureId, RowBytes, SourceBinding, SourceCollectionId};
 use mars_source_postgres::{PgConfig, PgSource};
 use mars_types::CrsCode;
 use rand::distr::{Alphanumeric, SampleString};
@@ -82,6 +82,13 @@ fn binding() -> SourceBinding {
     .unwrap()
 }
 
+fn expect_i64_id(row: &RowBytes) -> i64 {
+    match row.feature_id {
+        FeatureId::I64(v) => v,
+        ref other => panic!("expected I64 feature id, got {other:?}"),
+    }
+}
+
 fn query(filter: FeatureFilter, sort: Vec<SortKey>, limit: u32, offset: u32) -> FeatureQuery {
     FeatureQuery {
         filter,
@@ -123,7 +130,10 @@ async fn query_items_bbox_filter_returns_only_within_envelope() {
     let page = src.query_items(&b, &q).await.unwrap();
     assert_eq!(page.returned, 6, "expected 6 rows for i in 0..=5");
     for row in &page.rows {
-        assert!((0..=5).contains(&(row.feature_id as i64)));
+        match &row.feature_id {
+            FeatureId::I64(v) => assert!((0..=5).contains(v), "feature_id {v} outside 0..=5"),
+            other => panic!("expected I64 feature id, got {other:?}"),
+        }
         assert!(!row.geometry.is_empty());
     }
 }
@@ -155,7 +165,10 @@ async fn query_items_cql2_attribute_filter() {
     let page = src.query_items(&b, &q).await.unwrap();
     assert_eq!(page.returned, 10, "10 even rows in 0..20");
     for row in &page.rows {
-        assert!(row.feature_id % 2 == 0);
+        match &row.feature_id {
+            FeatureId::I64(v) => assert!(v % 2 == 0, "feature_id {v} not even"),
+            other => panic!("expected I64 feature id, got {other:?}"),
+        }
     }
 }
 
@@ -210,7 +223,7 @@ async fn query_items_sort_limit_offset_round_trip() {
     let q = query(FeatureFilter::empty(), vec![SortKey::desc("gid")], 5, 5);
     let page = src.query_items(&b, &q).await.unwrap();
     assert_eq!(page.returned, 5);
-    let ids: Vec<u64> = page.rows.iter().map(|r| r.feature_id).collect();
+    let ids: Vec<i64> = page.rows.iter().map(expect_i64_id).collect();
     assert_eq!(ids, vec![14, 13, 12, 11, 10]);
 }
 
@@ -239,7 +252,7 @@ async fn query_items_eq_props() {
     );
     let page = src.query_items(&b, &q).await.unwrap();
     assert_eq!(page.returned, 3);
-    let ids: Vec<u64> = page.rows.iter().map(|r| r.feature_id).collect();
+    let ids: Vec<i64> = page.rows.iter().map(expect_i64_id).collect();
     assert_eq!(ids, vec![1, 3, 5]);
 }
 
@@ -257,11 +270,15 @@ async fn get_item_returns_one_row_or_none() {
     .unwrap();
     let b = binding();
 
-    let hit = src.get_item(&b, 7).await.unwrap().expect("row 7 present");
-    assert_eq!(hit.feature_id, 7);
+    let hit = src
+        .get_item(&b, &FeatureId::I64(7))
+        .await
+        .unwrap()
+        .expect("row 7 present");
+    assert_eq!(hit.feature_id, FeatureId::I64(7));
     assert!(!hit.geometry.is_empty());
 
-    let miss = src.get_item(&b, 999).await.unwrap();
+    let miss = src.get_item(&b, &FeatureId::I64(999)).await.unwrap();
     assert!(miss.is_none());
 }
 

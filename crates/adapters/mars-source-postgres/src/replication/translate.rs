@@ -290,45 +290,93 @@ fn extract_feature_id(tuple: &Tuple<'_>, entry: &CachedRelation) -> Result<Featu
     let col = tuple.columns.get(entry.id_col_idx).ok_or_else(|| {
         SourceError::backend_msg("pgoutput", format!("id col index {} out of range", entry.id_col_idx))
     })?;
-    let signed = match col {
-        ColumnData::Text(b) => parse_text_feature_id(b)?,
-        ColumnData::Binary(b) => parse_binary_feature_id(b, entry.id_type_oid)?,
-        ColumnData::Null => return Err(SourceError::backend_msg("pgoutput", "feature id is NULL")),
-        ColumnData::Unchanged => return Err(SourceError::backend_msg("pgoutput", "feature id is TOAST-unchanged")),
-    };
-    Ok(FeatureId::I64(signed))
+    match col {
+        ColumnData::Text(b) => parse_text_feature_id(b, entry.id_type_oid),
+        ColumnData::Binary(b) => parse_binary_feature_id(b, entry.id_type_oid),
+        ColumnData::Null => Err(SourceError::backend_msg("pgoutput", "feature id is NULL")),
+        ColumnData::Unchanged => Err(SourceError::backend_msg("pgoutput", "feature id is TOAST-unchanged")),
+    }
 }
 
-fn parse_text_feature_id(b: &[u8]) -> Result<i64, SourceError> {
+// text-mode pgoutput delivers the type's `out` form. for ints that is the
+// signed decimal literal; for uuid the rfc 4122 textual form; for text /
+// varchar / bpchar the raw utf-8.
+fn parse_text_feature_id(b: &[u8], type_oid: u32) -> Result<FeatureId, SourceError> {
     let s = std::str::from_utf8(b).map_err(|e| SourceError::backend("feature id utf8", e))?;
-    s.parse::<i64>()
-        .map_err(|e| SourceError::backend("feature id parse", e))
+    match type_oid {
+        OID_INT2 | OID_INT4 | OID_INT8 => s
+            .parse::<i64>()
+            .map(FeatureId::I64)
+            .map_err(|e| SourceError::backend("feature id parse", e)),
+        OID_UUID => uuid::Uuid::parse_str(s)
+            .map(FeatureId::Uuid)
+            .map_err(|e| SourceError::backend("feature id uuid parse", e)),
+        OID_TEXT | OID_VARCHAR | OID_BPCHAR => Ok(FeatureId::String(s.to_owned())),
+        other => Err(SourceError::backend_msg(
+            "feature id text",
+            format!("unsupported id type oid: {other}"),
+        )),
+    }
 }
 
-fn parse_binary_feature_id(b: &[u8], type_oid: u32) -> Result<i64, SourceError> {
+fn parse_binary_feature_id(b: &[u8], type_oid: u32) -> Result<FeatureId, SourceError> {
     match type_oid {
-        20 => {
+        OID_INT8 => {
             let arr: [u8; 8] = b
                 .try_into()
                 .map_err(|_| SourceError::backend_msg("feature id binary", "invalid int8 length"))?;
-            Ok(i64::from_be_bytes(arr))
+            Ok(FeatureId::I64(i64::from_be_bytes(arr)))
         }
-        21 => {
+        OID_INT2 => {
             let arr: [u8; 2] = b
                 .try_into()
                 .map_err(|_| SourceError::backend_msg("feature id binary", "invalid int2 length"))?;
-            Ok(i64::from(i16::from_be_bytes(arr)))
+            Ok(FeatureId::I64(i64::from(i16::from_be_bytes(arr))))
         }
-        23 => {
+        OID_INT4 => {
             let arr: [u8; 4] = b
                 .try_into()
                 .map_err(|_| SourceError::backend_msg("feature id binary", "invalid int4 length"))?;
-            Ok(i64::from(i32::from_be_bytes(arr)))
+            Ok(FeatureId::I64(i64::from(i32::from_be_bytes(arr))))
+        }
+        OID_UUID => {
+            let arr: [u8; 16] = b
+                .try_into()
+                .map_err(|_| SourceError::backend_msg("feature id binary", "invalid uuid length"))?;
+            Ok(FeatureId::Uuid(uuid::Uuid::from_bytes(arr)))
+        }
+        OID_TEXT | OID_VARCHAR | OID_BPCHAR => {
+            let s = std::str::from_utf8(b).map_err(|e| SourceError::backend("feature id utf8", e))?;
+            Ok(FeatureId::String(s.to_owned()))
         }
         other => Err(SourceError::backend_msg(
             "feature id binary",
             format!("unsupported id type oid: {other}"),
         )),
+    }
+}
+
+// pg builtin type oids; see src/include/catalog/pg_type.dat.
+const OID_INT8: u32 = 20;
+const OID_INT2: u32 = 21;
+const OID_INT4: u32 = 23;
+const OID_TEXT: u32 = 25;
+const OID_VARCHAR: u32 = 1043;
+const OID_BPCHAR: u32 = 1042;
+const OID_UUID: u32 = 2950;
+
+/// Map a postgres id-column type oid to a [`mars_types::FeatureIdKind`].
+/// Reference mapping for the change-feed translator's binary path; the
+/// snapshot path resolves the same discriminator from `tokio_postgres::Type`
+/// (see `fetch::pg_type_to_feature_id_kind`).
+#[allow(dead_code)]
+pub(crate) fn id_type_oid_to_kind(type_oid: u32) -> Option<mars_types::FeatureIdKind> {
+    use mars_types::FeatureIdKind;
+    match type_oid {
+        OID_INT2 | OID_INT4 | OID_INT8 => Some(FeatureIdKind::I64),
+        OID_UUID => Some(FeatureIdKind::Uuid),
+        OID_TEXT | OID_VARCHAR | OID_BPCHAR => Some(FeatureIdKind::String),
+        _ => None,
     }
 }
 

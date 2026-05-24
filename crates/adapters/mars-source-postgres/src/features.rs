@@ -70,18 +70,15 @@ impl FeatureSource for PgSource {
             .await
             .map_err(|e| FeatureError::backend("pool checkout", e))?;
 
-        // commit 9 will widen to uuid/text; today the adapter only emits
-        // FeatureId::I64, so anything else is a typed not-implemented error.
-        let id_i64 = match feature_id {
-            FeatureId::I64(v) => *v,
-            FeatureId::Uuid(_) | FeatureId::String(_) => {
-                return Err(FeatureError::backend_msg(
-                    "get_item",
-                    "non-integer feature ids not yet supported by postgres adapter",
-                ));
-            }
+        // bind the right ToSql impl for the binding's id type so pg can use
+        // the matching index without an implicit cast. mixing variants is a
+        // protocol-layer bug; surface it rather than coercing.
+        let bound: BoundId = match feature_id {
+            FeatureId::I64(v) => BoundId::I64(*v),
+            FeatureId::Uuid(u) => BoundId::Uuid(*u),
+            FeatureId::String(s) => BoundId::String(s.clone()),
         };
-        let params: Vec<&(dyn ToSql + Sync)> = vec![&id_i64];
+        let params: Vec<&(dyn ToSql + Sync)> = vec![bound.as_to_sql()];
         let row_stream = client
             .query_raw(&sql, params)
             .await
@@ -320,6 +317,24 @@ fn build_order_by(binding: &SourceBinding, sort: &[SortKey]) -> Result<String, S
         }
     }
     Ok(frags.join(", "))
+}
+
+/// owned id parameter rendered as a single ToSql binding. owns its data so
+/// the &dyn ToSql ref handed to query_raw outlives the await point.
+enum BoundId {
+    I64(i64),
+    Uuid(uuid::Uuid),
+    String(String),
+}
+
+impl BoundId {
+    fn as_to_sql(&self) -> &(dyn ToSql + Sync) {
+        match self {
+            Self::I64(v) => v,
+            Self::Uuid(v) => v,
+            Self::String(v) => v,
+        }
+    }
 }
 
 #[cfg(test)]

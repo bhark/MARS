@@ -4,7 +4,7 @@
 use async_trait::async_trait;
 use bytes::Bytes;
 use futures_core::stream::BoxStream;
-use mars_types::{AttrSchema, DimensionTuple, FeatureId};
+use mars_types::{AttrSchema, DimensionTuple, FeatureId, FeatureIdKind};
 
 use crate::{BindingHealth, SourceBinding, SourceCollectionId, SourceError};
 
@@ -101,6 +101,16 @@ pub trait Source: Send + Sync + 'static {
     /// (json schema, WFS XSD, etc.) can use the typed shape.
     async fn introspect_attribute_schemas(&self, binding: &SourceBinding) -> Result<Vec<AttrSchema>, SourceError> {
         Ok(binding.attributes.clone())
+    }
+
+    /// Discover the feature-id discriminator for `binding` from the
+    /// backend catalog. Adapters that resolve a real id-column type
+    /// override this; the default echoes whatever the binding already
+    /// carries (typically `I64`). Called once at compile-session-open
+    /// time and threaded onto the binding metadata so the artifact +
+    /// interface layers know which `FeatureId` variant to expect.
+    async fn introspect_feature_id_kind(&self, binding: &SourceBinding) -> Result<FeatureIdKind, SourceError> {
+        Ok(binding.feature_id_kind)
     }
 }
 
