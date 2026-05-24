@@ -12,6 +12,10 @@ description = "MARS service configuration: JSON wire model, ${ENV} substitution,
 [lints]
 workspace = true
 
+# criterion only; libtest harness rejects --save-baseline
+[lib]
+bench = false
+
 [dependencies]
 mars-types  = { workspace = true }
 mars-style  = { workspace = true }
@@ -43,3 +47,8 @@ serde_json      = { workspace = true }
 # exercise serde derive shapes. unrelated to the (deleted) yaml config
 # pipeline; the presets/symbols.yaml schema-drift gate also reads through it.
 serde_yaml_ng   = { workspace = true }
+criterion       = { workspace = true }
+
+[[bench]]
+name    = "load_json"
+harness = false
