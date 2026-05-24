@@ -122,10 +122,7 @@ fn paint_layers_and_encode(
     let layer_refs: Vec<&Pixmap> = pixmaps.iter().collect();
     let pixmap = info_span!("render.composite", layers = layer_refs.len())
         .in_scope(|| renderer.composite(canvas, &layer_refs))?;
-    // stage label is a free-form string; emit "composite" directly. promote
-    // to a `render_stage::` const when the observability vocabulary expands
-    // alongside this stage's first dashboard consumer.
-    metrics.observe_render_stage("composite", composite_started.elapsed());
+    metrics.observe_render_stage(mars_observability::render_stage::COMPOSITE, composite_started.elapsed());
     // per-layer pixmaps return to the per-thread pool when `pixmaps` drops
     // below; keep them live until composite has read their bytes.
     drop(pixmaps);

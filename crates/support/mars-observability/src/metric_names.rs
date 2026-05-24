@@ -204,6 +204,9 @@ pub mod render_stage {
     pub const COLLIDE: &str = "collide";
     /// tiny-skia rasterisation. Observed once per request.
     pub const PAINT: &str = "paint";
+    /// Per-layer pixmap composite onto the request canvas. Observed once
+    /// per request in the parallel render path.
+    pub const COMPOSITE: &str = "composite";
     /// runtime.render entry-to-exit including per-layer fan-out, but
     /// excluding semaphore admission wait (see
     /// `mars_render_admission_wait_seconds`).
