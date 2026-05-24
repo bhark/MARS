@@ -114,6 +114,24 @@ fn unknown_f_errors() {
 }
 
 #[test]
+fn f_png8_routes_to_png8_via_extension_and_mime() {
+    for raw in ["f=png8", "f=image/png8", "f=image/png; mode=8bit"] {
+        let kvp = parse_kvp(raw);
+        let p = parse_get_map(&["demo"], None, &kvp).unwrap();
+        assert_eq!(p.format, Some(ImageFormat::Png8), "raw=`{raw}`");
+    }
+}
+
+#[test]
+fn f_webp_routes_to_webp_via_extension_and_mime() {
+    for raw in ["f=webp", "f=image/webp"] {
+        let kvp = parse_kvp(raw);
+        let p = parse_get_map(&["demo"], None, &kvp).unwrap();
+        assert_eq!(p.format, Some(ImageFormat::Webp), "raw=`{raw}`");
+    }
+}
+
+#[test]
 fn bbox_crs_extracted() {
     let kvp = parse_kvp("bbox=0,0,1,1&bbox-crs=EPSG:25832");
     let p = parse_get_map(&["demo"], None, &kvp).unwrap();

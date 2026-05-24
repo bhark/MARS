@@ -23,6 +23,11 @@ pub const CONFORMANCE_URIS: &[&str] = &[
     "http://www.opengis.net/spec/ogcapi-maps-1/1.0/conf/spatial-subsetting",
     "http://www.opengis.net/spec/ogcapi-maps-1/1.0/conf/png",
     "http://www.opengis.net/spec/ogcapi-maps-1/1.0/conf/jpeg",
+    // png-8bit + webp are not in the published ogc api maps 1.0 conformance
+    // list; mars advertises them under the same uri shape so clients can
+    // discover the alternate encodings via the standard `f=` query param.
+    "http://www.opengis.net/spec/ogcapi-maps-1/1.0/conf/png-8bit",
+    "http://www.opengis.net/spec/ogcapi-maps-1/1.0/conf/webp",
     // OGC API - Features 3 filter + CQL2
     "http://www.opengis.net/spec/ogcapi-features-3/1.0/conf/filter",
     "http://www.opengis.net/spec/cql2/1.0/conf/basic-cql2",

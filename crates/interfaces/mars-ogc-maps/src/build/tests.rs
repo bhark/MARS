@@ -172,6 +172,22 @@ fn conformance_contains_maps_core() {
 }
 
 #[test]
+fn conformance_declares_all_supported_image_formats() {
+    let v = build_conformance_json();
+    let uris: Vec<&str> = v
+        .get("conformsTo")
+        .and_then(Value::as_array)
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert!(uris.contains(&"http://www.opengis.net/spec/ogcapi-maps-1/1.0/conf/png"));
+    assert!(uris.contains(&"http://www.opengis.net/spec/ogcapi-maps-1/1.0/conf/jpeg"));
+    assert!(uris.contains(&"http://www.opengis.net/spec/ogcapi-maps-1/1.0/conf/png-8bit"));
+    assert!(uris.contains(&"http://www.opengis.net/spec/ogcapi-maps-1/1.0/conf/webp"));
+}
+
+#[test]
 fn collections_filters_denied_and_lists_permitted() {
     let layers = vec![
         layer("demo", BTreeMap::new()),
