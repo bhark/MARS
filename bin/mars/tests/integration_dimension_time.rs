@@ -12,7 +12,6 @@
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use std::time::Duration;
 
 use anyhow::{Context, Result};
 use mars_bin_shared::build_stylesheet;
@@ -197,7 +196,9 @@ async fn render_at(runtime: &Runtime, cfg: &Config, bbox: Bbox, iso: &str) -> Re
 }
 
 async fn seed_database(dsn: &str) -> Result<()> {
-    let (client, conn) = retry_connect(dsn).await?;
+    // boot_postgis waits for "database system is ready" on stderr, so the
+    // socket is bound before this call - no retry loop needed.
+    let (client, conn) = tokio_postgres::connect(dsn, NoTls).await.context("pg connect")?;
     tokio::spawn(async move {
         let _ = conn.await;
     });
@@ -227,21 +228,6 @@ async fn seed_database(dsn: &str) -> Result<()> {
     );
     client.batch_execute(&rows).await.context("insert rows")?;
     Ok(())
-}
-
-async fn retry_connect(
-    dsn: &str,
-) -> Result<(
-    tokio_postgres::Client,
-    tokio_postgres::Connection<tokio_postgres::Socket, tokio_postgres::tls::NoTlsStream>,
-)> {
-    for _ in 0..30 {
-        match tokio_postgres::connect(dsn, NoTls).await {
-            Ok(pair) => return Ok(pair),
-            Err(_) => tokio::time::sleep(Duration::from_millis(500)).await,
-        }
-    }
-    Err(anyhow::anyhow!("postgres connect timed out"))
 }
 
 fn fixture_json(dsn_kv: &str, store_path: &str, cache_path: &str) -> String {

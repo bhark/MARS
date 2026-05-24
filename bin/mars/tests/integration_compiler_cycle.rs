@@ -264,57 +264,48 @@ async fn e2e_change_feed_cycle_publishes_v3_manifest() -> Result<()> {
 }
 
 async fn setup_database(dsn: &str) -> Result<()> {
-    let mut last_err = None;
-    for _ in 0..30 {
-        match tokio_postgres::connect(dsn, NoTls).await {
-            Ok((client, conn)) => {
-                tokio::spawn(async move {
-                    let _ = conn.await;
-                });
-                client
-                    .batch_execute(
-                        "CREATE EXTENSION IF NOT EXISTS postgis;\
-                         CREATE SCHEMA mars_cycle;\
-                         CREATE TABLE mars_cycle.points (\
-                            gid INT4 PRIMARY KEY,\
-                            name TEXT NOT NULL,\
-                            geom geometry(Point, 25832) NOT NULL\
-                         );\
-                         ALTER TABLE mars_cycle.points REPLICA IDENTITY FULL;",
-                    )
-                    .await
-                    .context("schema/seed")?;
-                let mut bulk = String::with_capacity(64 * 1024);
-                bulk.push_str("INSERT INTO mars_cycle.points (gid, name, geom) VALUES ");
-                for i in 0..FIXTURE_ROWS {
-                    if i > 0 {
-                        bulk.push(',');
-                    }
-                    let x = f64::from(i) * 4.0;
-                    let y = f64::from(i) * 4.0;
-                    bulk.push_str(&format!("({i}, 'p{i}', ST_GeomFromText('POINT({x} {y})', 25832))",));
-                }
-                bulk.push(';');
-                client.batch_execute(&bulk).await.context("seed insert")?;
-                client
-                    .batch_execute(&format!("CREATE PUBLICATION {PUB} FOR TABLE mars_cycle.points;"))
-                    .await
-                    .context("publication")?;
-                client
-                    .batch_execute(&format!(
-                        "SELECT pg_create_logical_replication_slot('{SLOT}', 'pgoutput');"
-                    ))
-                    .await
-                    .context("slot")?;
-                return Ok(());
-            }
-            Err(e) => {
-                last_err = Some(e);
-                tokio::time::sleep(Duration::from_millis(500)).await;
-            }
+    // testcontainers WaitFor "database system is ready" message ensures the
+    // socket is bound before this function is reached.
+    let (client, conn) = tokio_postgres::connect(dsn, NoTls).await.context("pg connect")?;
+    tokio::spawn(async move {
+        let _ = conn.await;
+    });
+    client
+        .batch_execute(
+            "CREATE EXTENSION IF NOT EXISTS postgis;\
+             CREATE SCHEMA mars_cycle;\
+             CREATE TABLE mars_cycle.points (\
+                gid INT4 PRIMARY KEY,\
+                name TEXT NOT NULL,\
+                geom geometry(Point, 25832) NOT NULL\
+             );\
+             ALTER TABLE mars_cycle.points REPLICA IDENTITY FULL;",
+        )
+        .await
+        .context("schema/seed")?;
+    let mut bulk = String::with_capacity(64 * 1024);
+    bulk.push_str("INSERT INTO mars_cycle.points (gid, name, geom) VALUES ");
+    for i in 0..FIXTURE_ROWS {
+        if i > 0 {
+            bulk.push(',');
         }
+        let x = f64::from(i) * 4.0;
+        let y = f64::from(i) * 4.0;
+        bulk.push_str(&format!("({i}, 'p{i}', ST_GeomFromText('POINT({x} {y})', 25832))",));
     }
-    Err(anyhow::anyhow!("postgres connect timed out: {last_err:?}"))
+    bulk.push(';');
+    client.batch_execute(&bulk).await.context("seed insert")?;
+    client
+        .batch_execute(&format!("CREATE PUBLICATION {PUB} FOR TABLE mars_cycle.points;"))
+        .await
+        .context("publication")?;
+    client
+        .batch_execute(&format!(
+            "SELECT pg_create_logical_replication_slot('{SLOT}', 'pgoutput');"
+        ))
+        .await
+        .context("slot")?;
+    Ok(())
 }
 
 fn fixture_json(dsn_kv: &str, store_path: &str, cache_path: &str) -> String {

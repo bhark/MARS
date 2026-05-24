@@ -16,7 +16,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use anyhow::{Context, Result};
 use futures_util::SinkExt;
@@ -232,21 +231,9 @@ async fn find_page_for_id(
 }
 
 async fn seed_database(dsn: &str) -> Result<()> {
-    let (client, conn) = {
-        let mut attempts = 0;
-        loop {
-            attempts += 1;
-            match tokio_postgres::connect(dsn, NoTls).await {
-                Ok(pair) => break pair,
-                Err(e) => {
-                    if attempts > 30 {
-                        return Err(anyhow::anyhow!("postgres connect timed out: {e}"));
-                    }
-                    tokio::time::sleep(Duration::from_millis(500)).await;
-                }
-            }
-        }
-    };
+    // testcontainers WaitFor "database system is ready" message ensures the
+    // socket is bound before this function is reached.
+    let (client, conn) = tokio_postgres::connect(dsn, NoTls).await.context("pg connect")?;
     tokio::spawn(async move {
         let _ = conn.await;
     });

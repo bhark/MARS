@@ -174,19 +174,9 @@ async fn partial_update_cycle_within_5min() -> Result<()> {
 }
 
 async fn setup_database(dsn: &str) -> Result<()> {
-    let mut attempts = 0;
-    let (client, conn) = loop {
-        attempts += 1;
-        match tokio_postgres::connect(dsn, NoTls).await {
-            Ok(pair) => break pair,
-            Err(e) => {
-                if attempts > 30 {
-                    return Err(anyhow::anyhow!("postgres connect timed out: {e}"));
-                }
-                tokio::time::sleep(Duration::from_millis(500)).await;
-            }
-        }
-    };
+    // testcontainers WaitFor "database system is ready" message ensures the
+    // socket is bound before this function is reached.
+    let (client, conn) = tokio_postgres::connect(dsn, NoTls).await.context("pg connect")?;
     tokio::spawn(async move {
         let _ = conn.await;
     });
