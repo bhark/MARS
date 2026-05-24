@@ -3706,6 +3706,7 @@ dependencies = [
  "mars-artifact",
  "mars-observability",
  "mars-store",
+ "mars-store-objectstore-common",
  "mars-types",
  "object_store",
  "serde_json",
