@@ -283,7 +283,7 @@ async fn get_item_returns_one_row_or_none() {
 }
 
 #[tokio::test]
-async fn count_matched_returns_none_phase_one() {
+async fn count_matched_no_filter_returns_total() {
     let (_pg, dsn) = boot_pg().await;
     seed(&dsn).await;
     let src = PgSource::connect(PgConfig {
@@ -295,6 +295,58 @@ async fn count_matched_returns_none_phase_one() {
     .await
     .unwrap();
     let b = binding();
-    let n = src.count_matched(&b, &FeatureFilter::empty()).await.unwrap();
-    assert!(n.is_none());
+    let n = src
+        .count_matched(&b, &FeatureFilter::empty())
+        .await
+        .unwrap()
+        .expect("count enabled");
+    assert_eq!(n, ROW_COUNT as u64);
+}
+
+#[tokio::test]
+async fn count_matched_bbox_filter_narrows_total() {
+    let (_pg, dsn) = boot_pg().await;
+    seed(&dsn).await;
+    let src = PgSource::connect(PgConfig {
+        dsn,
+        publication: String::new(),
+        slot: String::new(),
+        ..Default::default()
+    })
+    .await
+    .unwrap();
+    let b = binding();
+    // identical envelope as query_items_bbox_filter_returns_only_within_envelope:
+    // i in [0..=5], 6 rows.
+    let filter = FeatureFilter {
+        bbox: Some(BboxFilter {
+            coords: [-1.0, -1.0, 51.0, 26.0],
+            crs: CrsCode::new("EPSG:25832"),
+        }),
+        ..FeatureFilter::default()
+    };
+    let n = src.count_matched(&b, &filter).await.unwrap().expect("count enabled");
+    assert_eq!(n, 6);
+}
+
+#[tokio::test]
+async fn count_matched_cql2_filter() {
+    let (_pg, dsn) = boot_pg().await;
+    seed(&dsn).await;
+    let src = PgSource::connect(PgConfig {
+        dsn,
+        publication: String::new(),
+        slot: String::new(),
+        ..Default::default()
+    })
+    .await
+    .unwrap();
+    let b = binding();
+    let cql2 = mars_expr::parse("kind = 'even'").unwrap();
+    let filter = FeatureFilter {
+        cql2: Some(cql2),
+        ..FeatureFilter::default()
+    };
+    let n = src.count_matched(&b, &filter).await.unwrap().expect("count enabled");
+    assert_eq!(n, 10);
 }

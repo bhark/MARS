@@ -5,7 +5,7 @@ use mars_features::{AttrProjection, BboxFilter, FeatureFilter, FeatureQuery, Sor
 use mars_source::{SourceBinding, SourceCollectionId};
 use mars_types::{BucketProjection, CrsCode, DimensionName, DimensionSpec};
 
-use super::{build_get_item_query, build_items_query};
+use super::{build_count_query, build_get_item_query, build_items_query};
 use crate::SqlParam;
 
 fn binding(attrs: &[&str], id: &str) -> SourceBinding {
@@ -300,6 +300,61 @@ fn items_query_cql2_temporal_predicate() {
     let (sql, params) = build_items_query(&b, &q).unwrap();
     assert!(sql.contains("\"t\" < $1::timestamptz"), "got: {sql}");
     assert_eq!(params.len(), 1);
+}
+
+#[test]
+fn count_query_no_filter_shape() {
+    let b = binding(&["name"], "gid");
+    let (sql, params) = build_count_query(&b, &FeatureFilter::empty()).unwrap();
+    assert_eq!(sql, "SELECT COUNT(*) FROM \"public\".\"t\" WHERE \"geom\" IS NOT NULL");
+    assert!(params.is_empty());
+}
+
+#[test]
+fn count_query_shares_where_composer_with_items() {
+    // identical filter -> identical WHERE chain in both queries; only the
+    // SELECT list and trailing ORDER/LIMIT differ.
+    let b = binding(&["class"], "gid");
+    let cql2 = parse("class = 'motorway'").unwrap();
+    let filter = FeatureFilter {
+        bbox: Some(BboxFilter {
+            coords: [0.0, 0.0, 10.0, 10.0],
+            crs: CrsCode::new("EPSG:25832"),
+        }),
+        cql2: Some(cql2),
+        ..FeatureFilter::default()
+    };
+    let (items_sql, items_params) = build_items_query(&b, &query(filter.clone())).unwrap();
+    let (count_sql, count_params) = build_count_query(&b, &filter).unwrap();
+
+    let items_where = items_sql
+        .split(" WHERE ")
+        .nth(1)
+        .unwrap()
+        .rsplit_once(" LIMIT ")
+        .unwrap()
+        .0;
+    let count_where = count_sql.split(" WHERE ").nth(1).unwrap();
+    assert_eq!(items_where, count_where);
+    assert_eq!(items_params, count_params);
+}
+
+#[test]
+fn count_query_honours_binding_filter() {
+    let b = binding(&["status"], "gid").with_filter(Some(parse("status = 'active'").unwrap()));
+    let (sql, params) = build_count_query(&b, &FeatureFilter::empty()).unwrap();
+    assert!(sql.contains("AND (\"status\" = $1::text)"), "got: {sql}");
+    assert_eq!(params.len(), 1);
+}
+
+#[test]
+fn count_query_rejects_eq_props_unknown_ident() {
+    let b = binding(&["k1"], "gid");
+    let filter = FeatureFilter {
+        eq_props: vec![("nope".into(), Literal::Int(1))],
+        ..FeatureFilter::default()
+    };
+    assert!(build_count_query(&b, &filter).is_err());
 }
 
 #[test]
