@@ -117,12 +117,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # share the canonical target list with build-binaries; aarch64 is
-        # excluded from packaging here and re-enabled in a follow-up ticket.
         include: ${{ fromJSON(needs.matrix-setup.outputs.targets) }}
-        exclude:
-          - target: aarch64-unknown-linux-gnu
-            runner: ubuntu-22.04-arm
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
