@@ -24,14 +24,13 @@ use async_trait::async_trait;
 use futures_core::stream::BoxStream;
 use futures_util::StreamExt;
 use mars_definition_source::{Change, DEFAULT_ENTRY, DefinitionModule, DefinitionSource, DefinitionSourceError};
+use mars_definition_source_common as tarball;
 use object_store::gcp::GoogleCloudStorageBuilder;
 use object_store::path::Path as OsPath;
 use object_store::{ObjectStore as OsStore, ObjectStoreExt};
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
 use tracing::warn;
-
-mod tarball;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]

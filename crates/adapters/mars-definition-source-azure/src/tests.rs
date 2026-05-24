@@ -1,11 +1,3 @@
-use std::io::Write;
-use std::path::Path;
-
-use bytes::Bytes;
-use flate2::Compression;
-use flate2::write::GzEncoder;
-
-use crate::tarball::{extract, normalise_tar_path};
 use crate::{AzureConfigError, AzureCredentials, AzureDefinitionSource, strip_etag_quotes};
 
 const ACCOUNT: &str = "marsstg";
@@ -149,47 +141,5 @@ fn credentials_debug_redacts() {
     }
 }
 
-fn build_tar(entries: &[(&str, &[u8])]) -> Vec<u8> {
-    let mut builder = tar::Builder::new(Vec::new());
-    for (name, body) in entries {
-        let mut header = tar::Header::new_gnu();
-        header.set_size(body.len() as u64);
-        header.set_mode(0o644);
-        header.set_entry_type(tar::EntryType::Regular);
-        header.set_cksum();
-        builder.append_data(&mut header, name, &body[..]).unwrap();
-    }
-    builder.into_inner().unwrap()
-}
-
-fn gzip(data: &[u8]) -> Vec<u8> {
-    let mut gz = GzEncoder::new(Vec::new(), Compression::default());
-    gz.write_all(data).unwrap();
-    gz.finish().unwrap()
-}
-
-#[test]
-fn extract_plain_tar_reads_every_regular_file() {
-    let tar = build_tar(&[("service.cue", b"service"), ("cue.mod/module.cue", b"mod")]);
-    let files = extract(Bytes::from(tar)).unwrap();
-    assert_eq!(files.len(), 2);
-}
-
-#[test]
-fn extract_gzipped_tar_reads_every_regular_file() {
-    let tar = build_tar(&[("service.cue", b"hi")]);
-    let gz = gzip(&tar);
-    let files = extract(Bytes::from(gz)).unwrap();
-    assert_eq!(files.len(), 1);
-    assert_eq!(files["service.cue"], b"hi");
-}
-
-#[test]
-fn normaliser_rejects_absolute_and_parent_escape() {
-    assert!(normalise_tar_path(Path::new("/etc/passwd")).is_none());
-    assert!(normalise_tar_path(Path::new("../escape.cue")).is_none());
-    assert_eq!(
-        normalise_tar_path(Path::new("./service.cue")).as_deref(),
-        Some("service.cue"),
-    );
-}
+// tarball extraction + path normalisation coverage lives in
+// mars-definition-source-common::tests (shared with the other backends).

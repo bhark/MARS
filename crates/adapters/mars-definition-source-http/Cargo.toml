@@ -14,16 +14,15 @@ workspace = true
 
 [dependencies]
 mars-definition-source = { workspace = true }
+mars-definition-source-common = { workspace = true }
 async-trait            = { workspace = true }
 bytes                  = { workspace = true }
-flate2                 = { workspace = true }
 futures-core           = { workspace = true }
 futures-util           = { workspace = true }
 reqwest                = { workspace = true, features = ["rustls"] }
 serde                  = { workspace = true }
 serde_json             = { workspace = true }
 sha2                   = { workspace = true }
-tar                    = { workspace = true }
 thiserror              = { workspace = true }
 tokio                  = { workspace = true }
 tokio-stream           = { workspace = true }
