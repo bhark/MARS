@@ -68,6 +68,11 @@ pub struct RuleImport {
     pub label: Option<mars_style::LabelStyle>,
     pub label_text: Option<String>,
     pub label_placement: Option<mars_style::Placement>,
+    /// Lowered `RasterSymbolizer` body, when the rule had one. At most one
+    /// raster symbol per rule by SLD convention; a second is dropped with a
+    /// warning.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raster: Option<mars_style::RasterSymbol>,
     pub geom_kind_hint: GeomKindHint,
 }
 

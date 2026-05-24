@@ -2,7 +2,7 @@
   "user_styles": [
     {
       "layer_name": "dem",
-      "style_name": "unsupported_raster",
+      "style_name": "elevation_ramp",
       "title": null,
       "abstract_": null,
       "feature_type_styles": [
@@ -19,6 +19,40 @@
               "label": null,
               "label_text": null,
               "label_placement": null,
+              "raster": {
+                "opacity": 0.85,
+                "channel_selection": {
+                  "kind": "gray",
+                  "source": "1"
+                },
+                "contrast_enhancement": {
+                  "kind": "gamma",
+                  "value": 1.2
+                },
+                "color_map": {
+                  "mode": "ramp",
+                  "stops": [
+                    {
+                      "value": 0.0,
+                      "colour": "#000080",
+                      "opacity": null,
+                      "label": "sea"
+                    },
+                    {
+                      "value": 500.0,
+                      "colour": "#00ff00",
+                      "opacity": 1.0,
+                      "label": "lowland"
+                    },
+                    {
+                      "value": 3000.0,
+                      "colour": "#ffffff",
+                      "opacity": null,
+                      "label": "peak"
+                    }
+                  ]
+                }
+              },
               "geom_kind_hint": "Unknown"
             }
           ]
@@ -26,11 +60,5 @@
       ]
     }
   ],
-  "warnings": [
-    {
-      "kind": "raster-symbolizer-dropped",
-      "message": "RasterSymbolizer dropped (lenient mode): unsupported SLD feature: RasterSymbolizer",
-      "element_path": "Rule/RasterSymbolizer"
-    }
-  ]
+  "warnings": []
 }

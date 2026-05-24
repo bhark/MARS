@@ -58,14 +58,26 @@ fn user_layer_carries_layer_name() {
 }
 
 #[test]
-fn raster_symbolizer_demotes_to_warning() {
-    let xml = include_str!("../tests/fixtures/unsupported_raster.sld");
+fn raster_symbolizer_lowers_to_raster_symbol() {
+    let xml = include_str!("../tests/fixtures/raster_color_ramp.sld");
     let out = parse_sld(xml).unwrap();
-    assert!(out.warnings.iter().any(|w| w.kind == "raster-symbolizer-dropped"));
+    assert!(
+        !out.warnings
+            .iter()
+            .any(|w| w.kind.starts_with("raster-") && w.kind.ends_with("-dropped")),
+        "no raster child should be dropped: {:?}",
+        out.warnings
+    );
     let user_style = &out.user_styles[0];
     let rule = &user_style.feature_type_styles[0].rules[0];
     assert!(rule.passes.is_empty(), "raster rule has no geometry passes");
     assert!(rule.label.is_none());
+    let raster = rule.raster.as_ref().expect("raster lowered");
+    assert!((raster.opacity.unwrap() - 0.85).abs() < 1e-6);
+    let cm = raster.color_map.as_ref().expect("color map present");
+    assert_eq!(cm.stops.len(), 3);
+    assert_eq!(cm.stops[0].value, 0.0);
+    assert_eq!(cm.stops[2].value, 3000.0);
 }
 
 #[test]

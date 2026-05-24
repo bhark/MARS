@@ -72,6 +72,7 @@ pub(crate) fn lower_rule(r: &ast::Rule, warnings: &mut Vec<SldWarning>) -> Resul
 
     let mut hint = GeomKindHint::Unknown;
     let mut text_seen = false;
+    let mut raster_seen = false;
     for sym in &r.symbolizers {
         match sym {
             ast::Symbolizer::Point(p) => {
@@ -105,13 +106,16 @@ pub(crate) fn lower_rule(r: &ast::Rule, warnings: &mut Vec<SldWarning>) -> Resul
                 out.label_placement = placement;
             }
             ast::Symbolizer::Raster(rs) => {
-                if let Err(err) = raster::lower_raster(rs) {
+                if raster_seen {
                     warnings.push(SldWarning {
-                        kind: "raster-symbolizer-dropped",
-                        message: format!("RasterSymbolizer dropped (lenient mode): {err}"),
+                        kind: "multiple-raster-symbolizers",
+                        message: "Rule has more than one RasterSymbolizer; only the first is kept".into(),
                         element_path: "Rule/RasterSymbolizer".into(),
                     });
+                    continue;
                 }
+                raster_seen = true;
+                out.raster = Some(raster::lower_raster(rs, warnings)?);
             }
         }
     }
