@@ -30,12 +30,22 @@ const FUNCTION_MAP: &[(&str, &str)] = &[
     // mathematical
     ("abs", "abs"),
     ("round", "round"),
+    ("min", "min"),
+    ("max", "max"),
+    ("ceil", "ceil"),
+    ("floor", "floor"),
+    ("log", "log"),
+    ("sqrt", "sqrt"),
+    ("pow", "pow"),
     // string
     ("strconcat", "concat"),
     ("strsubstring", "substring"),
     ("strtoupper", "upper"),
     ("strtolower", "lower"),
     ("strlength", "length"),
+    ("strreplace", "strreplace"),
+    // color
+    ("interpolatecolor", "interpolatecolor"),
 ];
 
 fn lookup_function(name: &str) -> Option<&'static str> {

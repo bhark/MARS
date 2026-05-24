@@ -476,7 +476,7 @@ fn ident_starting_with_digit_rejected() {
 fn function_call_unknown_name_is_unsupported_function() {
     let f = Filter {
         expr: FilterExpr::Function(FunctionCall {
-            name: "interpolateColor".into(),
+            name: "totallyNotAFunction".into(),
             args: vec![],
         }),
     };
@@ -484,7 +484,7 @@ fn function_call_unknown_name_is_unsupported_function() {
     let SldError::UnsupportedFunction { name } = err else {
         panic!("expected UnsupportedFunction, got {err:?}");
     };
-    assert_eq!(name, "interpolateColor");
+    assert_eq!(name, "totallyNotAFunction");
 }
 
 #[test]
@@ -618,10 +618,7 @@ fn function_call_name_match_is_case_insensitive() {
 }
 
 #[test]
-fn function_call_strreplace_not_yet_supported_is_unsupported_function() {
-    // strReplace is part of the SE 1.1 curated string vocabulary but mars-expr
-    // has no replace() builtin yet; surface the typed error so callers know it
-    // is a vocabulary gap rather than a structural rejection.
+fn function_call_supported_strreplace_lowers() {
     let f = cmp(
         FilterExpr::PropertyIsEqualTo,
         FilterOperand::Function(FunctionCall {
@@ -630,10 +627,54 @@ fn function_call_strreplace_not_yet_supported_is_unsupported_function() {
         }),
         lit("foo"),
     );
-    let SldError::UnsupportedFunction { name } = lower(&f).unwrap_err() else {
-        panic!("expected UnsupportedFunction");
-    };
-    assert_eq!(name, "strReplace");
+    let (out, _) = lower(&f).unwrap();
+    assert_eq!(out, "strreplace(name, 'a', 'b') = 'foo'");
+    assert_round_trips(&out);
+}
+
+#[test]
+fn function_call_supported_interpolatecolor_lowers() {
+    let f = cmp(
+        FilterExpr::PropertyIsEqualTo,
+        FilterOperand::Function(FunctionCall {
+            name: "interpolateColor".into(),
+            args: vec![prop("t"), lit("#ff0000"), lit("#00ff00")],
+        }),
+        lit("#808000"),
+    );
+    let (out, _) = lower(&f).unwrap();
+    assert_eq!(out, "interpolatecolor(t, '#ff0000', '#00ff00') = '#808000'");
+    assert_round_trips(&out);
+}
+
+#[test]
+fn function_call_supported_math_extras_lower() {
+    // min / max are variadic; pow / log / sqrt / ceil / floor are unary or binary.
+    for (sld_name, mars_name, args, rhs) in [
+        ("min", "min", vec![prop("a"), prop("b")], "1"),
+        ("max", "max", vec![prop("a"), prop("b"), prop("c")], "9"),
+        ("ceil", "ceil", vec![prop("x")], "3"),
+        ("floor", "floor", vec![prop("x")], "2"),
+        ("sqrt", "sqrt", vec![prop("x")], "2"),
+        ("pow", "pow", vec![prop("x"), lit("2")], "16"),
+        ("log", "log", vec![prop("x")], "1"),
+        ("log", "log", vec![prop("x"), lit("10")], "2"),
+    ] {
+        let f = cmp(
+            FilterExpr::PropertyIsEqualTo,
+            FilterOperand::Function(FunctionCall {
+                name: sld_name.into(),
+                args,
+            }),
+            lit(rhs),
+        );
+        let (out, _) = lower(&f).unwrap();
+        assert!(
+            out.starts_with(&format!("{mars_name}(")),
+            "expected `{mars_name}(...)` for SLD `{sld_name}`, got `{out}`"
+        );
+        assert_round_trips(&out);
+    }
 }
 
 fn arith(ctor: fn(BinaryArith) -> FilterOperand, lhs: FilterOperand, rhs: FilterOperand) -> FilterOperand {

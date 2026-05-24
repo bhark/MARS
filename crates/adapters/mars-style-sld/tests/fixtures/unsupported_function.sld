@@ -10,7 +10,7 @@
         <Rule>
           <Filter>
             <ogc:PropertyIsEqualTo>
-              <ogc:Function name="interpolateColor">
+              <ogc:Function name="geomFromWkt">
                 <ogc:PropertyName>name</ogc:PropertyName>
               </ogc:Function>
               <ogc:Literal>5</ogc:Literal>
