@@ -40,9 +40,13 @@ tracing            = { workspace = true }
 mars-config        = { workspace = true, features = ["schema"] }
 mars-config-cue    = { workspace = true }
 mars-definition-source             = { workspace = true }
+mars-definition-source-azure       = { workspace = true }
 mars-definition-source-configmap   = { workspace = true }
+mars-definition-source-gcs         = { workspace = true }
 mars-definition-source-git         = { workspace = true }
+mars-definition-source-http        = { workspace = true }
 mars-definition-source-inline      = { workspace = true }
+mars-definition-source-oci         = { workspace = true }
 mars-definition-source-s3          = { workspace = true }
 mars-observability = { workspace = true }
 

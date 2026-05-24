@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use super::*;
-use crate::crd::definition::{ConfigMapRef, GitRef, GitRevision, S3Ref, SecretRef};
+use crate::crd::definition::{AzureRef, ConfigMapRef, GcsRef, GitRef, GitRevision, HttpRef, OciRef, S3Ref, SecretRef};
 
 fn bytes(s: &str) -> Vec<u8> {
     s.as_bytes().to_vec()
@@ -431,4 +431,213 @@ fn interval_humantime_parses() {
 fn interval_invalid_rejected() {
     let err = parse_optional_interval(Some("not-a-duration")).expect_err("must reject");
     assert!(matches!(err, ResolveError::InvalidInterval { .. }));
+}
+
+// ---- http / gcs / azure / oci dispatch -------------------------------------
+
+fn spec_http(url: &str, secret_ref: Option<&str>) -> DefinitionSpec {
+    DefinitionSpec {
+        http_ref: Some(HttpRef {
+            url: url.into(),
+            interval: None,
+            secret_ref: secret_ref.map(|n| SecretRef { name: n.into() }),
+        }),
+        ..Default::default()
+    }
+}
+
+fn spec_gcs(secret_ref: Option<&str>) -> DefinitionSpec {
+    DefinitionSpec {
+        gcs_ref: Some(GcsRef {
+            bucket: "mars-defs".into(),
+            key: "def.tar.gz".into(),
+            interval: None,
+            secret_ref: secret_ref.map(|n| SecretRef { name: n.into() }),
+        }),
+        ..Default::default()
+    }
+}
+
+fn spec_azure(secret_ref: Option<&str>) -> DefinitionSpec {
+    DefinitionSpec {
+        azure_ref: Some(AzureRef {
+            account: "marsacct".into(),
+            container: "defs".into(),
+            key: "def.tar.gz".into(),
+            endpoint: None,
+            interval: None,
+            secret_ref: secret_ref.map(|n| SecretRef { name: n.into() }),
+        }),
+        ..Default::default()
+    }
+}
+
+fn spec_oci(plain_http: bool, secret_ref: Option<&str>) -> DefinitionSpec {
+    DefinitionSpec {
+        oci_ref: Some(OciRef {
+            registry: "registry.example.com".into(),
+            repository: "org/mars-defs".into(),
+            reference: "v1".into(),
+            plain_http,
+            interval: None,
+            secret_ref: secret_ref.map(|n| SecretRef { name: n.into() }),
+        }),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn http_no_secret_is_public() {
+    let spec = spec_http("https://defs.example.com/mod.tar.gz", None);
+    ok_of(resolve_from_resolved(&spec, None));
+}
+
+#[test]
+fn http_basic_bundle_selects_basic() {
+    let bundle = make_bundle("http-basic", &[("username", "alice"), ("password", "hunter2")]);
+    let (auth, _) = http_auth_from_bundle(Some(&bundle), true).expect("basic ok");
+    assert!(matches!(auth, HttpAuth::Basic { .. }));
+}
+
+#[test]
+fn http_bearer_bundle_selects_bearer() {
+    let bundle = make_bundle("http-bearer", &[("bearerToken", "t")]);
+    let (auth, _) = http_auth_from_bundle(Some(&bundle), true).expect("bearer ok");
+    assert!(matches!(auth, HttpAuth::Bearer(_)));
+}
+
+#[test]
+fn http_mixed_modes_rejected() {
+    let bundle = make_bundle("mixed", &[("username", "u"), ("password", "p"), ("bearerToken", "t")]);
+    let err = http_auth_from_bundle(Some(&bundle), true).expect_err("must reject");
+    assert!(matches!(err, ResolveError::ConflictingHttpAuthModes { .. }));
+}
+
+#[test]
+fn http_tls_only_bundle_yields_none_auth_with_tls() {
+    let bundle = make_bundle(
+        "tls-only",
+        &[("tls.crt", "CERTPEM"), ("tls.key", "KEYPEM"), ("ca.crt", "CAPEM")],
+    );
+    let (auth, tls) = http_auth_from_bundle(Some(&bundle), true).expect("tls-only ok");
+    assert!(matches!(auth, HttpAuth::None));
+    let tls = tls.expect("tls bundle present");
+    assert!(tls.client_cert.is_some() && tls.client_key.is_some() && tls.ca_cert.is_some());
+}
+
+#[test]
+fn gcs_no_secret_is_default_chain() {
+    let spec = spec_gcs(None);
+    ok_of(resolve_from_resolved(&spec, None));
+}
+
+#[test]
+fn gcs_service_account_bundle_selects_inline_json() {
+    // a real RSA private key is required by object_store::gcp at build time,
+    // so we exercise the credential-decoding helper directly rather than
+    // routing through the dispatcher (which would try to construct the
+    // adapter and fail on the dummy key).
+    let bundle = make_bundle("gcs-sa", &[("serviceAccountKey", "{}")]);
+    let creds = gcs_credentials_from_bundle(Some(&bundle), true).expect("sa ok");
+    let creds = creds.expect("inline json");
+    assert!(matches!(creds, GcsCredentials::ServiceAccountJson(_)));
+}
+
+#[test]
+fn gcs_bundle_without_known_keys_falls_back_to_chain() {
+    let bundle = make_bundle("gcs-empty", &[("unrelated", "x")]);
+    let creds = gcs_credentials_from_bundle(Some(&bundle), true).expect("none ok");
+    assert!(creds.is_none());
+}
+
+#[test]
+fn azure_access_key_bundle_selects_access_key() {
+    let bundle = make_bundle("az-ak", &[("accessKey", "abc")]);
+    let creds = azure_credentials_from_bundle(Some(&bundle), true).expect("ak ok");
+    assert!(matches!(creds, Some(AzureCredentials::AccessKey(_))));
+}
+
+#[test]
+fn azure_sas_token_bundle_selects_sas() {
+    let bundle = make_bundle("az-sas", &[("sasToken", "sv=2024")]);
+    let creds = azure_credentials_from_bundle(Some(&bundle), true).expect("sas ok");
+    assert!(matches!(creds, Some(AzureCredentials::SasToken(_))));
+}
+
+#[test]
+fn azure_bearer_bundle_selects_bearer() {
+    let bundle = make_bundle("az-bearer", &[("bearerToken", "t")]);
+    let creds = azure_credentials_from_bundle(Some(&bundle), true).expect("bearer ok");
+    assert!(matches!(creds, Some(AzureCredentials::Bearer(_))));
+}
+
+#[test]
+fn azure_mixed_modes_rejected() {
+    let bundle = make_bundle("az-mixed", &[("accessKey", "a"), ("sasToken", "s")]);
+    let err = azure_credentials_from_bundle(Some(&bundle), true).expect_err("must reject");
+    assert!(matches!(err, ResolveError::ConflictingAzureAuthModes { .. }));
+}
+
+#[test]
+fn azure_dispatch_with_emulator_skipped_for_dispatcher_uses_account() {
+    // dispatcher only verifies the wiring; the adapter accepts a real account
+    // without touching the network until fetch.
+    let spec = spec_azure(None);
+    ok_of(resolve_from_resolved(&spec, None));
+}
+
+#[test]
+fn oci_no_secret_is_anonymous() {
+    let spec = spec_oci(false, None);
+    ok_of(resolve_from_resolved(&spec, None));
+}
+
+#[test]
+fn oci_plain_http_threaded_into_auth() {
+    let (auth, _) = oci_auth_from_bundle(None, false, true).expect("anon ok");
+    match auth {
+        OciAuth::None { plain_http } => assert!(plain_http),
+        other => panic!("expected None auth, got {other:?}"),
+    }
+}
+
+#[test]
+fn oci_basic_bundle_selects_basic_carries_plain_http() {
+    let bundle = make_bundle("oci-basic", &[("username", "u"), ("password", "p")]);
+    let (auth, _) = oci_auth_from_bundle(Some(&bundle), true, true).expect("basic ok");
+    match auth {
+        OciAuth::Basic { plain_http, .. } => assert!(plain_http),
+        other => panic!("expected Basic auth, got {other:?}"),
+    }
+}
+
+#[test]
+fn oci_mixed_modes_rejected() {
+    let bundle = make_bundle(
+        "oci-mixed",
+        &[("username", "u"), ("password", "p"), ("bearerToken", "t")],
+    );
+    let err = oci_auth_from_bundle(Some(&bundle), true, false).expect_err("must reject");
+    assert!(matches!(err, ResolveError::ConflictingOciAuthModes { .. }));
+}
+
+#[test]
+fn http_dispatch_with_basic_bundle() {
+    let spec = spec_http("https://defs.example.com/mod.tar.gz", Some("creds"));
+    let bundle = make_bundle("creds", &[("username", "u"), ("password", "p")]);
+    ok_of(resolve_from_resolved(&spec, Some(bundle)));
+}
+
+#[test]
+fn azure_dispatch_with_access_key_bundle() {
+    let spec = spec_azure(Some("az-creds"));
+    let bundle = make_bundle("az-creds", &[("accessKey", "abc")]);
+    ok_of(resolve_from_resolved(&spec, Some(bundle)));
+}
+
+#[test]
+fn oci_dispatch_with_basic_bundle() {
+    let spec = spec_oci(false, Some("oci-creds"));
+    let bundle = make_bundle("oci-creds", &[("username", "u"), ("password", "p")]);
+    ok_of(resolve_from_resolved(&spec, Some(bundle)));
 }

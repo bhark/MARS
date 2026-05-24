@@ -42,7 +42,8 @@ pub(crate) struct MarsServiceSpec {
     pub(crate) cluster_ref: ClusterRef,
 
     /// `RenderDefinition` source: sibling-key oneOf (`inline`, `configMapRef`,
-    /// `gitRef`, `s3Ref`). Exactly one variant must be set.
+    /// `gitRef`, `s3Ref`, `httpRef`, `gcsRef`, `azureRef`, `ociRef`).
+    /// Exactly one variant must be set.
     pub(crate) definition: DefinitionSpec,
 
     /// Logical source ids to pull from the cluster catalog. Each entry must
@@ -50,20 +51,16 @@ pub(crate) struct MarsServiceSpec {
     pub(crate) sources: Vec<String>,
 
     /// Service-side reprojection narrowing. Intersected against the cluster
-    /// default at compose time. Parsed into `mars_config::Reprojection` at
-    /// reconcile; kept opaque in the CRD schema for the same reason as
-    /// `MarsServiceCluster.spec.reprojection`.
+    /// default at compose time.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schemars(schema_with = "super::schema::preserve_unknown_fields_optional")]
-    pub(crate) reprojection: Option<serde_json::Value>,
+    pub(crate) reprojection: Option<mars_config::Reprojection>,
 
-    /// Opaque `mars_config::Interfaces` overlay. When set, replaces the cluster
+    /// `mars_config::Interfaces` overlay. When set, replaces the cluster
     /// default and the render-definition's own `interfaces` block entirely
     /// (whole-value overwrite). Use to flip per-service toggles like
     /// `wfs.enabled` or `ogc_features.enabled` from the operator boundary.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schemars(schema_with = "super::schema::preserve_unknown_fields_optional")]
-    pub(crate) interfaces: Option<serde_json::Value>,
+    pub(crate) interfaces: Option<mars_config::Interfaces>,
 
     /// Optional reference to a Secret carrying artifact-store writer
     /// credentials (e.g. `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` /
@@ -141,7 +138,9 @@ pub(crate) struct Condition {
 /// so call sites can map them onto status conditions without string sniffing.
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum SpecValidationError {
-    #[error("spec.definition must set exactly one of `inline`, `configMapRef`, `gitRef`, `s3Ref`; found {0}")]
+    #[error(
+        "spec.definition must set exactly one of `inline`, `configMapRef`, `gitRef`, `s3Ref`, `httpRef`, `gcsRef`, `azureRef`, `ociRef`; found {0}"
+    )]
     DefinitionVariantCount(usize),
 }
 

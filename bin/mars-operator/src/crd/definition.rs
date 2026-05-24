@@ -48,6 +48,24 @@ pub(crate) struct DefinitionSpec {
     /// S3-compatible object store hosting a tarball of the CUE module.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) s3_ref: Option<S3Ref>,
+
+    /// Plain HTTP(S) endpoint serving a tarball of the CUE module. Polls
+    /// via conditional GET (ETag / Last-Modified).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) http_ref: Option<HttpRef>,
+
+    /// Google Cloud Storage object holding a tarball of the CUE module.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) gcs_ref: Option<GcsRef>,
+
+    /// Azure Blob Storage object holding a tarball of the CUE module.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) azure_ref: Option<AzureRef>,
+
+    /// OCI registry artifact whose primary layer is a tarball of the CUE
+    /// module.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) oci_ref: Option<OciRef>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -115,6 +133,76 @@ pub(crate) struct S3Ref {
     pub(crate) secret_ref: Option<SecretRef>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct HttpRef {
+    /// Absolute URL of the tarball. `http://` and `https://` accepted; the
+    /// adapter rejects basic / bearer auth over plaintext.
+    pub(crate) url: String,
+    /// Poll cadence. Defaults to `1m` at the adapter when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) interval: Option<String>,
+    /// Credential bundle (`username`+`password` for basic, `bearerToken` for
+    /// bearer). Adds `tls.crt`+`tls.key`+`ca.crt` for mTLS / custom-CA.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) secret_ref: Option<SecretRef>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct GcsRef {
+    pub(crate) bucket: String,
+    /// Object key for a tarball containing the CUE module.
+    pub(crate) key: String,
+    /// Poll cadence. Defaults to `1m` at the adapter when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) interval: Option<String>,
+    /// Credential bundle: `serviceAccountKey` (inline JSON). Falls back to
+    /// the default GCP credential chain when omitted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) secret_ref: Option<SecretRef>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct AzureRef {
+    pub(crate) account: String,
+    pub(crate) container: String,
+    /// Blob name for a tarball containing the CUE module.
+    pub(crate) key: String,
+    /// Optional endpoint override (e.g. private endpoint).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) endpoint: Option<String>,
+    /// Poll cadence. Defaults to `1m` at the adapter when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) interval: Option<String>,
+    /// Credential bundle: one of `accessKey`, `sasToken`, `bearerToken`.
+    /// Falls back to the default Azure credential chain when omitted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) secret_ref: Option<SecretRef>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct OciRef {
+    /// Registry host[:port] without a scheme.
+    pub(crate) registry: String,
+    /// Repository path (e.g. `org/mars-defs`).
+    pub(crate) repository: String,
+    /// Tag (`v1`, `latest`) or digest (`sha256:...`).
+    pub(crate) reference: String,
+    /// Use plain `http://` instead of `https://`. Default false.
+    #[serde(default)]
+    pub(crate) plain_http: bool,
+    /// Poll cadence. Defaults to `1m` at the adapter when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) interval: Option<String>,
+    /// Credential bundle: `username`+`password` for basic, `bearerToken` for
+    /// static bearer. Adds `tls.crt`+`tls.key`+`ca.crt` for mTLS / custom-CA.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) secret_ref: Option<SecretRef>,
+}
+
 impl DefinitionSpec {
     /// Number of sibling variants currently set. Used by the admission
     /// validator to enforce exactly-one without naming each branch twice.
@@ -123,5 +211,9 @@ impl DefinitionSpec {
             + usize::from(self.config_map_ref.is_some())
             + usize::from(self.git_ref.is_some())
             + usize::from(self.s3_ref.is_some())
+            + usize::from(self.http_ref.is_some())
+            + usize::from(self.gcs_ref.is_some())
+            + usize::from(self.azure_ref.is_some())
+            + usize::from(self.oci_ref.is_some())
     }
 }

@@ -16,17 +16,23 @@ use k8s_openapi::api::core::v1::Secret;
 use kube::api::Api;
 use mars_config::units;
 use mars_definition_source::{DEFAULT_ENTRY, DefinitionSource};
+use mars_definition_source_azure::{AzureConfigError, AzureCredentials, AzureDefinitionSource};
 use mars_definition_source_configmap::ConfigMapDefinitionSource;
+use mars_definition_source_gcs::{GcsConfigError, GcsCredentials, GcsDefinitionSource};
 use mars_definition_source_git::{GitAuth, GitConfigError, GitDefinitionSource, GitReference, TlsBundle};
+use mars_definition_source_http::{HttpAuth, HttpConfigError, HttpDefinitionSource, TlsBundle as HttpTlsBundle};
 use mars_definition_source_inline::InlineDefinitionSource;
+use mars_definition_source_oci::{OciAuth, OciConfigError, OciDefinitionSource, TlsBundle as OciTlsBundle};
 use mars_definition_source_s3::{S3ConfigError, S3Credentials, S3DefinitionSource};
 
-use crate::crd::definition::{DefinitionSpec, GitRef, GitRevision, S3Ref};
+use crate::crd::definition::{AzureRef, DefinitionSpec, GcsRef, GitRef, GitRevision, HttpRef, OciRef, S3Ref};
 
 /// Errors raised while translating a CRD `DefinitionSpec` into a live adapter.
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum ResolveError {
-    #[error("spec.definition must set exactly one of inline / configMapRef / gitRef / s3Ref (got {got})")]
+    #[error(
+        "spec.definition must set exactly one of inline / configMapRef / gitRef / s3Ref / httpRef / gcsRef / azureRef / ociRef (got {got})"
+    )]
     ExactlyOneVariant { got: usize },
 
     #[error("git reference must set exactly one of branch / tag / commit")]
@@ -49,6 +55,17 @@ pub(crate) enum ResolveError {
     #[error("secret '{secret}': s3 credentials require both accessKey and secretKey when set")]
     IncompleteS3Credentials { secret: String },
 
+    #[error("secret '{secret}': conflicting http auth modes; supply exactly one of (username+password) / bearerToken")]
+    ConflictingHttpAuthModes { secret: String },
+
+    #[error(
+        "secret '{secret}': conflicting azure auth modes; supply exactly one of accessKey / sasToken / bearerToken"
+    )]
+    ConflictingAzureAuthModes { secret: String },
+
+    #[error("secret '{secret}': conflicting oci auth modes; supply exactly one of (username+password) / bearerToken")]
+    ConflictingOciAuthModes { secret: String },
+
     #[error("invalid interval '{input}': {message}")]
     InvalidInterval { input: String, message: String },
 
@@ -60,6 +77,18 @@ pub(crate) enum ResolveError {
 
     #[error("s3 adapter config: {0}")]
     S3Config(#[from] S3ConfigError),
+
+    #[error("http adapter config: {0}")]
+    HttpConfig(#[from] HttpConfigError),
+
+    #[error("gcs adapter config: {0}")]
+    GcsConfig(#[from] GcsConfigError),
+
+    #[error("azure adapter config: {0}")]
+    AzureConfig(#[from] AzureConfigError),
+
+    #[error("oci adapter config: {0}")]
+    OciConfig(#[from] OciConfigError),
 }
 
 /// Translate a `MarsService.spec.definition` block + the operator's kube
@@ -125,6 +154,18 @@ pub(crate) fn resolve_from_resolved(
     if let Some(s3_ref) = &spec.s3_ref {
         return build_s3_adapter(s3_ref, bundle.as_ref());
     }
+    if let Some(http_ref) = &spec.http_ref {
+        return build_http_adapter(http_ref, bundle.as_ref());
+    }
+    if let Some(gcs_ref) = &spec.gcs_ref {
+        return build_gcs_adapter(gcs_ref, bundle.as_ref());
+    }
+    if let Some(azure_ref) = &spec.azure_ref {
+        return build_azure_adapter(azure_ref, bundle.as_ref());
+    }
+    if let Some(oci_ref) = &spec.oci_ref {
+        return build_oci_adapter(oci_ref, bundle.as_ref());
+    }
     // configMapRef is handled in resolve() and cannot reach here in production;
     // exposed in tests as ExactlyOneVariant-friendly behaviour by leaving the
     // configmap variant out of pure-dispatch inputs.
@@ -151,6 +192,26 @@ async fn fetch_secret_bundle(
             spec.s3_ref
                 .as_ref()
                 .and_then(|s| s.secret_ref.as_ref().map(|r| &r.name))
+        })
+        .or_else(|| {
+            spec.http_ref
+                .as_ref()
+                .and_then(|h| h.secret_ref.as_ref().map(|r| &r.name))
+        })
+        .or_else(|| {
+            spec.gcs_ref
+                .as_ref()
+                .and_then(|g| g.secret_ref.as_ref().map(|r| &r.name))
+        })
+        .or_else(|| {
+            spec.azure_ref
+                .as_ref()
+                .and_then(|a| a.secret_ref.as_ref().map(|r| &r.name))
+        })
+        .or_else(|| {
+            spec.oci_ref
+                .as_ref()
+                .and_then(|o| o.secret_ref.as_ref().map(|r| &r.name))
         });
     let Some(name) = secret_name else {
         return Ok(None);
@@ -203,6 +264,64 @@ fn build_s3_adapter(
         s3_ref.key.clone(),
         interval,
         credentials,
+    )?;
+    Ok(Box::new(adapter))
+}
+
+fn build_http_adapter(
+    http_ref: &HttpRef,
+    bundle: Option<&ResolvedSecret>,
+) -> Result<Box<dyn DefinitionSource>, ResolveError> {
+    let (auth, tls) = http_auth_from_bundle(bundle, http_ref.secret_ref.is_some())?;
+    let interval = parse_optional_interval(http_ref.interval.as_deref())?;
+    // operator does not own a persistent on-disk validator cache for the
+    // adapter; restarts re-download once before the conditional GET cache
+    // is repopulated. extra headers are an adapter feature not surfaced in
+    // the crd (operator-set headers would be a separate spec field).
+    let adapter = HttpDefinitionSource::new(http_ref.url.clone(), interval, auth, tls, None, Vec::new())?;
+    Ok(Box::new(adapter))
+}
+
+fn build_gcs_adapter(
+    gcs_ref: &GcsRef,
+    bundle: Option<&ResolvedSecret>,
+) -> Result<Box<dyn DefinitionSource>, ResolveError> {
+    let credentials = gcs_credentials_from_bundle(bundle, gcs_ref.secret_ref.is_some())?;
+    let interval = parse_optional_interval(gcs_ref.interval.as_deref())?;
+    let adapter = GcsDefinitionSource::new(gcs_ref.bucket.clone(), gcs_ref.key.clone(), interval, credentials)?;
+    Ok(Box::new(adapter))
+}
+
+fn build_azure_adapter(
+    azure_ref: &AzureRef,
+    bundle: Option<&ResolvedSecret>,
+) -> Result<Box<dyn DefinitionSource>, ResolveError> {
+    let credentials = azure_credentials_from_bundle(bundle, azure_ref.secret_ref.is_some())?;
+    let interval = parse_optional_interval(azure_ref.interval.as_deref())?;
+    let adapter = AzureDefinitionSource::new(
+        azure_ref.account.clone(),
+        azure_ref.container.clone(),
+        azure_ref.key.clone(),
+        azure_ref.endpoint.clone(),
+        interval,
+        credentials,
+    )?;
+    Ok(Box::new(adapter))
+}
+
+fn build_oci_adapter(
+    oci_ref: &OciRef,
+    bundle: Option<&ResolvedSecret>,
+) -> Result<Box<dyn DefinitionSource>, ResolveError> {
+    let (auth, tls) = oci_auth_from_bundle(bundle, oci_ref.secret_ref.is_some(), oci_ref.plain_http)?;
+    let interval = parse_optional_interval(oci_ref.interval.as_deref())?;
+    let adapter = OciDefinitionSource::new(
+        oci_ref.registry.clone(),
+        oci_ref.repository.clone(),
+        oci_ref.reference.clone(),
+        interval,
+        auth,
+        tls,
     )?;
     Ok(Box::new(adapter))
 }
@@ -328,6 +447,185 @@ fn s3_credentials_from_bundle(
             secret: bundle.name.clone(),
         }),
     }
+}
+
+// http / oci share the basic + bearer key bundle with git, plus the same
+// tls.* triple. only the auth variants differ.
+fn http_auth_from_bundle(
+    bundle: Option<&ResolvedSecret>,
+    secret_ref_set: bool,
+) -> Result<(HttpAuth, Option<HttpTlsBundle>), ResolveError> {
+    let Some(bundle) = bundle else {
+        debug_assert!(
+            !secret_ref_set,
+            "fetch_secret_bundle should have produced Some when secret_ref is set"
+        );
+        return Ok((HttpAuth::None, None));
+    };
+    let data = &bundle.data;
+    let has_basic = data.contains_key(GIT_KEY_USERNAME) || data.contains_key(GIT_KEY_PASSWORD);
+    let has_bearer = data.contains_key(GIT_KEY_BEARER);
+    if has_basic && has_bearer {
+        return Err(ResolveError::ConflictingHttpAuthModes {
+            secret: bundle.name.clone(),
+        });
+    }
+    let auth = if has_basic {
+        HttpAuth::Basic {
+            username: read_required_string(data, &bundle.name, GIT_KEY_USERNAME)?,
+            password: read_required_string(data, &bundle.name, GIT_KEY_PASSWORD)?,
+        }
+    } else if has_bearer {
+        HttpAuth::Bearer(read_required_string(data, &bundle.name, GIT_KEY_BEARER)?)
+    } else {
+        HttpAuth::None
+    };
+    let tls = build_http_tls_bundle(data);
+    Ok((auth, tls))
+}
+
+fn build_http_tls_bundle(data: &BTreeMap<String, Vec<u8>>) -> Option<HttpTlsBundle> {
+    let cert = data.get(TLS_KEY_CERT).cloned();
+    let key = data.get(TLS_KEY_KEY).cloned();
+    let ca = data.get(TLS_KEY_CA).cloned();
+    if cert.is_none() && key.is_none() && ca.is_none() {
+        return None;
+    }
+    Some(HttpTlsBundle {
+        client_cert: cert,
+        client_key: key,
+        ca_cert: ca,
+    })
+}
+
+fn oci_auth_from_bundle(
+    bundle: Option<&ResolvedSecret>,
+    secret_ref_set: bool,
+    plain_http: bool,
+) -> Result<(OciAuth, Option<OciTlsBundle>), ResolveError> {
+    let Some(bundle) = bundle else {
+        debug_assert!(
+            !secret_ref_set,
+            "fetch_secret_bundle should have produced Some when secret_ref is set"
+        );
+        return Ok((OciAuth::None { plain_http }, None));
+    };
+    let data = &bundle.data;
+    let has_basic = data.contains_key(GIT_KEY_USERNAME) || data.contains_key(GIT_KEY_PASSWORD);
+    let has_bearer = data.contains_key(GIT_KEY_BEARER);
+    if has_basic && has_bearer {
+        return Err(ResolveError::ConflictingOciAuthModes {
+            secret: bundle.name.clone(),
+        });
+    }
+    let auth = if has_basic {
+        OciAuth::Basic {
+            username: read_required_string(data, &bundle.name, GIT_KEY_USERNAME)?,
+            password: read_required_string(data, &bundle.name, GIT_KEY_PASSWORD)?,
+            plain_http,
+        }
+    } else if has_bearer {
+        OciAuth::Bearer {
+            token: read_required_string(data, &bundle.name, GIT_KEY_BEARER)?,
+            plain_http,
+        }
+    } else {
+        OciAuth::None { plain_http }
+    };
+    let tls = build_oci_tls_bundle(data);
+    Ok((auth, tls))
+}
+
+fn build_oci_tls_bundle(data: &BTreeMap<String, Vec<u8>>) -> Option<OciTlsBundle> {
+    let cert = data.get(TLS_KEY_CERT).cloned();
+    let key = data.get(TLS_KEY_KEY).cloned();
+    let ca = data.get(TLS_KEY_CA).cloned();
+    if cert.is_none() && key.is_none() && ca.is_none() {
+        return None;
+    }
+    Some(OciTlsBundle {
+        client_cert: cert,
+        client_key: key,
+        ca_cert: ca,
+    })
+}
+
+// gcs bundle: a single key holds inline service-account json.
+const GCS_KEY_SERVICE_ACCOUNT: &str = "serviceAccountKey";
+
+fn gcs_credentials_from_bundle(
+    bundle: Option<&ResolvedSecret>,
+    secret_ref_set: bool,
+) -> Result<Option<GcsCredentials>, ResolveError> {
+    let Some(bundle) = bundle else {
+        debug_assert!(
+            !secret_ref_set,
+            "fetch_secret_bundle should have produced Some when secret_ref is set"
+        );
+        return Ok(None);
+    };
+    let data = &bundle.data;
+    if let Some(json) = data.get(GCS_KEY_SERVICE_ACCOUNT) {
+        let _ = json; // value read via the helper for the utf-8 check
+        let json = read_required_string(data, &bundle.name, GCS_KEY_SERVICE_ACCOUNT)?;
+        return Ok(Some(GcsCredentials::ServiceAccountJson(json)));
+    }
+    // bundle present without recognised gcs keys: fall through to the default
+    // credential chain. (matches the git/http "bundle for mtls only" idiom.)
+    Ok(None)
+}
+
+// azure bundle: one of accessKey / sasToken / bearerToken. accessKey is
+// distinct from the s3 accessKey key by scope (this secret belongs to an
+// azureRef, never the s3Ref); the operator never multiplexes one bundle
+// across both.
+const AZURE_KEY_ACCESS_KEY: &str = "accessKey";
+const AZURE_KEY_SAS_TOKEN: &str = "sasToken";
+const AZURE_KEY_BEARER: &str = "bearerToken";
+
+fn azure_credentials_from_bundle(
+    bundle: Option<&ResolvedSecret>,
+    secret_ref_set: bool,
+) -> Result<Option<AzureCredentials>, ResolveError> {
+    let Some(bundle) = bundle else {
+        debug_assert!(
+            !secret_ref_set,
+            "fetch_secret_bundle should have produced Some when secret_ref is set"
+        );
+        return Ok(None);
+    };
+    let data = &bundle.data;
+    let has_access = data.contains_key(AZURE_KEY_ACCESS_KEY);
+    let has_sas = data.contains_key(AZURE_KEY_SAS_TOKEN);
+    let has_bearer = data.contains_key(AZURE_KEY_BEARER);
+    let modes = usize::from(has_access) + usize::from(has_sas) + usize::from(has_bearer);
+    if modes > 1 {
+        return Err(ResolveError::ConflictingAzureAuthModes {
+            secret: bundle.name.clone(),
+        });
+    }
+    if has_access {
+        return Ok(Some(AzureCredentials::AccessKey(read_required_string(
+            data,
+            &bundle.name,
+            AZURE_KEY_ACCESS_KEY,
+        )?)));
+    }
+    if has_sas {
+        return Ok(Some(AzureCredentials::SasToken(read_required_string(
+            data,
+            &bundle.name,
+            AZURE_KEY_SAS_TOKEN,
+        )?)));
+    }
+    if has_bearer {
+        return Ok(Some(AzureCredentials::Bearer(read_required_string(
+            data,
+            &bundle.name,
+            AZURE_KEY_BEARER,
+        )?)));
+    }
+    Ok(None)
 }
 
 fn read_required_bytes(

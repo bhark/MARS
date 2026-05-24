@@ -115,6 +115,14 @@ fn definition_adapter_label(spec: &DefinitionSpec) -> &'static str {
         "gitRef"
     } else if spec.s3_ref.is_some() {
         "s3Ref"
+    } else if spec.http_ref.is_some() {
+        "httpRef"
+    } else if spec.gcs_ref.is_some() {
+        "gcsRef"
+    } else if spec.azure_ref.is_some() {
+        "azureRef"
+    } else if spec.oci_ref.is_some() {
+        "ociRef"
     } else {
         "unknown"
     }
