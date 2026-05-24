@@ -43,6 +43,7 @@ fn ogc_features_config_defaults_are_safe() {
     assert_eq!(cfg.metadata_cache_max_age_seconds, 300);
     assert_eq!(cfg.items_cache_max_age_seconds, 60);
     assert!(cfg.html);
+    assert!(!cfg.count_matched);
 }
 
 #[test]
@@ -101,6 +102,15 @@ fn ogc_features_config_yaml_round_trip() {
     assert_eq!(cfg.items_cache_max_age_seconds, 30);
     // unset fields keep their defaults
     assert_eq!(cfg.formats.len(), 3);
+    assert!(!cfg.count_matched);
+}
+
+#[test]
+fn ogc_features_config_yaml_count_matched_opt_in() {
+    let yaml = concat!("enabled: true\n", "count_matched: true\n");
+    let cfg: OgcFeaturesConfig = serde_yaml_ng::from_str(yaml).expect("ogc-features yaml");
+    assert!(cfg.enabled);
+    assert!(cfg.count_matched);
 }
 
 #[test]

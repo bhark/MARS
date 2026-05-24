@@ -310,6 +310,9 @@ pub struct OgcFeaturesConfig {
     /// Toggle for the HTML representation (Features Part 1 HTML conformance).
     #[serde(default = "default_true")]
     pub html: bool,
+    // extra COUNT(*) per /items request; off by default
+    #[serde(default)]
+    pub count_matched: bool,
 }
 
 fn default_wfs_versions() -> Vec<String> {
@@ -377,6 +380,7 @@ impl Default for OgcFeaturesConfig {
             metadata_cache_max_age_seconds: default_features_metadata_max_age(),
             items_cache_max_age_seconds: default_features_items_max_age(),
             html: true,
+            count_matched: false,
         }
     }
 }
