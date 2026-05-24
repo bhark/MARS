@@ -240,6 +240,7 @@ fn build_interfaces(skel: &Skeleton, declared_formats: &[String]) -> Interfaces 
         ogc_features: Default::default(),
         tile_cache: None,
         cors: None,
+        rate_limit: None,
     }
 }
 
