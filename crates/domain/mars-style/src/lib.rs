@@ -14,7 +14,7 @@ mod stroke;
 mod style;
 mod stylesheet;
 
-pub use colour::{Colour, FillPaint, lookup_css_named};
+pub use colour::{Colour, FillPaint, GradientStop, lookup_css_named};
 pub use label::{
     AnchorPosition, Halo, LabelStyle, LabelSurvival, LineAngleMode, Placement, PolygonStrategy, ResolvedLabelStyle,
     TextAlign,

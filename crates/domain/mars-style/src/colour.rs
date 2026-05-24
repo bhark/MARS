@@ -242,16 +242,32 @@ impl<'de> Deserialize<'de> for Colour {
     }
 }
 
-/// Polygon fill paint. `Solid` is a bare hex string on the wire; `Hatch`
-/// and `Image` are tagged maps. Dispatch is exhaustive on purpose so a new
-/// variant breaks the build at every match site (see `docs/EXTENDING.md`
-/// principle 2).
+/// One colour stop on a gradient. `offset` is in `[0.0, 1.0]`; the renderer
+/// clamps and sorts stops at lower-time so out-of-range or unordered authored
+/// values still produce a stable shader.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct GradientStop {
+    pub offset: f32,
+    pub colour: Colour,
+}
+
+/// Polygon fill paint. `Solid` is a bare hex string on the wire; `Hatch`,
+/// `Image`, and the gradient variants are tagged maps. Dispatch is
+/// exhaustive on purpose so a new variant breaks the build at every match
+/// site (see `docs/EXTENDING.md` principle 2).
 ///
-/// Procedural variants (`Solid`, `Hatch`) reach the renderer through
-/// `DrawOp::Path` and the `fill/` dispatcher. Non-procedural variants
-/// (`Image`, future `Svg`) reach the renderer through `DrawOp::Pattern`
-/// and the `pattern/` dispatcher; the runtime is responsible for picking
-/// the right DrawOp variant per fill paint.
+/// Procedural variants (`Solid`, `Hatch`, `LinearGradient`, `RadialGradient`)
+/// reach the renderer through `DrawOp::Path` and the `fill/` dispatcher.
+/// Non-procedural variants (`Image`, future `Svg`) reach the renderer through
+/// `DrawOp::Pattern` and the `pattern/` dispatcher; the runtime is responsible
+/// for picking the right DrawOp variant per fill paint.
+///
+/// Gradient endpoint coordinates are normalised to the path's axis-aligned
+/// bounding box: `(0,0)` = top-left, `(1,1)` = bottom-right. Radial gradients
+/// scale `radius` by the bbox's longer extent. This matches SVG's
+/// `gradientUnits="objectBoundingBox"` so authored configs are independent of
+/// the polygon's pixel size.
 #[derive(Debug, Clone, PartialEq)]
 // hand-coded ser/de accepts a hex string or a tagged map; the schema stub
 // captures the tagged-map shape and falls back to string for `Solid`.
@@ -271,6 +287,22 @@ pub enum FillPaint {
     /// rotation knobs are deferred until a concrete need surfaces.
     Image {
         name: String,
+    },
+    /// Linear gradient. `start` and `end` are bbox-relative `[x, y]` in
+    /// `[0.0, 1.0]`. At least two stops are required for a visible gradient;
+    /// fewer collapse to a solid colour at the rasteriser.
+    LinearGradient {
+        stops: Vec<GradientStop>,
+        start: [f32; 2],
+        end: [f32; 2],
+    },
+    /// Radial gradient. `center` is bbox-relative `[x, y]` in `[0.0, 1.0]`;
+    /// `radius` is bbox-relative (multiplied by the longer of width/height at
+    /// render time). At least two stops are required for a visible gradient.
+    RadialGradient {
+        stops: Vec<GradientStop>,
+        center: [f32; 2],
+        radius: f32,
     },
 }
 
@@ -302,6 +334,22 @@ impl Serialize for FillPaint {
                 st.serialize_field("name", name)?;
                 st.end()
             }
+            Self::LinearGradient { stops, start, end } => {
+                let mut st = s.serialize_struct("LinearGradient", 4)?;
+                st.serialize_field("kind", "linear_gradient")?;
+                st.serialize_field("stops", stops)?;
+                st.serialize_field("start", start)?;
+                st.serialize_field("end", end)?;
+                st.end()
+            }
+            Self::RadialGradient { stops, center, radius } => {
+                let mut st = s.serialize_struct("RadialGradient", 4)?;
+                st.serialize_field("kind", "radial_gradient")?;
+                st.serialize_field("stops", stops)?;
+                st.serialize_field("center", center)?;
+                st.serialize_field("radius", radius)?;
+                st.end()
+            }
         }
     }
 }
@@ -320,7 +368,10 @@ impl<'de> serde::de::Visitor<'de> for FillPaintVisitor {
     type Value = FillPaint;
 
     fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("a hex colour string (#rrggbb / #rrggbbaa) or a tagged map (kind: solid|hatch|image)")
+        f.write_str(
+            "a hex colour string (#rrggbb / #rrggbbaa) or a tagged map \
+             (kind: solid|hatch|image|linear_gradient|radial_gradient)",
+        )
     }
 
     fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Self::Value, E> {
@@ -350,6 +401,16 @@ impl<'de> serde::de::Visitor<'de> for FillPaintVisitor {
             Image {
                 name: String,
             },
+            LinearGradient {
+                stops: Vec<GradientStop>,
+                start: [f32; 2],
+                end: [f32; 2],
+            },
+            RadialGradient {
+                stops: Vec<GradientStop>,
+                center: [f32; 2],
+                radius: f32,
+            },
         }
         let tagged = Tagged::deserialize(serde::de::value::MapAccessDeserializer::new(map))?;
         Ok(match tagged {
@@ -366,6 +427,8 @@ impl<'de> serde::de::Visitor<'de> for FillPaintVisitor {
                 colour,
             },
             Tagged::Image { name } => FillPaint::Image { name },
+            Tagged::LinearGradient { stops, start, end } => FillPaint::LinearGradient { stops, start, end },
+            Tagged::RadialGradient { stops, center, radius } => FillPaint::RadialGradient { stops, center, radius },
         })
     }
 }
@@ -397,6 +460,16 @@ enum FillPaintSchemaTagged {
     },
     Image {
         name: String,
+    },
+    LinearGradient {
+        stops: Vec<GradientStop>,
+        start: [f32; 2],
+        end: [f32; 2],
+    },
+    RadialGradient {
+        stops: Vec<GradientStop>,
+        center: [f32; 2],
+        radius: f32,
     },
 }
 

@@ -84,7 +84,12 @@ fn effective_colour(style: &ResolvedStyle) -> Result<Colour, RenderError> {
         // on a glyph marker at load time, and B3 will reject a computed fill
         // here once that wiring lands. for now a computed spec degrades to a
         // backend error so the misconfiguration is loud.
-        Some(FillSpec::Literal(FillPaint::Hatch { .. } | FillPaint::Image { .. })) => {
+        Some(FillSpec::Literal(
+            FillPaint::Hatch { .. }
+            | FillPaint::Image { .. }
+            | FillPaint::LinearGradient { .. }
+            | FillPaint::RadialGradient { .. },
+        )) => {
             return Err(RenderError::Backend(
                 "MarkerSymbol::Glyph requires a solid fill paint (config validation should have rejected this)".into(),
             ));

@@ -26,7 +26,10 @@ pub(crate) fn draw(
     }
     match &fill.paint {
         FillPaint::Image { name } => image::draw(pm, path, name, fill.alpha, blend_mode, images),
-        FillPaint::Solid(_) | FillPaint::Hatch { .. } => Err(RenderError::Backend(
+        FillPaint::Solid(_)
+        | FillPaint::Hatch { .. }
+        | FillPaint::LinearGradient { .. }
+        | FillPaint::RadialGradient { .. } => Err(RenderError::Backend(
             "procedural fill paint emitted as DrawOp::Pattern; runtime must emit DrawOp::Path".into(),
         )),
     }

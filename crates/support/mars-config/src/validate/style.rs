@@ -123,7 +123,55 @@ fn validate_fill_paint(style_name: &str, fp: &FillPaint) -> Result<(), ConfigErr
         // image `name` is an unconstrained string today; the renderer-side
         // registry is the lookup gate. no numeric bounds to enforce here.
         FillPaint::Image { .. } => Ok(()),
+        FillPaint::LinearGradient { stops, start, end } => {
+            validate_gradient_stops(style_name, "linear_gradient", stops)?;
+            validate_gradient_point(style_name, "linear_gradient.start", start)?;
+            validate_gradient_point(style_name, "linear_gradient.end", end)?;
+            Ok(())
+        }
+        FillPaint::RadialGradient { stops, center, radius } => {
+            validate_gradient_stops(style_name, "radial_gradient", stops)?;
+            validate_gradient_point(style_name, "radial_gradient.center", center)?;
+            if !(radius.is_finite() && *radius > 0.0) {
+                return Err(ConfigError::Invalid(format!(
+                    "style {style_name:?} radial_gradient.radius must be a finite positive number, got {radius}"
+                )));
+            }
+            Ok(())
+        }
     }
+}
+
+fn validate_gradient_stops(
+    style_name: &str,
+    kind: &str,
+    stops: &[mars_style::GradientStop],
+) -> Result<(), ConfigError> {
+    if stops.len() < 2 {
+        return Err(ConfigError::Invalid(format!(
+            "style {style_name:?} {kind} requires at least two stops, got {}",
+            stops.len()
+        )));
+    }
+    for s in stops {
+        if !(s.offset.is_finite() && (0.0..=1.0).contains(&s.offset)) {
+            return Err(ConfigError::Invalid(format!(
+                "style {style_name:?} {kind} stop offsets must be finite in [0.0, 1.0], got {}",
+                s.offset
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn validate_gradient_point(style_name: &str, field: &str, p: &[f32; 2]) -> Result<(), ConfigError> {
+    if !(p[0].is_finite() && p[1].is_finite()) {
+        return Err(ConfigError::Invalid(format!(
+            "style {style_name:?} {field} components must be finite, got [{}, {}]",
+            p[0], p[1]
+        )));
+    }
+    Ok(())
 }
 
 fn validate_marker_symbol(style_name: &str, m: &MarkerSymbol, fill: Option<&FillPaint>) -> Result<(), ConfigError> {
@@ -137,7 +185,13 @@ fn validate_marker_symbol(style_name: &str, m: &MarkerSymbol, fill: Option<&Fill
                 "style {style_name:?} marker.ch must not be empty"
             )));
         }
-        if let Some(FillPaint::Hatch { .. } | FillPaint::Image { .. }) = fill {
+        if let Some(
+            FillPaint::Hatch { .. }
+            | FillPaint::Image { .. }
+            | FillPaint::LinearGradient { .. }
+            | FillPaint::RadialGradient { .. },
+        ) = fill
+        {
             return Err(ConfigError::Invalid(format!(
                 "style {style_name:?} marker is Glyph but fill paint is non-solid; \
                  Glyph markers require a solid fill (or no fill)"

@@ -82,6 +82,51 @@ fn fill_paint_hatch_yaml_roundtrip_tagged() {
 }
 
 #[test]
+fn fill_paint_linear_gradient_yaml_roundtrip_tagged() {
+    let yaml = "kind: linear_gradient\n\
+                stops:\n  - offset: 0.0\n    colour: '#ff0000'\n  - offset: 1.0\n    colour: '#0000ff'\n\
+                start: [0.0, 0.0]\nend: [1.0, 0.0]\n";
+    let fp: FillPaint = serde_yaml_ng::from_str(yaml).unwrap();
+    let FillPaint::LinearGradient { stops, start, end } = fp.clone() else {
+        panic!("expected LinearGradient");
+    };
+    assert_eq!(stops.len(), 2);
+    assert!((stops[0].offset - 0.0).abs() < f32::EPSILON);
+    assert_eq!(stops[0].colour, Colour::rgba(0xff, 0, 0, 0xff));
+    assert_eq!(stops[1].colour, Colour::rgba(0, 0, 0xff, 0xff));
+    assert_eq!(start, [0.0, 0.0]);
+    assert_eq!(end, [1.0, 0.0]);
+
+    let out = serde_yaml_ng::to_string(&fp).unwrap();
+    let back: FillPaint = serde_yaml_ng::from_str(&out).unwrap();
+    assert_eq!(fp, back);
+}
+
+#[test]
+fn fill_paint_radial_gradient_json_roundtrip_tagged() {
+    let json = r##"{
+        "kind": "radial_gradient",
+        "stops": [
+            {"offset": 0.0, "colour": "#ffffff"},
+            {"offset": 1.0, "colour": "#000000"}
+        ],
+        "center": [0.5, 0.5],
+        "radius": 0.5
+    }"##;
+    let fp: FillPaint = serde_json::from_str(json).unwrap();
+    let FillPaint::RadialGradient { stops, center, radius } = fp.clone() else {
+        panic!("expected RadialGradient");
+    };
+    assert_eq!(stops.len(), 2);
+    assert_eq!(center, [0.5, 0.5]);
+    assert!((radius - 0.5).abs() < f32::EPSILON);
+
+    let out = serde_json::to_string(&fp).unwrap();
+    let back: FillPaint = serde_json::from_str(&out).unwrap();
+    assert_eq!(fp, back);
+}
+
+#[test]
 fn fill_paint_image_yaml_roundtrip_tagged() {
     let yaml = "kind: image\nname: brick\n";
     let fp: FillPaint = serde_yaml_ng::from_str(yaml).unwrap();

@@ -3,6 +3,7 @@
 //! adding a fill variant is mechanical: one new file, one mod line, one
 //! match arm. unsupported variants surface as typed `NotImplemented`.
 
+mod gradient;
 mod hatch;
 mod solid;
 
@@ -22,9 +23,9 @@ pub(crate) fn draw(
     if !is_fillable(path) {
         return Ok(());
     }
-    match fill.paint {
+    match &fill.paint {
         FillPaint::Solid(c) => {
-            solid::draw(pm, path, c, fill.alpha, blend_mode);
+            solid::draw(pm, path, *c, fill.alpha, blend_mode);
             Ok(())
         }
         FillPaint::Hatch {
@@ -33,7 +34,24 @@ pub(crate) fn draw(
             line_width,
             colour,
         } => {
-            hatch::draw(pm, path, spacing, angle_deg, line_width, colour, fill.alpha, blend_mode);
+            hatch::draw(
+                pm,
+                path,
+                *spacing,
+                *angle_deg,
+                *line_width,
+                *colour,
+                fill.alpha,
+                blend_mode,
+            );
+            Ok(())
+        }
+        FillPaint::LinearGradient { stops, start, end } => {
+            gradient::draw_linear(pm, path, stops, *start, *end, fill.alpha, blend_mode);
+            Ok(())
+        }
+        FillPaint::RadialGradient { stops, center, radius } => {
+            gradient::draw_radial(pm, path, stops, *center, *radius, fill.alpha, blend_mode);
             Ok(())
         }
         // non-procedural fill emitted via DrawOp::Path is a runtime
