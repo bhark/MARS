@@ -13,6 +13,7 @@ use quick_xml::events::{BytesDecl, BytesEnd, BytesStart, Event};
 use tracing::warn;
 
 use crate::WfsError;
+use crate::namespace;
 
 const NS_WFS: &str = "http://www.opengis.net/wfs/2.0";
 const NS_FES: &str = "http://www.opengis.net/fes/2.0";
@@ -62,6 +63,11 @@ pub(super) fn capabilities_xml(cfg: &Config, manifest: &Manifest, public_url: &s
     root.push_attribute(("xmlns:fes", NS_FES));
     root.push_attribute(("xmlns:xlink", NS_XLINK));
     root.push_attribute(("xmlns:gml", NS_GML));
+    let ns_attr_name;
+    if let Some(ns) = namespace::default_namespace(cfg) {
+        ns_attr_name = format!("xmlns:{}", ns.prefix);
+        root.push_attribute((ns_attr_name.as_str(), ns.uri.as_str()));
+    }
     w.write_event(Event::Start(root)).map_err(xml_err)?;
 
     write_service_identification(&mut w, cfg)?;
@@ -281,7 +287,7 @@ fn write_feature_type<W: std::io::Write>(
 ) -> Result<(), WfsError> {
     w.write_event(Event::Start(BytesStart::new("wfs:FeatureType")))
         .map_err(xml_err)?;
-    text_element(w, "wfs:Name", layer.name.as_str())?;
+    text_element(w, "wfs:Name", &namespace::qualified_name(cfg, &layer.name))?;
     text_element(w, "wfs:Title", &layer.title)?;
     if !layer.abstract_.is_empty() {
         text_element(w, "wfs:Abstract", &layer.abstract_)?;

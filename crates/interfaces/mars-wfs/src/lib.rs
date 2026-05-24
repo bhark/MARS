@@ -15,6 +15,7 @@ pub mod describe_feature_type;
 pub mod encode;
 pub mod error;
 pub mod exception;
+pub mod namespace;
 pub mod parse;
 pub mod prepare;
 

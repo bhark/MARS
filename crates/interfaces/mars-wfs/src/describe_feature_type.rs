@@ -17,6 +17,7 @@ use quick_xml::Writer;
 use quick_xml::events::{BytesDecl, BytesEnd, BytesStart, Event};
 
 use crate::WfsError;
+use crate::namespace;
 
 const NS_XS: &str = "http://www.w3.org/2001/XMLSchema";
 const NS_GML: &str = "http://www.opengis.net/gml/3.2";
@@ -58,6 +59,12 @@ pub fn describe_feature_type_xsd(cfg: &Config, manifest: &Manifest, type_names: 
     schema.push_attribute(("xmlns:xs", NS_XS));
     schema.push_attribute(("xmlns:gml", NS_GML));
     schema.push_attribute(("xmlns:wfs", NS_WFS));
+    let ns_attr_name;
+    if let Some(ns) = namespace::default_namespace(cfg) {
+        ns_attr_name = format!("xmlns:{}", ns.prefix);
+        schema.push_attribute((ns_attr_name.as_str(), ns.uri.as_str()));
+        schema.push_attribute(("targetNamespace", ns.uri.as_str()));
+    }
     schema.push_attribute(("elementFormDefault", "qualified"));
     w.write_event(Event::Start(schema)).map_err(xml_err)?;
 
@@ -68,7 +75,7 @@ pub fn describe_feature_type_xsd(cfg: &Config, manifest: &Manifest, type_names: 
     w.write_event(Event::Empty(imp_gml)).map_err(xml_err)?;
 
     for layer in &layers {
-        write_feature_element(&mut w, layer)?;
+        write_feature_element(&mut w, cfg, layer)?;
         write_feature_type(&mut w, layer, manifest)?;
     }
 
@@ -81,8 +88,11 @@ pub fn describe_feature_type_xsd(cfg: &Config, manifest: &Manifest, type_names: 
     })
 }
 
-fn write_feature_element<W: std::io::Write>(w: &mut Writer<W>, layer: &Layer) -> Result<(), WfsError> {
-    let type_name = format!("{}Type", layer.name.as_str());
+fn write_feature_element<W: std::io::Write>(w: &mut Writer<W>, cfg: &Config, layer: &Layer) -> Result<(), WfsError> {
+    let type_name = match namespace::default_namespace(cfg) {
+        Some(ns) => format!("{}:{}Type", ns.prefix, layer.name.as_str()),
+        None => format!("{}Type", layer.name.as_str()),
+    };
     let mut el = BytesStart::new("xs:element");
     el.push_attribute(("name", layer.name.as_str()));
     el.push_attribute(("type", type_name.as_str()));

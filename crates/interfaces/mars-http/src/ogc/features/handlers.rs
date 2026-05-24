@@ -302,14 +302,18 @@ pub async fn handle_ogc_features_items(
                 &resolved.query.crs_out,
                 &resolved.links,
             ),
-            ogc::parse::FeaturesOutputFormat::Gml32 => emit_items_gml32(
-                &state,
-                &headers,
-                &collection_id,
-                rows,
-                page.matched_total,
-                &resolved.query.crs_out,
-            ),
+            ogc::parse::FeaturesOutputFormat::Gml32 => {
+                let type_name = mars_wfs::namespace::qualified_name(cfg, &resolved.layer);
+                emit_items_gml32(
+                    &state,
+                    &headers,
+                    &type_name,
+                    ns_pair(cfg),
+                    rows,
+                    page.matched_total,
+                    &resolved.query.crs_out,
+                )
+            }
             ogc::parse::FeaturesOutputFormat::Html => {
                 let body = ogc::html::render_items_html(&base, &collection_id, &rows);
                 html_response(&state, &headers, body)
@@ -407,7 +411,8 @@ pub async fn handle_ogc_features_item(
         match resolved.format {
             ogc::parse::FeaturesOutputFormat::GeoJson => emit_single_feature_geojson(&state, &headers, &row),
             ogc::parse::FeaturesOutputFormat::Gml32 => {
-                emit_single_feature_gml32(&state, &headers, &collection_id, &row, &crs_out)
+                let type_name = mars_wfs::namespace::qualified_name(cfg, &resolved.layer);
+                emit_single_feature_gml32(&state, &headers, &type_name, ns_pair(cfg), &row, &crs_out)
             }
             ogc::parse::FeaturesOutputFormat::Html => {
                 let body = ogc::html::render_items_html(&base, &collection_id, &[row]);
@@ -449,14 +454,15 @@ fn emit_items_gml32(
     state: &AppState,
     headers: &HeaderMap,
     type_name: &str,
+    namespace: Option<(&str, &str)>,
     rows: Vec<RowBytes>,
     total: Option<u64>,
     crs_out: &CrsCode,
 ) -> Response {
     let mut buf = Vec::with_capacity(rows.len() * 256);
-    if let Err(e) =
-        mars_ogc_features::encode::gml32::write_feature_collection_gml32(&mut buf, type_name, rows, total, crs_out)
-    {
+    if let Err(e) = mars_ogc_features::encode::gml32::write_feature_collection_gml32(
+        &mut buf, type_name, namespace, rows, total, crs_out,
+    ) {
         tracing::error!(error = %e, "ogc_features gml encode failed");
         return (StatusCode::INTERNAL_SERVER_ERROR, "encode failed").into_response();
     }
@@ -488,11 +494,12 @@ fn emit_single_feature_gml32(
     state: &AppState,
     headers: &HeaderMap,
     type_name: &str,
+    namespace: Option<(&str, &str)>,
     row: &RowBytes,
     crs_out: &CrsCode,
 ) -> Response {
     let mut buf: Vec<u8> = Vec::with_capacity(512);
-    if let Err(e) = mars_wfs::encode::gml32::write_feature(&mut buf, type_name, row, crs_out) {
+    if let Err(e) = mars_wfs::encode::gml32::write_feature(&mut buf, type_name, namespace, row, crs_out) {
         tracing::error!(error = %e, "ogc_features single-feature gml encode failed");
         return (StatusCode::INTERNAL_SERVER_ERROR, "encode failed").into_response();
     }
@@ -551,6 +558,17 @@ pub(crate) fn rt_err_label(e: &RuntimeError) -> &'static str {
 /// via `crate::disabled::interface_disabled`.
 fn disabled_response(state: &AppState) -> Option<Response> {
     (!state.ogc_features_cfg.enabled).then(|| crate::disabled::interface_disabled("ogc-features", "Features"))
+}
+
+/// xmlns prefix/uri pair for the wfs default namespace, threaded into the
+/// gml encoder so qualified feature elements resolve. JSON paths do not call
+/// this - geojson has no namespaces.
+fn ns_pair(cfg: &Config) -> Option<(&str, &str)> {
+    cfg.interfaces
+        .wfs
+        .default_namespace
+        .as_ref()
+        .map(|n| (n.prefix.as_str(), n.uri.as_str()))
 }
 
 /// Look up the `FeatureIdKind` advertised by the layer's first binding.

@@ -89,7 +89,7 @@ fn gml32_emits_feature_collection_with_member_wrappers() {
     )];
     let crs = CrsCode::new("EPSG:4326");
     let mut buf = Vec::new();
-    write_feature_collection_gml32(&mut buf, "poi", rows, Some(1), &crs).unwrap();
+    write_feature_collection_gml32(&mut buf, "poi", None, rows, Some(1), &crs).unwrap();
     let s = String::from_utf8(buf).unwrap();
     assert!(s.contains("wfs:FeatureCollection"));
     assert!(s.contains("wfs:member"));
@@ -98,4 +98,30 @@ fn gml32_emits_feature_collection_with_member_wrappers() {
     assert!(s.contains("srsName=\"http://www.opengis.net/def/crs/EPSG/0/4326\""));
     assert!(s.contains("numberMatched=\"1\""));
     assert!(s.contains("numberReturned=\"1\""));
+    // bare default: only the fixed two xmlns declarations on the root.
+    assert!(!s.contains("xmlns:ex"));
+}
+
+#[test]
+fn gml32_default_namespace_qualifies_root_and_feature() {
+    let rows = vec![row(
+        1,
+        point_2d_le(10.0, 55.0),
+        vec![("name", AttrValue::String("a".into()))],
+    )];
+    let crs = CrsCode::new("EPSG:4326");
+    let mut buf = Vec::new();
+    write_feature_collection_gml32(
+        &mut buf,
+        "ex:poi",
+        Some(("ex", "http://example.com/ex")),
+        rows,
+        Some(1),
+        &crs,
+    )
+    .unwrap();
+    let s = String::from_utf8(buf).unwrap();
+    assert!(s.contains(r#"xmlns:ex="http://example.com/ex""#));
+    assert!(s.contains("<ex:poi"));
+    assert!(s.contains(r#"gml:id="ex:poi.1""#));
 }

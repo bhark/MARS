@@ -116,7 +116,7 @@ async fn get_feature(state: AppState, version: WfsVersion, params: mars_wfs::Get
     // numberMatched="unknown" for GML or omits it for GeoJSON.
     if resolved.hits_only {
         let total = compute_total(feature_source.as_ref(), &resolved, cfg).await;
-        return hits_only_envelope(resolved.output_format, &resolved.queries, total);
+        return hits_only_envelope(cfg, resolved.output_format, &resolved.queries, total);
     }
 
     // collect rows across every requested typeName. native_crs per binding;
@@ -165,13 +165,18 @@ async fn get_feature(state: AppState, version: WfsVersion, params: mars_wfs::Get
 
     match resolved.output_format {
         OutputFormat::GeoJson => emit_geojson(typed_rows, total_matched),
-        OutputFormat::Gml32 => emit_gml32(typed_rows, total_matched),
+        OutputFormat::Gml32 => emit_gml32(cfg, typed_rows, total_matched),
     }
 }
 
 /// `hits_only` skeleton. Phase 1 emits an empty FeatureCollection with the
 /// metadata only; geometry-free responses are valid per WFS 2.0 §7.9.3.4.
-fn hits_only_envelope(format: OutputFormat, queries: &[ResolvedLayerQuery], total: Option<u64>) -> Response {
+fn hits_only_envelope(
+    cfg: &Config,
+    format: OutputFormat,
+    queries: &[ResolvedLayerQuery],
+    total: Option<u64>,
+) -> Response {
     let primary = queries.first();
     match format {
         OutputFormat::GeoJson => {
@@ -193,13 +198,16 @@ fn hits_only_envelope(format: OutputFormat, queries: &[ResolvedLayerQuery], tota
         }
         OutputFormat::Gml32 => {
             let mut buf = Vec::new();
-            let type_name = primary.map(|q| q.layer.as_str().to_owned()).unwrap_or_default();
+            let type_name = primary
+                .map(|q| mars_wfs::namespace::qualified_name(cfg, &q.layer))
+                .unwrap_or_default();
             let crs = primary
                 .map(|q| q.query.crs_out.clone())
                 .unwrap_or_else(|| CrsCode::new("EPSG:4326"));
             if let Err(e) = mars_wfs::encode::gml32::write_feature_collection_gml32(
                 &mut buf,
                 &type_name,
+                ns_pair(cfg),
                 Vec::<mars_features::RowBytes>::new(),
                 total,
                 &crs,
@@ -247,19 +255,37 @@ fn emit_geojson(typed: Vec<(LayerId, Vec<mars_features::RowBytes>, CrsCode)>, to
 
 /// Emit a GML 3.2 FeatureCollection. Multi-layer requests still share one
 /// envelope; element name follows the first layer's id.
-fn emit_gml32(typed: Vec<(LayerId, Vec<mars_features::RowBytes>, CrsCode)>, total: Option<u64>) -> Response {
+fn emit_gml32(
+    cfg: &Config,
+    typed: Vec<(LayerId, Vec<mars_features::RowBytes>, CrsCode)>,
+    total: Option<u64>,
+) -> Response {
     let primary = typed.first();
-    let type_name = primary.map(|(l, _, _)| l.as_str().to_owned()).unwrap_or_default();
+    let type_name = primary
+        .map(|(l, _, _)| mars_wfs::namespace::qualified_name(cfg, l))
+        .unwrap_or_default();
     let crs = primary
         .map(|(_, _, c)| c.clone())
         .unwrap_or_else(|| CrsCode::new("EPSG:4326"));
     let rows: Vec<mars_features::RowBytes> = typed.into_iter().flat_map(|(_, r, _)| r).collect();
     let mut buf = Vec::with_capacity(rows.len() * 256);
-    if let Err(e) = mars_wfs::encode::gml32::write_feature_collection_gml32(&mut buf, &type_name, rows, total, &crs) {
+    if let Err(e) =
+        mars_wfs::encode::gml32::write_feature_collection_gml32(&mut buf, &type_name, ns_pair(cfg), rows, total, &crs)
+    {
         tracing::error!(error = %e, "wfs gml32 encode failed");
         return (StatusCode::INTERNAL_SERVER_ERROR, "encode failed").into_response();
     }
     xml_bytes_response(buf, OutputFormat::Gml32.mime())
+}
+
+/// xmlns prefix/uri pair for the wfs default namespace, threaded into the
+/// encoders so the qualified feature elements resolve.
+fn ns_pair(cfg: &Config) -> Option<(&str, &str)> {
+    cfg.interfaces
+        .wfs
+        .default_namespace
+        .as_ref()
+        .map(|n| (n.prefix.as_str(), n.uri.as_str()))
 }
 
 /// Reproject every row's geometry from `from` to `to`. No-op when CRS match.

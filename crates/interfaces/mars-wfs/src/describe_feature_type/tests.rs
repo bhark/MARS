@@ -62,6 +62,46 @@ fn emits_schema_for_named_layer() {
     assert!(xsd.contains("name=\"geometry\""));
     assert!(xsd.contains("name=\"name\""));
     assert!(xsd.contains("name=\"kind\""));
+    // default config: no targetNamespace, no xmlns:ex on root, type stays bare.
+    assert!(!xsd.contains("targetNamespace"));
+    assert!(!xsd.contains("xmlns:ex"));
+    assert!(xsd.contains(r#"type="poiType""#));
+}
+
+#[test]
+fn configured_namespace_qualifies_element_type_and_root() {
+    let yaml = r#"
+service: { name: t, title: "T", abstract: "", contact_email: ops@x }
+sources:
+  - { id: default, type: postgis, dsn: "postgres://x", native_crs: EPSG:25832 }
+artifacts:
+  store: { type: fs, path: /tmp }
+  cache: { path: /tmp/c, max_size: 1GiB }
+scales:
+  bands: [{ name: hi, max_denom_exclusive: 25000 }]
+interfaces:
+  wfs:
+    enabled: true
+    default_namespace:
+      prefix: ex
+      uri: "http://example.com/ex"
+reprojection:
+  allowlist: [EPSG:25832]
+layers:
+  - name: poi
+    title: "POI"
+    type: point
+    sources:
+      - { kind: postgis_table, from: poi, geometry_column: geom, attributes: [name, kind] }
+"#;
+    let cfg: Config = serde_yaml_ng::from_str(yaml).unwrap();
+    let manifest = Manifest::empty(1, "t");
+    let xsd = describe_feature_type_xsd(&cfg, &manifest, &["poi".to_string()]).unwrap();
+    assert!(xsd.contains(r#"xmlns:ex="http://example.com/ex""#));
+    assert!(xsd.contains(r#"targetNamespace="http://example.com/ex""#));
+    // element type qualified; element name + complexType name stay bare locals.
+    assert!(xsd.contains(r#"name="poi" type="ex:poiType""#));
+    assert!(xsd.contains(r#"name="poiType""#));
 }
 
 #[test]
