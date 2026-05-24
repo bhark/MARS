@@ -62,7 +62,7 @@ fn ring_centroid(ring: &[Coord]) -> (f64, f64, f64) {
 /// area-weighted centroid of a polygon (first ring outer, rest are holes).
 /// holes subtract from the outer ring's contribution.
 #[must_use]
-pub fn centroid(polygon: &[Vec<Coord>]) -> (f64, f64) {
+pub(crate) fn centroid(polygon: &[Vec<Coord>]) -> (f64, f64) {
     let Some(outer) = polygon.first() else {
         return (0.0, 0.0);
     };
@@ -242,7 +242,7 @@ const MAX_HEAP_CELLS: usize = 100_000;
 /// by an upper-bound interior distance. precision is the tolerance in CRS
 /// units; smaller = more iterations.
 #[must_use]
-pub fn pole_of_inaccessibility(polygon: &[Vec<Coord>], precision: f64) -> (f64, f64) {
+pub(crate) fn pole_of_inaccessibility(polygon: &[Vec<Coord>], precision: f64) -> (f64, f64) {
     let Some(outer) = polygon.first() else {
         return (0.0, 0.0);
     };
@@ -319,7 +319,7 @@ pub fn pole_of_inaccessibility(polygon: &[Vec<Coord>], precision: f64) -> (f64, 
 /// over the input; for `MultiPolygon` returns the slice for the chosen
 /// polygon. yields `None` for non-polygonal geometry.
 #[must_use]
-pub fn pick_largest_polygon(g: &GeomKind) -> Option<&[Vec<Coord>]> {
+pub(crate) fn pick_largest_polygon(g: &GeomKind) -> Option<&[Vec<Coord>]> {
     match g {
         GeomKind::Polygon(rings) => Some(rings.as_slice()),
         GeomKind::MultiPolygon(polys) => polys
@@ -337,7 +337,7 @@ pub fn pick_largest_polygon(g: &GeomKind) -> Option<&[Vec<Coord>]> {
 /// default precision: scale the polygon's bbox to ~1/200 of its shortest side.
 /// good cost/accuracy balance for tile-scale labels.
 #[must_use]
-pub fn default_precision(polygon: &[Vec<Coord>]) -> f64 {
+pub(crate) fn default_precision(polygon: &[Vec<Coord>]) -> f64 {
     let Some(outer) = polygon.first() else {
         return 1.0;
     };

@@ -21,13 +21,13 @@ use crate::polylabel;
 /// adapter over a row's attribute slice. `mars-source::AttrValue` maps 1:1 to
 /// `mars-expr::Literal`; missing names return `None` (becomes
 /// `ExprError::UnknownIdent` only if the expression actually reads the name).
-pub struct RowAttrs<'a> {
+pub(crate) struct RowAttrs<'a> {
     pub fields: &'a [(String, AttrValue)],
 }
 
 impl<'a> RowAttrs<'a> {
     #[must_use]
-    pub fn new(fields: &'a [(String, AttrValue)]) -> Self {
+    pub(crate) fn new(fields: &'a [(String, AttrValue)]) -> Self {
         Self { fields }
     }
 }
@@ -55,7 +55,7 @@ fn attr_to_literal(v: AttrValue) -> Literal {
 /// kept as a flat enum so the eval loop branches once per class with no
 /// hidden allocations.
 #[derive(Debug, Clone, PartialEq)]
-pub enum ClassPredicate {
+pub(crate) enum ClassPredicate {
     /// typed `when:` expression; matches when eval returns `Bool(true)`.
     When(Expr),
     /// catch-all (no `when:`, not flagged else): always matches.
@@ -72,7 +72,7 @@ pub enum ClassPredicate {
 /// defensively so the eval path stays deterministic if validation is ever
 /// bypassed.
 #[must_use]
-pub fn class_predicate_from_plan(when: &Option<Expr>, is_else: bool) -> ClassPredicate {
+pub(crate) fn class_predicate_from_plan(when: &Option<Expr>, is_else: bool) -> ClassPredicate {
     if is_else {
         ClassPredicate::Else
     } else {
@@ -91,7 +91,7 @@ pub fn class_predicate_from_plan(when: &Option<Expr>, is_else: bool) -> ClassPre
 /// class-assignment sidecar; we surface `None` for layers with `> u16::MAX`
 /// classes rather than truncate.
 #[must_use]
-pub fn assign_class<A: AttributeAccess>(predicates: &[ClassPredicate], attrs: &A) -> Option<u16> {
+pub(crate) fn assign_class<A: AttributeAccess>(predicates: &[ClassPredicate], attrs: &A) -> Option<u16> {
     for (idx, pred) in predicates.iter().enumerate() {
         let class_index: u16 = match u16::try_from(idx) {
             Ok(v) => v,
@@ -116,7 +116,7 @@ pub fn assign_class<A: AttributeAccess>(predicates: &[ClassPredicate], attrs: &A
 /// emit path. `text` is pre-parsed; `placement` is fully resolved to one
 /// of the three placement variants.
 #[derive(Debug, Clone)]
-pub struct LabelSpec<'a> {
+pub(crate) struct LabelSpec<'a> {
     pub priority: u16,
     pub text: &'a Template,
     pub placement: &'a Placement,
@@ -132,7 +132,7 @@ pub struct LabelSpec<'a> {
 /// the geometry is pruned (prevents floating-anchor-with-no-feature at
 /// low zoom); with `FollowGeometry` the label is dropped alongside.
 #[must_use]
-pub fn emit_label_candidate<A: AttributeAccess>(
+pub(crate) fn emit_label_candidate<A: AttributeAccess>(
     feature: &FeatureGeom,
     feature_idx: Option<u32>,
     attrs: &A,

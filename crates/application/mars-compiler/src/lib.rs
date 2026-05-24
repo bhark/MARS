@@ -8,29 +8,46 @@
 
 #![forbid(unsafe_code)]
 
-pub mod class_eval;
-pub mod decimate;
-pub mod disk_governor;
-mod error;
-pub mod external_sort;
-pub mod hilbert;
-pub mod incremental;
-pub mod memory_governor;
-pub mod page_plan;
-pub mod plan;
-pub mod polylabel;
-pub mod rebalance;
-pub mod reconcile;
-pub mod render;
-pub mod route_index;
+pub(crate) mod class_eval;
+pub(crate) mod external_sort;
+pub(crate) mod polylabel;
+pub(crate) mod reconcile;
+pub(crate) mod route_index;
 pub(crate) mod scratch_codec;
+pub(crate) mod spill;
+
+mod error;
 mod service;
-pub mod sidecar;
-pub mod sidecar_arena;
 mod snapshot_pipeline;
 mod sources;
-pub(crate) mod spill;
 mod stages;
+
+// modules below are reachable from in-crate integration tests and benches,
+// plus the bin/mars integration suite. they are not part of the stable
+// application api; #[doc(hidden)] keeps them out of rustdoc.
+#[doc(hidden)]
+pub mod decimate;
+#[doc(hidden)]
+pub mod disk_governor;
+#[doc(hidden)]
+pub mod hilbert;
+#[doc(hidden)]
+pub mod incremental;
+#[doc(hidden)]
+pub mod memory_governor;
+#[doc(hidden)]
+pub mod page_plan;
+#[doc(hidden)]
+pub mod plan;
+#[doc(hidden)]
+pub mod rebalance;
+#[doc(hidden)]
+pub mod render;
+#[doc(hidden)]
+pub mod sidecar;
+#[doc(hidden)]
+pub mod sidecar_arena;
+#[doc(hidden)]
 pub mod testing;
 
 pub use error::CompilerError;

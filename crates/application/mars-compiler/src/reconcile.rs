@@ -29,8 +29,9 @@ use crate::{CompilerError, Deps};
 /// several substrate features, so a single id may drift by more than one
 /// entry per cycle.
 #[derive(Debug, Clone)]
-pub struct ReconciliationReport {
-    /// binding the pass ran against.
+pub(crate) struct ReconciliationReport {
+    // present for Debug-derived diagnostic logs; not read directly
+    #[allow(dead_code)]
     pub binding_id: BindingId,
     /// `(id, count)` pairs for entries present in the source but not (yet)
     /// reflected in the sidecar.
@@ -44,7 +45,7 @@ pub struct ReconciliationReport {
 /// feed into the next [`crate::incremental::IncrementalCycle`] to repair
 /// drift.
 #[derive(Debug, Clone)]
-pub struct ReconciliationOutcome {
+pub(crate) struct ReconciliationOutcome {
     /// drift summary. always populated, even when there is nothing to fix.
     pub report: ReconciliationReport,
     /// synthetic [`ChangeEvent`]s that close the drift. empty when in sync.
@@ -54,7 +55,7 @@ pub struct ReconciliationOutcome {
 /// run one reconciliation pass over `binding_plan`'s source. streams all
 /// source feature ids and diffs against `sidecar`. fetches geometry for
 /// any missing ids so the synthetic events can carry envelopes.
-pub async fn reconcile_binding(
+pub(crate) async fn reconcile_binding(
     deps: &Deps,
     binding_plan: &BindingPlan,
     sidecar: &SidecarReader<'_>,
