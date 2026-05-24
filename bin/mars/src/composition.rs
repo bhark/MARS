@@ -12,6 +12,7 @@ use anyhow::{Context, Result, anyhow};
 use mars_config::{Config, config_dir};
 use mars_runtime::RasterSourceRegistry;
 use mars_source::RasterSource;
+use mars_source_cog::CogRasterSource;
 use mars_source_postgres::{CollectionTopology, ReplicationTopology, SourceCollectionId};
 use mars_source_xyz::XyzRasterSource;
 
@@ -124,15 +125,22 @@ pub(crate) fn validate_change_feed_config(cfg: &Config) -> Result<()> {
 }
 
 /// Build the per-collection raster source registry the runtime hands to its
-/// raster render path. One shared [`reqwest::Client`] backs every XYZ
-/// collection (connection pooling per upstream host is reqwest's job). The
-/// client honours `render.xyz_client` for timeouts and User-Agent. The
-/// returned registry is keyed by `RasterLayerEntry.collection`; an empty
-/// config (no raster layers) yields an empty registry and zero adapter
-/// allocations.
+/// raster render path. The registry is keyed by `RasterLayerEntry.collection`
+/// and dispatched per layer's `binding.backend`:
+///
+/// * [`mars_config::RasterBackend::Xyz`] -> one shared `XyzRasterSource` for
+///   every XYZ collection (connection pooling per upstream host is reqwest's
+///   job). The client honours `render.xyz_client` for timeouts and User-Agent.
+/// * [`mars_config::RasterBackend::Cog`] -> one shared `CogRasterSource` for
+///   every COG collection (object-store and per-COG TIFF metadata are pooled
+///   inside the adapter, so a single instance backs the whole config).
+///
+/// An empty config (no raster layers) yields an empty registry and zero
+/// adapter allocations.
 pub(crate) fn build_raster_sources(cfg: &Config) -> Result<RasterSourceRegistry> {
     let mut out = RasterSourceRegistry::new();
     let mut xyz_source: Option<Arc<dyn RasterSource>> = None;
+    let mut cog_source: Option<Arc<dyn RasterSource>> = None;
     for layer in &cfg.layers {
         let Some(raster) = layer.raster.as_ref() else {
             continue;
@@ -143,13 +151,28 @@ pub(crate) fn build_raster_sources(cfg: &Config) -> Result<RasterSourceRegistry>
             // opacities, same upstream tile pyramid); first registration wins.
             continue;
         }
-        let source = if let Some(existing) = xyz_source.as_ref() {
-            existing.clone()
-        } else {
-            let built =
-                Arc::new(XyzRasterSource::new(build_xyz_client(&cfg.render.xyz_client)?)) as Arc<dyn RasterSource>;
-            xyz_source = Some(built.clone());
-            built
+        let source = match raster.source.backend {
+            mars_config::RasterBackend::Xyz => match xyz_source.as_ref() {
+                Some(existing) => existing.clone(),
+                None => {
+                    let built = Arc::new(XyzRasterSource::new(build_xyz_client(&cfg.render.xyz_client)?))
+                        as Arc<dyn RasterSource>;
+                    xyz_source = Some(built.clone());
+                    built
+                }
+            },
+            mars_config::RasterBackend::Cog => match cog_source.as_ref() {
+                Some(existing) => existing.clone(),
+                None => {
+                    // allow_http stays false by default; cog locators are
+                    // expected to be https/s3/gs/file. A per-render
+                    // `cog_allow_http` knob can land alongside the rest of
+                    // the COG config surface if anyone actually needs it.
+                    let built = Arc::new(CogRasterSource::new(false)) as Arc<dyn RasterSource>;
+                    cog_source = Some(built.clone());
+                    built
+                }
+            },
         };
         out.insert(collection, source);
     }

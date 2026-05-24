@@ -22,7 +22,14 @@ pub struct RasterLayerSpec {
 pub struct RasterSourceBinding {
     /// Logical collection identifier the bin maps to a `RasterSource` impl.
     pub collection: SourceCollectionId,
-    /// Opaque backend locator (URL template, COG key, etc.).
+    /// Adapter that interprets [`Self::locator`]. Defaults to
+    /// [`RasterBackend::Xyz`] for back-compatibility with single-adapter
+    /// configs written before COG support landed.
+    #[serde(default)]
+    pub backend: RasterBackend,
+    /// Opaque backend locator. Format depends on `backend`:
+    /// XYZ takes a slippy-map URL template (`{z}/{x}/{y}`); COG takes an
+    /// object-store URI (`s3://`, `gs://`, `file://`, `https://`).
     pub locator: String,
     /// Native CRS of the source tiles.
     pub source_crs: CrsCode,
@@ -31,6 +38,22 @@ pub struct RasterSourceBinding {
     pub tile_size: u32,
     /// Inclusive maximum zoom level the source publishes.
     pub max_level: u32,
+}
+
+/// Raster backend discriminator. Each variant maps to one adapter crate
+/// in `crates/adapters/`. The wire form is a lowercase string so YAML
+/// reads naturally (`backend: cog`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub enum RasterBackend {
+    /// HTTP slippy-map XYZ tile template (`mars-source-xyz`). Default for
+    /// back-compatibility.
+    #[default]
+    Xyz,
+    /// Cloud Optimized GeoTIFF (`mars-source-cog`). Range-reads tiles from
+    /// any `object_store` backend (S3 / GCS / Azure / file / HTTPS).
+    Cog,
 }
 
 fn default_raster_opacity() -> f32 {

@@ -128,13 +128,14 @@ fn empty_config_yields_empty_plan() {
 
 #[test]
 fn raster_layer_is_skipped_from_bindings_and_emitted_as_manifest_entry() {
-    use mars_config::{RasterLayerSpec, RasterSourceBinding};
+    use mars_config::{RasterBackend, RasterLayerSpec, RasterSourceBinding};
     let mut l = layer("r", vec![]);
     l.kind = "raster".into();
     l.classes = vec![];
     l.raster = Some(RasterLayerSpec {
         source: RasterSourceBinding {
             collection: mars_types::SourceCollectionId::new("osm"),
+            backend: RasterBackend::Xyz,
             locator: "https://tile.example/{z}/{x}/{y}.png".into(),
             source_crs: CrsCode::new("EPSG:3857"),
             tile_size: 256,

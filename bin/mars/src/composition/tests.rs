@@ -346,6 +346,7 @@ fn raster_layer(name: &str, collection: &str) -> Layer {
         raster: Some(RasterLayerSpec {
             source: RasterSourceBinding {
                 collection: SourceCollectionId::new(collection),
+                backend: mars_config::RasterBackend::Xyz,
                 locator: "https://tile.example/{z}/{x}/{y}.png".into(),
                 source_crs: CrsCode::new("EPSG:3857"),
                 tile_size: 256,

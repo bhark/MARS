@@ -395,12 +395,13 @@ fn accepts_compile_binding_parallelism_above_pool_max_size() {
 // raster layer coherence ------------------------------------------------
 
 fn raster_layer(name: &str) -> crate::model::Layer {
-    use crate::model::{RasterLayerSpec, RasterSourceBinding};
+    use crate::model::{RasterBackend, RasterLayerSpec, RasterSourceBinding};
     let mut l = layer(name);
     l.kind = "raster".into();
     l.raster = Some(RasterLayerSpec {
         source: RasterSourceBinding {
             collection: mars_types::SourceCollectionId::new("osm"),
+            backend: RasterBackend::Xyz,
             locator: "https://tile.example/{z}/{x}/{y}.png".into(),
             source_crs: CrsCode::new("EPSG:3857"),
             tile_size: 256,
