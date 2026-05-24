@@ -3302,6 +3302,7 @@ dependencies = [
  "anyhow",
  "clap",
  "mars-config",
+ "mars-config-cue",
  "mars-style",
  "mars-style-sld",
  "mars-types",
