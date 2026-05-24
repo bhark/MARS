@@ -33,6 +33,9 @@ env knobs:
   MARS_E2E_FIXTURE_URL=URL   fetch the public test dataset from URL
   MARS_E2E_FIXTURE_PATH=P    bypass fetch + use existing dump at P
   MARS_E2E_CLUSTER=name      kind cluster name (default: mars-e2e)
+  MARS_E2E_BUILD_LOCAL=1     build binaries on the host instead of inside a
+                             matched-glibc container. only safe when host
+                             glibc <= runtime image glibc (e.g. CI).
 EOF
 }
 
@@ -111,13 +114,50 @@ MARS_IMAGE="localhost/mars:${MARS_TAG}"
 OPERATOR_IMAGE="localhost/mars-operator:${MARS_TAG}"
 
 if [[ "${SKIP_BUILD}" != "1" ]]; then
-  log "building mars + mars-operator release binaries"
-  # force proj-sys to compile proj from source instead of picking up the host's
-  # system libproj via pkg-config. matches CI (ubuntu-22.04 with no libproj-dev)
-  # and produces a binary the slim distroless image can actually load - host
-  # libproj would otherwise create a dynamic dep the runtime image lacks.
-  PKG_CONFIG_LIBDIR= PKG_CONFIG_PATH= cargo build --release --locked \
-    -p mars -p mars-operator
+  HOST_ARCH="$(docker version -f '{{.Server.Arch}}')"
+  # build inside a debian:bookworm-based rust image so the produced binaries
+  # link against the same glibc (2.36) as the distroless cc-debian12 runtime
+  # stage. building natively on hosts with newer glibc (>= 2.39: arch, fedora
+  # rawhide, ubuntu 24.04+) yields binaries that crashloop in the runtime
+  # image with GLIBC_2.xx-not-found. opt out with MARS_E2E_BUILD_LOCAL=1 when
+  # the host glibc is already <= the runtime's (e.g. CI on ubuntu-22.04).
+  if [[ "${MARS_E2E_BUILD_LOCAL:-0}" == "1" ]]; then
+    log "building mars + mars-operator release binaries (host-native; MARS_E2E_BUILD_LOCAL=1)"
+    PKG_CONFIG_LIBDIR= PKG_CONFIG_PATH= cargo build --release --locked \
+      -p mars -p mars-operator
+    BIN_DIR="${ROOT}/target/release"
+  else
+    # pinned to the workspace rust toolchain; bookworm gives glibc 2.36 which
+    # matches gcr.io/distroless/cc-debian12. dedicated target dir so the
+    # in-container build does not stomp the host's target/ (different sysroot,
+    # different fingerprints, would invalidate every artefact on each switch).
+    RUST_VERSION="$(awk -F'"' '/^channel[[:space:]]*=/ { print $2; exit }' "${ROOT}/rust-toolchain.toml")"
+    [[ -n "${RUST_VERSION}" ]] || { echo "could not read rust version from rust-toolchain.toml" >&2; exit 2; }
+    BUILDER_IMAGE="rust:${RUST_VERSION}-slim-bookworm"
+    BUILDER_TARGET="${ROOT}/target/e2e-builder"
+    CARGO_CACHE="${ROOT}/target/e2e-cargo-cache"
+    mkdir -p "${BUILDER_TARGET}" "${CARGO_CACHE}/registry" "${CARGO_CACHE}/git"
+    log "building mars + mars-operator release binaries in ${BUILDER_IMAGE}"
+    docker run --rm \
+      -v "${ROOT}:/work" \
+      -v "${BUILDER_TARGET}:/work/target" \
+      -v "${CARGO_CACHE}/registry:/usr/local/cargo/registry" \
+      -v "${CARGO_CACHE}/git:/usr/local/cargo/git" \
+      -w /work \
+      -e CARGO_TERM_COLOR=always \
+      "${BUILDER_IMAGE}" \
+      bash -ec '
+        apt-get update -qq
+        apt-get install -y -qq --no-install-recommends \
+          build-essential clang cmake pkg-config libsqlite3-dev sqlite3 ca-certificates >/dev/null
+        # force proj-sys to compile proj from source instead of probing for a
+        # system libproj. mirrors CI and keeps the runtime distroless image
+        # free of a dynamic libproj dependency it does not ship.
+        PKG_CONFIG_LIBDIR= PKG_CONFIG_PATH= cargo build --release --locked \
+          -p mars -p mars-operator
+      '
+    BIN_DIR="${BUILDER_TARGET}/release"
+  fi
   # slim Dockerfile expects the binary at linux/${TARGETARCH}/${BIN} so the
   # same image build works under buildx multi-platform (release.yml). repo's
   # bin/ already holds crate sources, so stage into target/e2e-ctx to avoid
@@ -125,9 +165,8 @@ if [[ "${SKIP_BUILD}" != "1" ]]; then
   # so we stage a single platform subdir matching `docker version`'s arch.
   CTX="${ROOT}/target/e2e-ctx"
   rm -rf "${CTX}"
-  HOST_ARCH="$(docker version -f '{{.Server.Arch}}')"
   mkdir -p "${CTX}/linux/${HOST_ARCH}"
-  cp "${ROOT}/target/release/mars" "${ROOT}/target/release/mars-operator" "${CTX}/linux/${HOST_ARCH}/"
+  cp "${BIN_DIR}/mars" "${BIN_DIR}/mars-operator" "${CTX}/linux/${HOST_ARCH}/"
   cp "${ROOT}/Dockerfile" "${CTX}/Dockerfile"
   log "building mars + mars-operator images at ${MARS_TAG}"
   docker build --build-arg BIN=mars          --build-arg TARGETARCH="${HOST_ARCH}" -t "${MARS_IMAGE}"     "${CTX}"
