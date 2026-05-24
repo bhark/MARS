@@ -28,7 +28,8 @@ mod compile_session;
 mod features;
 mod fetch;
 mod leader;
-mod lower;
+#[doc(hidden)]
+pub mod lower;
 mod quote;
 mod replication;
 
@@ -394,8 +395,9 @@ impl ChangeFeed for PgSource {
 
 /// Bind parameter for a lowered SQL fragment. Decoupled from `tokio-postgres`
 /// so unit tests can inspect the parameter list without any DB.
+#[doc(hidden)]
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) enum SqlParam {
+pub enum SqlParam {
     /// Boolean.
     Bool(bool),
     /// 64-bit signed integer.

@@ -12,6 +12,10 @@ description = "PostgreSQL adapter for mars-source: pgoutput logical decoding. Ow
 [lints]
 workspace = true
 
+# criterion only; libtest harness rejects --save-baseline
+[lib]
+bench = false
+
 [features]
 default = []
 # Integration tests that spin up a postgis container via testcontainers.
@@ -52,3 +56,8 @@ testcontainers = { workspace = true, optional = true }
 tokio = { workspace = true, features = ["rt", "macros", "rt-multi-thread"] }
 rand = { workspace = true }
 mars-test-support = { workspace = true, features = ["docker"] }
+criterion = { workspace = true }
+
+[[bench]]
+name    = "lower_sql"
+harness = false
