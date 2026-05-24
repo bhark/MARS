@@ -651,3 +651,140 @@ fn dimension_dim_with_empty_suffix_rejected() {
     let err = parse_get_map(&q, &cfg()).unwrap_err();
     assert!(matches!(err, WmsError::InvalidDimensionValue { .. }));
 }
+
+// the SLD wire surface accepts a tiny envelope: NamedLayer references with
+// NamedStyle / UserStyle/Name only. inline UserStyle bodies are rejected
+// because the runtime's class-membership sidecars are baked at compile time.
+
+fn sld_body_named_style(layer: &str, style: &str) -> String {
+    format!(
+        "<StyledLayerDescriptor version='1.1.0'>\
+            <NamedLayer><Name>{layer}</Name>\
+                <NamedStyle><Name>{style}</Name></NamedStyle>\
+            </NamedLayer>\
+         </StyledLayerDescriptor>"
+    )
+}
+
+#[test]
+fn sld_body_named_style_resolves_to_styles_override() {
+    let body = sld_body_named_style("a", "a_alt");
+    let q = format!(
+        "request=GetMap&version=1.3.0&layers=a&crs=EPSG:25832&\
+             bbox=0,0,1,1&width=1&height=1&format=image/png&sld_body={}",
+        urlencoded(&body),
+    );
+    let c = cfg_with_styles("a", &["a_alt"]);
+    let plan = parse_get_map(&q, &c).unwrap();
+    assert_eq!(plan.overrides.styles, vec![Some("a_alt".to_owned())]);
+}
+
+#[test]
+fn sld_body_takes_precedence_over_styles_kvp() {
+    // STYLES= names a different valid class; SLD wins per OGC SLD profile.
+    let body = sld_body_named_style("a", "from_sld");
+    let q = format!(
+        "request=GetMap&version=1.3.0&layers=a&styles=from_kvp&crs=EPSG:25832&\
+             bbox=0,0,1,1&width=1&height=1&format=image/png&sld_body={}",
+        urlencoded(&body),
+    );
+    let c = cfg_with_styles("a", &["from_sld", "from_kvp"]);
+    let plan = parse_get_map(&q, &c).unwrap();
+    assert_eq!(plan.overrides.styles, vec![Some("from_sld".to_owned())]);
+}
+
+#[test]
+fn sld_body_user_style_with_inline_body_rejected() {
+    // UserStyle with a FeatureTypeStyle child = inline rules; cannot be
+    // honoured without recompiling page-membership sidecars.
+    let body = "<StyledLayerDescriptor version='1.1.0'>\
+            <NamedLayer><Name>a</Name>\
+                <UserStyle><Name>inline</Name>\
+                    <FeatureTypeStyle><Rule><PolygonSymbolizer/></Rule></FeatureTypeStyle>\
+                </UserStyle>\
+            </NamedLayer>\
+         </StyledLayerDescriptor>";
+    let q = format!(
+        "request=GetMap&version=1.3.0&layers=a&crs=EPSG:25832&\
+             bbox=0,0,1,1&width=1&height=1&format=image/png&sld_body={}",
+        urlencoded(body),
+    );
+    let c = cfg_with_styles("a", &["inline"]);
+    let err = parse_get_map(&q, &c).unwrap_err();
+    assert!(matches!(err, WmsError::InvalidParam { name: "sld_body", .. }));
+}
+
+#[test]
+fn sld_body_unknown_style_yields_style_not_defined() {
+    let body = sld_body_named_style("a", "ghost");
+    let q = format!(
+        "request=GetMap&version=1.3.0&layers=a&crs=EPSG:25832&\
+             bbox=0,0,1,1&width=1&height=1&format=image/png&sld_body={}",
+        urlencoded(&body),
+    );
+    let c = cfg_with_styles("a", &["only_one"]);
+    let err = parse_get_map(&q, &c).unwrap_err();
+    match err {
+        WmsError::StyleNotDefined { layer, style } => {
+            assert_eq!(layer.as_str(), "a");
+            assert_eq!(style, "ghost");
+        }
+        other => panic!("expected StyleNotDefined, got {other:?}"),
+    }
+}
+
+#[test]
+fn sld_body_layer_not_in_layers_rejected() {
+    let body = sld_body_named_style("ghost_layer", "x");
+    let q = format!(
+        "request=GetMap&version=1.3.0&layers=a&crs=EPSG:25832&\
+             bbox=0,0,1,1&width=1&height=1&format=image/png&sld_body={}",
+        urlencoded(&body),
+    );
+    let c = cfg_with_styles("a", &["x"]);
+    let err = parse_get_map(&q, &c).unwrap_err();
+    assert!(matches!(err, WmsError::InvalidParam { name: "sld_body", .. }));
+}
+
+#[test]
+fn sld_body_malformed_xml_rejected() {
+    let q = "request=GetMap&version=1.3.0&layers=a&crs=EPSG:25832&\
+                 bbox=0,0,1,1&width=1&height=1&format=image/png&sld_body=not-xml<<<";
+    let err = parse_get_map(q, &cfg()).unwrap_err();
+    assert!(matches!(err, WmsError::InvalidParam { name: "sld_body", .. }));
+}
+
+#[test]
+fn sld_body_empty_value_ignored() {
+    // empty SLD_BODY collapses to None; STYLES= semantics apply.
+    let q = "request=GetMap&version=1.3.0&layers=a&styles=&crs=EPSG:25832&\
+                 bbox=0,0,1,1&width=1&height=1&format=image/png&sld_body=";
+    let plan = parse_get_map(q, &cfg()).unwrap();
+    assert_eq!(plan.overrides.styles, vec![None]);
+}
+
+#[test]
+fn sld_url_param_reports_not_implemented() {
+    let q = "request=GetMap&version=1.3.0&layers=a&crs=EPSG:25832&\
+                 bbox=0,0,1,1&width=1&height=1&format=image/png&sld=https://example.test/s.xml";
+    let err = parse_get_map(q, &cfg()).unwrap_err();
+    assert!(matches!(err, WmsError::NotImplemented { .. }));
+}
+
+// minimal percent-encoder for our test payloads; only the characters that
+// would otherwise break the KVP split are encoded.
+fn urlencoded(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for b in s.bytes() {
+        match b {
+            b'&' => out.push_str("%26"),
+            b'=' => out.push_str("%3D"),
+            b'+' => out.push_str("%2B"),
+            b'%' => out.push_str("%25"),
+            b'#' => out.push_str("%23"),
+            b' ' => out.push_str("%20"),
+            _ => out.push(b as char),
+        }
+    }
+    out
+}

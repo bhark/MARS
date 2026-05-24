@@ -63,8 +63,31 @@ pub(crate) fn parse_viewport(kvp: &Kvp, version: WmsVersion) -> Result<ParsedVie
         filter: parse_filter(kvp)?,
         buffer_px: parse_optional_u32(kvp, "buffer")?.unwrap_or(0),
         styles: parse_styles(kvp),
+        sld: parse_sld(kvp)?,
         dimensions: parse_wms_dimensions(kvp).map_err(wms_dimension_error)?,
     })
+}
+
+/// Parse `SLD_BODY=` (inline SLD XML) into a vector of `(layer, style)`
+/// references. `SLD=` (URL form) is reported as `NotImplemented` because
+/// out-of-band fetching with SSRF gating is not yet wired. Empty / absent
+/// → `Ok(None)`.
+fn parse_sld(kvp: &Kvp) -> Result<Option<Vec<super::sld::SldStyleRef>>, WmsError> {
+    if let Some(url) = kvp.get("sld")
+        && !url.trim().is_empty()
+    {
+        return Err(WmsError::NotImplemented {
+            what: "SLD= (URL form) requires an SSRF-gated fetch; use SLD_BODY= for now".into(),
+        });
+    }
+    let Some(body) = kvp.get("sld_body").filter(|s| !s.trim().is_empty()) else {
+        return Ok(None);
+    };
+    let refs = super::sld::scan_style_refs(body).map_err(|e| WmsError::InvalidParam {
+        name: "sld_body",
+        reason: e.to_string(),
+    })?;
+    Ok(Some(refs))
 }
 
 /// Map the shared `DimensionParseError` into the wms-side

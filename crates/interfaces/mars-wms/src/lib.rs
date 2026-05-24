@@ -1,7 +1,13 @@
 //! WMS 1.1.1 and 1.3.0 interface adapter.
 //!
 //! Covers `GetMap`, `GetCapabilities`, `GetFeatureInfo`, and
-//! `GetLegendGraphic`. SLD / SLD_BODY remain deferred.
+//! `GetLegendGraphic`. `SLD_BODY=` is parsed inline and resolved against
+//! advertised, named classes (NamedStyle references and UserStyle names);
+//! UserStyle bodies with inline symbolizers are rejected because runtime
+//! class-membership sidecars are baked at compile time. `SLD=` (URL form)
+//! requires an out-of-band fetch with SSRF gating and is not yet wired -
+//! it surfaces as `NotImplemented` so capability docs and clients see a
+//! stable, typed shape.
 
 #![forbid(unsafe_code)]
 

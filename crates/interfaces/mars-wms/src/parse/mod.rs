@@ -1,9 +1,10 @@
 //! WMS KVP request parsing.
 //!
 //! Covers `GetMap`, `GetCapabilities`, `GetFeatureInfo`, and
-//! `GetLegendGraphic`. SLD-related requests reject with
-//! `WmsError::NotImplemented` so they round-trip to an XML exception in
-//! the edge.
+//! `GetLegendGraphic`. `SLD_BODY=` (inline XML) is scanned in [`sld`] and
+//! collapsed onto the same `(layer, style)` overlay surface as `STYLES=`;
+//! `SLD=` (URL form) returns `WmsError::NotImplemented` until SSRF-gated
+//! fetching lands.
 //!
 //! Per-operation parsing lives in [`get_map`], [`get_feature_info`], and
 //! [`get_legend`]; shared KVP helpers live in [`common`]. Version
@@ -14,6 +15,7 @@ pub(crate) mod common;
 mod get_feature_info;
 mod get_legend;
 pub(crate) mod get_map;
+pub(crate) mod sld;
 mod version;
 
 use common::{parse_kvp, require};

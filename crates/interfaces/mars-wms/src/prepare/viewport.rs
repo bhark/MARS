@@ -53,6 +53,12 @@ pub(crate) struct ParsedViewport {
     /// `None` outer = no `STYLES=` on the wire; resolve treats this as the
     /// all-default case.
     pub styles: Option<Vec<Option<String>>>,
+    /// SLD style references extracted from `SLD_BODY=` (or, in future,
+    /// `SLD=`). Each entry maps an inline SLD `(NamedLayer, NamedStyle |
+    /// UserStyle/Name)` pair onto an advertised class. `None` outer means
+    /// no SLD was on the wire; resolve falls back to `STYLES=` semantics.
+    /// When `Some`, SLD wins over `STYLES=` per OGC SLD profile.
+    pub sld: Option<Vec<crate::parse::sld::SldStyleRef>>,
     /// Parsed WMS dimension KVPs: `TIME=`, `ELEVATION=`, `DIM_<name>=`.
     /// Empty when the wire carried no dimension KVPs. Threaded into
     /// `RenderPlan.dimensions` unchanged; the runtime owns availability
@@ -152,7 +158,10 @@ pub(crate) fn resolve_viewport(
 
     let background = resolve_background(p.bgcolor, p.transparent);
 
-    let styles = resolve_styles(&layers, p.styles.as_deref(), cfg)?;
+    let styles = match p.sld.as_deref() {
+        Some(refs) => resolve_sld_styles(&layers, refs, cfg)?,
+        None => resolve_styles(&layers, p.styles.as_deref(), cfg)?,
+    };
 
     Ok(RenderPlan {
         layers,
@@ -170,6 +179,71 @@ pub(crate) fn resolve_viewport(
             dimensions: p.dimensions.clone(),
         },
     })
+}
+
+/// resolve SLD `(layer, style)` references onto the request's `LAYERS=`
+/// ordering. inline `UserStyle` bodies (those with `FeatureTypeStyle`
+/// children) are rejected with `InvalidParam` because runtime class-
+/// membership sidecars are baked at compile time and cannot honour per-
+/// request rule definitions. refs naming an unknown style for a layer
+/// surface as `StyleNotDefined`. refs naming a layer not in `LAYERS=` are
+/// rejected with `InvalidParam` so clients see the mismatch instead of
+/// silent drop.
+fn resolve_sld_styles(
+    layers: &[LayerId],
+    refs: &[crate::parse::sld::SldStyleRef],
+    cfg: &WmsConfig,
+) -> Result<Vec<Option<String>>, WmsError> {
+    let mut out: Vec<Option<String>> = vec![None; layers.len()];
+    for (ref_idx, sld_ref) in refs.iter().enumerate() {
+        if sld_ref.has_inline_body {
+            return Err(WmsError::InvalidParam {
+                name: "sld_body",
+                reason: "UserStyle with inline FeatureTypeStyle/CoverageStyle is not supported; \
+                         reference an advertised style by Name instead"
+                    .into(),
+            });
+        }
+        let layer_idx = match sld_ref.layer.as_deref() {
+            Some(name) => layers
+                .iter()
+                .position(|l| l.as_str() == name)
+                .ok_or_else(|| WmsError::InvalidParam {
+                    name: "sld_body",
+                    reason: format!("SLD references layer `{name}` not in LAYERS="),
+                })?,
+            // positional: align with `LAYERS=` by ref ordering. clients omit
+            // NamedLayer/Name in flat SLDs aimed at single-layer requests.
+            None => {
+                if ref_idx >= layers.len() {
+                    return Err(WmsError::InvalidParam {
+                        name: "sld_body",
+                        reason: format!(
+                            "SLD has {} style references but request names only {} layer(s)",
+                            refs.len(),
+                            layers.len()
+                        ),
+                    });
+                }
+                ref_idx
+            }
+        };
+        let Some(style_name) = sld_ref.style.as_deref().filter(|s| !s.is_empty()) else {
+            // an SLD with no inner Name on a NamedStyle/UserStyle is the
+            // default-style shorthand; leave the slot as None.
+            continue;
+        };
+        let layer = &layers[layer_idx];
+        let advertised = cfg.layer_styles.get(layer).map(Vec::as_slice).unwrap_or(&[]);
+        if !advertised.iter().any(|s| s == style_name) {
+            return Err(WmsError::StyleNotDefined {
+                layer: layer.clone(),
+                style: style_name.to_owned(),
+            });
+        }
+        out[layer_idx] = Some(style_name.to_owned());
+    }
+    Ok(out)
 }
 
 /// validate `STYLES=` against the layer's advertised class names. None at
