@@ -104,7 +104,7 @@ fn bench_draw_polygons(c: &mut Criterion) {
         group.bench_with_input(BenchmarkId::from_parameter(n), &ops, |b, ops| {
             b.iter(|| {
                 let pm = renderer.render(canvas, ops).unwrap();
-                black_box(pm.premultiplied_rgba.len())
+                black_box(pm.premultiplied_rgba().len())
             });
         });
     }
@@ -126,7 +126,7 @@ fn bench_draw_lines(c: &mut Criterion) {
         group.bench_with_input(BenchmarkId::from_parameter(n), &ops, |b, ops| {
             b.iter(|| {
                 let pm = renderer.render(canvas, ops).unwrap();
-                black_box(pm.premultiplied_rgba.len())
+                black_box(pm.premultiplied_rgba().len())
             });
         });
     }
@@ -155,11 +155,7 @@ fn make_pixmap(w: u32, h: u32) -> Pixmap {
             buf[i + 3] = 255;
         }
     }
-    Pixmap {
-        width: w,
-        height: h,
-        premultiplied_rgba: buf,
-    }
+    Pixmap::new_owned(w, h, buf)
 }
 
 fn bench_encode(c: &mut Criterion) {

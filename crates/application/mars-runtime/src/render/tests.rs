@@ -36,15 +36,12 @@ fn class_scale_window_open_bounds() {
 
 #[test]
 fn crop_buffer_zero_returns_input_unchanged() {
-    let pm = mars_render_port::Pixmap {
-        width: 4,
-        height: 4,
-        premultiplied_rgba: (0..64).map(|i| i as u8).collect(),
-    };
-    let out = crop_buffer(pm.clone(), 0);
-    assert_eq!(out.width, pm.width);
-    assert_eq!(out.height, pm.height);
-    assert_eq!(out.premultiplied_rgba, pm.premultiplied_rgba);
+    let bytes: Vec<u8> = (0..64).map(|i| i as u8).collect();
+    let pm = mars_render_port::Pixmap::new_owned(4, 4, bytes.clone());
+    let out = crop_buffer(pm, 0);
+    assert_eq!(out.width, 4);
+    assert_eq!(out.height, 4);
+    assert_eq!(out.premultiplied_rgba(), bytes.as_slice());
 }
 
 #[test]
@@ -56,17 +53,14 @@ fn crop_buffer_strips_gutter_on_each_axis() {
             data.extend_from_slice(&[y, x, 0, 0xff]);
         }
     }
-    let pm = mars_render_port::Pixmap {
-        width: 4,
-        height: 4,
-        premultiplied_rgba: data,
-    };
+    let pm = mars_render_port::Pixmap::new_owned(4, 4, data);
     let out = crop_buffer(pm, 1);
     assert_eq!(out.width, 2);
     assert_eq!(out.height, 2);
     // inner rows are y=1,2; inner cols are x=1,2.
-    assert_eq!(out.premultiplied_rgba[0..4], [1, 1, 0, 0xff]);
-    assert_eq!(out.premultiplied_rgba[4..8], [1, 2, 0, 0xff]);
-    assert_eq!(out.premultiplied_rgba[8..12], [2, 1, 0, 0xff]);
-    assert_eq!(out.premultiplied_rgba[12..16], [2, 2, 0, 0xff]);
+    let rgba = out.premultiplied_rgba();
+    assert_eq!(rgba[0..4], [1, 1, 0, 0xff]);
+    assert_eq!(rgba[4..8], [1, 2, 0, 0xff]);
+    assert_eq!(rgba[8..12], [2, 1, 0, 0xff]);
+    assert_eq!(rgba[12..16], [2, 2, 0, 0xff]);
 }

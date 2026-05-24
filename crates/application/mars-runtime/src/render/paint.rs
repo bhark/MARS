@@ -120,16 +120,12 @@ pub(super) fn crop_buffer(pixmap: Pixmap, buffer_px: u32) -> Pixmap {
     let dst_w = src_w.saturating_sub(2 * b);
     let dst_h = src_h.saturating_sub(2 * b);
     let mut buf = Vec::with_capacity(dst_w * dst_h * 4);
-    let src = &pixmap.premultiplied_rgba;
+    let src = pixmap.premultiplied_rgba();
     for row in 0..dst_h {
         let src_row = (row + b) * src_w * 4 + b * 4;
         buf.extend_from_slice(&src[src_row..src_row + dst_w * 4]);
     }
-    Pixmap {
-        width: dst_w as u32,
-        height: dst_h as u32,
-        premultiplied_rgba: buf,
-    }
+    Pixmap::new_owned(dst_w as u32, dst_h as u32, buf)
 }
 
 /// bench-only re-export. `bench_internals::paint_and_encode` resolves to this

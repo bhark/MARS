@@ -127,7 +127,7 @@ fn raster_op_paints_tile_pixels_into_canvas() {
     // rendered output is premultiplied RGBA. opaque red premultiplies to
     // itself (255,0,0,255), so every pixel should match exactly.
     let red_count = pm
-        .premultiplied_rgba
+        .premultiplied_rgba()
         .chunks_exact(4)
         .filter(|p| p[0] > 250 && p[1] < 10 && p[2] < 10 && p[3] == 255)
         .count();
@@ -158,7 +158,7 @@ fn fill_on_open_polyline_is_a_no_op() {
         ),
     };
     let pm = renderer().render(canvas(), &[op]).expect("render ok");
-    let painted = pm.premultiplied_rgba.chunks_exact(4).filter(|p| p[3] > 0).count();
+    let painted = pm.premultiplied_rgba().chunks_exact(4).filter(|p| p[3] > 0).count();
     assert_eq!(painted, 0, "open polyline + fill-only style must not paint");
 }
 
@@ -184,7 +184,7 @@ fn fill_on_closed_polygon_still_paints() {
         ),
     };
     let pm = renderer().render(canvas(), &[op]).expect("render ok");
-    let painted = pm.premultiplied_rgba.chunks_exact(4).filter(|p| p[3] > 0).count();
+    let painted = pm.premultiplied_rgba().chunks_exact(4).filter(|p| p[3] > 0).count();
     assert!(painted > 0, "closed polygon + fill must still paint");
 }
 
@@ -219,7 +219,7 @@ fn symbol_with_glyph_marker_dispatches_through_glyph_path() {
     let pm = renderer().render(canvas, &[op]).expect("render ok");
     // verify pixels actually moved - at least one painted alpha byte.
     assert!(
-        pm.premultiplied_rgba.chunks_exact(4).any(|p| p[3] > 0),
+        pm.premultiplied_rgba().chunks_exact(4).any(|p| p[3] > 0),
         "glyph marker render must paint at least one pixel"
     );
 }

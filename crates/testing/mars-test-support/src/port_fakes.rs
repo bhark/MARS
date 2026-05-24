@@ -139,11 +139,7 @@ impl Renderer for CapturingRenderer {
         let mut log = self.log.lock().unwrap();
         log.extend(ops.iter().cloned());
         let n = canvas.width as usize * canvas.height as usize * 4;
-        Ok(Pixmap {
-            width: canvas.width,
-            height: canvas.height,
-            premultiplied_rgba: vec![0u8; n],
-        })
+        Ok(Pixmap::new_owned(canvas.width, canvas.height, vec![0u8; n]))
     }
 
     fn measure_text(&self, text: &str, style: &ResolvedLabelStyle) -> Result<TextMetrics, RenderError> {

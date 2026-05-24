@@ -21,11 +21,7 @@ pub(crate) fn blank_image_bytes(deps: &Deps, pixel_budget: u32, plan: &RenderPla
             requested: u64::from(plan.width).saturating_mul(u64::from(plan.height)),
             budget: pixel_budget,
         })?;
-    let pixmap = Pixmap {
-        width: plan.width,
-        height: plan.height,
-        premultiplied_rgba: vec![0u8; pixels],
-    };
+    let pixmap = Pixmap::new_owned(plan.width, plan.height, vec![0u8; pixels]);
     Ok(deps.encoder.encode(&pixmap, plan.format)?)
 }
 

@@ -15,11 +15,11 @@ struct CountingRenderer {
 impl Renderer for CountingRenderer {
     fn render(&self, canvas: Canvas, ops: &[DrawOp]) -> Result<Pixmap, RenderError> {
         self.ops_observed.store(ops.len(), std::sync::atomic::Ordering::Relaxed);
-        Ok(Pixmap {
-            width: canvas.width,
-            height: canvas.height,
-            premultiplied_rgba: vec![0; (canvas.width as usize) * (canvas.height as usize) * 4],
-        })
+        Ok(Pixmap::new_owned(
+            canvas.width,
+            canvas.height,
+            vec![0; (canvas.width as usize) * (canvas.height as usize) * 4],
+        ))
     }
     fn measure_text(&self, text: &str, style: &ResolvedLabelStyle) -> Result<TextMetrics, RenderError> {
         Ok(TextMetrics {

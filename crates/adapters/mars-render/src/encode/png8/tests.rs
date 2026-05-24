@@ -19,11 +19,7 @@ fn pixmap<F: Fn(u32, u32) -> [u8; 4]>(w: u32, h: u32, f: F) -> Pixmap {
             buf.extend_from_slice(&[pr, pg, pb, a]);
         }
     }
-    Pixmap {
-        width: w,
-        height: h,
-        premultiplied_rgba: buf,
-    }
+    Pixmap::new_owned(w, h, buf)
 }
 
 struct Decoded {

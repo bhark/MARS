@@ -16,11 +16,12 @@ pub(crate) fn encode_jpeg(pm: &Pixmap, quality: u8) -> Result<Vec<u8>, EncodeErr
         .checked_mul(pm.height as usize)
         .ok_or_else(|| EncodeError::Backend(format!("dim overflow {}x{}", pm.width, pm.height)))?;
     let mut out = Vec::with_capacity(pixels / 4);
+    let src = pm.premultiplied_rgba();
     SCRATCH.with(|s| {
         let mut scratch = s.borrow_mut();
         scratch.clear();
         scratch.reserve(pixels * 3);
-        flatten_premul_over_white(&pm.premultiplied_rgba, &mut scratch);
+        flatten_premul_over_white(src, &mut scratch);
         let enc = JpegEnc::new(&mut out, quality);
         let width = u16::try_from(pm.width)
             .map_err(|_| EncodeError::Backend(format!("jpeg width {} exceeds u16::MAX", pm.width)))?;

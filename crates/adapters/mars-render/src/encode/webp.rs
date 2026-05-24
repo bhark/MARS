@@ -13,12 +13,13 @@ thread_local! {
 }
 
 pub(crate) fn encode_webp(pm: &Pixmap) -> Result<Vec<u8>, EncodeError> {
-    let mut out = Vec::with_capacity(pm.premultiplied_rgba.len() / 2);
+    let src = pm.premultiplied_rgba();
+    let mut out = Vec::with_capacity(src.len() / 2);
     SCRATCH.with(|s| {
         let mut scratch = s.borrow_mut();
         scratch.clear();
-        scratch.reserve(pm.premultiplied_rgba.len());
-        demultiply_into(&pm.premultiplied_rgba, &mut scratch);
+        scratch.reserve(src.len());
+        demultiply_into(src, &mut scratch);
         let enc = WebPEncoder::new(&mut out);
         enc.encode(&scratch, pm.width, pm.height, WebpColorType::Rgba8)
             .map_err(|e| EncodeError::Backend(format!("webp encode: {e}")))

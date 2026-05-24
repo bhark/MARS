@@ -217,14 +217,78 @@ pub struct Canvas {
 /// Raw rasterised pixmap returned by [`Renderer::render`]. The buffer is
 /// premultiplied 8-bit RGBA in row-major order (`width * height * 4` bytes).
 /// Encoders are responsible for any colour-space conversion (e.g. PNG demul).
-#[derive(Debug, Clone)]
+///
+/// Storage is opaque: a [`Pixmap`] either owns its bytes (`Vec<u8>`) or
+/// borrows them from a per-thread pool inside an adapter. The pooled flavour
+/// returns the underlying buffer on `Drop`, so renderers can recycle the
+/// 2.8 MB tile across requests without a copy on `finish`. Callers should
+/// read pixels via [`Pixmap::premultiplied_rgba`] and never assume a
+/// particular backing storage.
+#[derive(Debug)]
 pub struct Pixmap {
     /// Width in pixels.
     pub width: u32,
     /// Height in pixels.
     pub height: u32,
-    /// Premultiplied RGBA, row-major, 4 bytes per pixel.
-    pub premultiplied_rgba: Vec<u8>,
+    storage: PixmapStorage,
+}
+
+/// Backing storage for a [`Pixmap`]. Crate-internal; chosen by the
+/// constructor and inspected only through [`Pixmap::premultiplied_rgba`].
+#[derive(Debug)]
+enum PixmapStorage {
+    /// Storage owned by the pixmap. Used by tests, exception synth, and
+    /// the non-pool render path.
+    Owned(Vec<u8>),
+    /// Storage borrowed from a per-thread pool inside an adapter. The
+    /// trait object's `Drop` impl is responsible for returning the buffer
+    /// to its pool when the pixmap is dropped.
+    Pooled(Box<dyn PooledPixmapStorage>),
+}
+
+/// Adapter-supplied pool handle. Implementations expose the rasterised
+/// bytes via [`PooledPixmapStorage::premultiplied_rgba`] and return the
+/// backing buffer to their pool from `Drop`. The trait is `Send + Sync`
+/// because pixmaps move from the rayon paint pool back to the tokio
+/// task that drives encoding.
+pub trait PooledPixmapStorage: std::fmt::Debug + Send + Sync + 'static {
+    /// Premultiplied RGBA bytes for the rasterised tile.
+    fn premultiplied_rgba(&self) -> &[u8];
+}
+
+impl Pixmap {
+    /// Construct a pixmap that owns its backing storage. The buffer must
+    /// be premultiplied RGBA in row-major order, exactly `width * height
+    /// * 4` bytes long; callers are trusted (no validation).
+    pub fn new_owned(width: u32, height: u32, premultiplied_rgba: Vec<u8>) -> Self {
+        Self {
+            width,
+            height,
+            storage: PixmapStorage::Owned(premultiplied_rgba),
+        }
+    }
+
+    /// Construct a pixmap whose backing storage is borrowed from an
+    /// adapter-managed pool. The pool handle returns the buffer when the
+    /// pixmap is dropped (after encoding), so the next render reuses the
+    /// existing allocation instead of mallocing a fresh tile.
+    pub fn from_pooled(width: u32, height: u32, storage: Box<dyn PooledPixmapStorage>) -> Self {
+        Self {
+            width,
+            height,
+            storage: PixmapStorage::Pooled(storage),
+        }
+    }
+
+    /// Premultiplied RGBA bytes, row-major, 4 bytes per pixel. Stable
+    /// across the pixmap's lifetime.
+    #[inline]
+    pub fn premultiplied_rgba(&self) -> &[u8] {
+        match &self.storage {
+            PixmapStorage::Owned(v) => v,
+            PixmapStorage::Pooled(p) => p.premultiplied_rgba(),
+        }
+    }
 }
 
 /// Shaped-text metrics in pixel space. Returned by [`Renderer::measure_text`]

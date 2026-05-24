@@ -51,11 +51,7 @@ pub(crate) struct NoopRenderer;
 
 impl Renderer for NoopRenderer {
     fn render(&self, canvas: Canvas, _ops: &[mars_render_port::DrawOp]) -> Result<Pixmap, RenderError> {
-        Ok(Pixmap {
-            width: canvas.width,
-            height: canvas.height,
-            premultiplied_rgba: Vec::new(),
-        })
+        Ok(Pixmap::new_owned(canvas.width, canvas.height, Vec::new()))
     }
 
     fn measure_text(

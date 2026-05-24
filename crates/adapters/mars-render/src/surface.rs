@@ -138,10 +138,9 @@ impl Surface for TinySkiaSurface {
         let pm = self.pm;
         let width = pm.width();
         let height = pm.height();
-        Pixmap {
-            width,
-            height,
-            premultiplied_rgba: pm.take(),
-        }
+        // pm.take() moves the Vec out without a memcpy; the pool-aware
+        // flavour lives behind Pixmap::from_pooled and will swap in once
+        // the per-thread SkPixmap pool lands.
+        Pixmap::new_owned(width, height, pm.take())
     }
 }

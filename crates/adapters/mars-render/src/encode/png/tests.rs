@@ -95,11 +95,7 @@ fn compact_at_most_balanced_strictly_less_than_fast_on_sparse_pixmap() {
             buf[i + 3] = 255;
         }
     }
-    let pm = Pixmap {
-        width: W,
-        height: H,
-        premultiplied_rgba: buf,
-    };
+    let pm = Pixmap::new_owned(W, H, buf);
 
     let sz = |c| TinySkiaEncoder::new(85, c).encode(&pm, ImageFormat::Png).unwrap().len();
     let fast = sz(Compression::Fast);

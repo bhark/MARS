@@ -23,11 +23,12 @@ pub(crate) fn encode_png8(pm: &Pixmap) -> Result<Vec<u8>, EncodeError> {
     let pixel_count = (pm.width as usize) * (pm.height as usize);
     let mut out = Vec::with_capacity(pixel_count / 2);
 
+    let src = pm.premultiplied_rgba();
     SCRATCH_STRAIGHT.with(|s| -> Result<(), EncodeError> {
         let mut straight = s.borrow_mut();
         straight.clear();
-        straight.reserve(pm.premultiplied_rgba.len());
-        demultiply_into(&pm.premultiplied_rgba, &mut straight);
+        straight.reserve(src.len());
+        demultiply_into(src, &mut straight);
 
         let nq = NeuQuant::new(SAMPLEFAC, PALETTE_SIZE, &straight);
 
