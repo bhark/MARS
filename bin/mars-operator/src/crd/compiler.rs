@@ -4,6 +4,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::k8s::{EnvFromSourceSpec, EnvVarSpec, ResourceRequirementsSpec, TolerationSpec};
+use super::runtime::PodDisruptionBudgetSpec;
 use super::service_monitor::ServiceMonitorSpec;
 
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, Default)]
@@ -52,6 +53,35 @@ pub(crate) struct CompilerSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(schema_with = "super::schema::preserve_unknown_fields_optional")]
     pub(crate) affinity: Option<serde_json::Value>,
+
+    /// Override for the compiler PodDisruptionBudget. The compiler is a
+    /// singleton (`replicas: 1`, `strategy: Recreate`) and an in-flight
+    /// compile interrupted by a voluntary disruption costs more than
+    /// waiting for drain, so the operator defaults to a PDB with
+    /// `maxUnavailable: 0`. Set this field to override (e.g.
+    /// `maxUnavailable: "1"` for clusters that need drain-friendly
+    /// behaviour); set `enabled: false` to skip the PDB entirely.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) pod_disruption_budget: Option<CompilerPodDisruptionBudgetSpec>,
+}
+
+/// Extends the runtime [`PodDisruptionBudgetSpec`] with an explicit `enabled`
+/// flag. The compiler PDB defaults to enabled; a user that needs no PDB at
+/// all (e.g. a single-node cluster that should always drain freely) sets
+/// `enabled: false`.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct CompilerPodDisruptionBudgetSpec {
+    /// Disable the PDB entirely. `min_available` / `max_unavailable` are
+    /// ignored when false.
+    #[serde(default = "default_compiler_pdb_enabled")]
+    pub(crate) enabled: bool,
+    #[serde(flatten)]
+    pub(crate) policy: PodDisruptionBudgetSpec,
+}
+
+fn default_compiler_pdb_enabled() -> bool {
+    true
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]

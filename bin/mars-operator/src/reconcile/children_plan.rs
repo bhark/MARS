@@ -34,6 +34,7 @@ pub(crate) struct ChildrenPlan {
     compiler: CompilerChildren,
     compiler_service: Service,
     compiler_service_monitor: Option<ServiceMonitor>,
+    compiler_pdb: Option<PodDisruptionBudget>,
     runtime_deployment: Deployment,
     runtime_service: Service,
     runtime_service_monitor: Option<ServiceMonitor>,
@@ -65,6 +66,7 @@ impl ChildrenPlan {
         let compiler = compiler::build(cr, &checksum, fs_store, runtime_image, credentials, owner_ref.clone())?;
         let compiler_service = compiler_service::build(cr, owner_ref.clone())?;
         let compiler_service_monitor = service_monitor::build_compiler(cr, owner_ref.clone())?;
+        let compiler_pdb = pdb::build_compiler(cr, owner_ref.clone())?;
 
         let runtime_deployment = runtime::build(
             cr,
@@ -85,6 +87,7 @@ impl ChildrenPlan {
             compiler,
             compiler_service,
             compiler_service_monitor,
+            compiler_pdb,
             runtime_deployment,
             runtime_service,
             runtime_service_monitor,
@@ -110,6 +113,7 @@ impl ChildrenPlan {
             self.compiler_service_monitor.as_ref(),
         )
         .await?;
+        apply::compiler_pdb(ctx, ns, svc_name, self.compiler_pdb.as_ref()).await?;
 
         apply::deployment(ctx, ns, &self.runtime_deployment).await?;
         apply::service(ctx, ns, &self.runtime_service).await?;

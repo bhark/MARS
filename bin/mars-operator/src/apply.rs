@@ -78,18 +78,29 @@ pub(crate) async fn service(ctx: &Ctx, ns: &str, svc: &Service) -> Result<()> {
 /// Apply when present, garbage-collect when absent. Toggling the
 /// CR's `runtime.podDisruptionBudget` off removes the sibling.
 pub(crate) async fn runtime_pdb(ctx: &Ctx, ns: &str, svc_name: &str, pdb: Option<&PodDisruptionBudget>) -> Result<()> {
+    pdb_apply_or_delete(ctx, ns, &labels::runtime_pdb_name(svc_name), pdb).await
+}
+
+/// Apply when present, garbage-collect when absent. Mirrors `runtime_pdb`;
+/// the compiler PDB defaults to `maxUnavailable: 0` but can be disabled via
+/// `compiler.podDisruptionBudget.enabled: false`, at which point the sibling
+/// is collected.
+pub(crate) async fn compiler_pdb(ctx: &Ctx, ns: &str, svc_name: &str, pdb: Option<&PodDisruptionBudget>) -> Result<()> {
+    pdb_apply_or_delete(ctx, ns, &labels::compiler_pdb_name(svc_name), pdb).await
+}
+
+async fn pdb_apply_or_delete(ctx: &Ctx, ns: &str, name: &str, pdb: Option<&PodDisruptionBudget>) -> Result<()> {
     let api: Api<PodDisruptionBudget> = Api::namespaced(ctx.client.clone(), ns);
-    let name = labels::runtime_pdb_name(svc_name);
     match pdb {
         Some(obj) => {
             api.patch(
-                &name,
+                name,
                 &PatchParams::apply(crate::controller::FIELD_MANAGER).force(),
                 &Patch::Apply(obj),
             )
             .await?;
         }
-        None => match api.delete(&name, &Default::default()).await {
+        None => match api.delete(name, &Default::default()).await {
             Ok(_) => {}
             Err(kube::Error::Api(e)) if e.code == 404 => {}
             Err(e) => return Err(e.into()),

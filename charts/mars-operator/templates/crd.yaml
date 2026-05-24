@@ -1234,6 +1234,32 @@ spec:
                     additionalProperties:
                       type: string
                     type: object
+                  podDisruptionBudget:
+                    description: |-
+                      Override for the compiler PodDisruptionBudget. The compiler is a
+                      singleton (`replicas: 1`, `strategy: Recreate`) and an in-flight
+                      compile interrupted by a voluntary disruption costs more than
+                      waiting for drain, so the operator defaults to a PDB with
+                      `maxUnavailable: 0`. Set this field to override (e.g.
+                      `maxUnavailable: "1"` for clusters that need drain-friendly
+                      behaviour); set `enabled: false` to skip the PDB entirely.
+                    nullable: true
+                    properties:
+                      enabled:
+                        default: true
+                        description: |-
+                          Disable the PDB entirely. `min_available` / `max_unavailable` are
+                          ignored when false.
+                        type: boolean
+                      maxUnavailable:
+                        description: Integer (`"1"`) or percentage string (`"50%"`).
+                        nullable: true
+                        type: string
+                      minAvailable:
+                        description: Integer (`"2"`) or percentage string (`"50%"`).
+                        nullable: true
+                        type: string
+                    type: object
                   resources:
                     description: |-
                       Resource requests/limits. Mirrors k8s ResourceRequirements but kept
