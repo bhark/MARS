@@ -806,6 +806,21 @@ spec:
                     description: Renderer / encoder configuration.
                     nullable: true
                     properties:
+                      cog_client:
+                        default:
+                          allow_http: false
+                        description: |-
+                          Object-store client knobs for COG raster sources. One adapter is
+                          shared across every COG-backed raster collection in the process.
+                        properties:
+                          allow_http:
+                            default: false
+                            description: |-
+                              Allow plain `http://` COG locators (no TLS). Defaults to false; only
+                              set to true if the operator explicitly intends to fetch tiles over
+                              an unencrypted channel.
+                            type: boolean
+                        type: object
                       compression:
                         default: fast
                         description: |-
@@ -817,6 +832,16 @@ spec:
                         - balanced
                         - compact
                         type: string
+                      encode_pool_size:
+                        default: 0
+                        description: |-
+                          CPU thread pool size for encode. Partitioned from `render_pool_size`
+                          so a slow PNG / WebP encode does not starve paint workers under load.
+                          `0` (the default) auto-sizes to `max(1, available_parallelism() / 2)`
+                          clamped to 4 threads.
+                        format: uint
+                        minimum: 0.0
+                        type: integer
                       jpeg_quality:
                         default: 85
                         description: JPEG quality, 1-100. Defaults to 85.
@@ -847,10 +872,9 @@ spec:
                       render_pool_size:
                         default: 0
                         description: |-
-                          CPU thread pool size for paint + encode. Paint and encode run on a
-                          dedicated rayon pool so the tokio async workers stay free for I/O
-                          while the rasteriser is busy. `0` (the default) self-sizes to the
-                          number of physical cores via `std::thread::available_parallelism()`.
+                          CPU thread pool size for paint. Runs on a dedicated rayon pool so the
+                          tokio async workers stay free for I/O while the rasteriser is busy.
+                          `0` (the default) self-sizes via `std::thread::available_parallelism()`.
                         format: uint
                         minimum: 0.0
                         type: integer

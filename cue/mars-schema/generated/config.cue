@@ -373,6 +373,25 @@ import "list"
 		...
 	}])
 
+	// Configuration knobs for the COG raster source adapter. COG
+	// locators are
+	// usually `s3://` / `gs://` / `https://` and need no extra knobs;
+	// this
+	// struct exists to surface the `allow_http` opt-in for plain
+	// `http://`
+	// upstreams, mirroring the `vectorfile.allow_http` precedent on
+	// the
+	// vector-file source.
+	#CogClient: {
+		// Allow plain `http://` COG locators (no TLS). Defaults to false;
+		// only
+		// set to true if the operator explicitly intends to fetch tiles
+		// over
+		// an unencrypted channel.
+		allow_http?: bool
+		...
+	}
+
 	// Colour parsed from one of:
 	// - `#rrggbb` / `#rrggbbaa`
 	// - css3 named colours (case-insensitive, e.g. `red`,
@@ -1535,6 +1554,13 @@ import "list"
 		...
 	}
 
+	// Raster backend discriminator. Each variant maps to one adapter
+	// crate
+	// in `crates/adapters/`. The wire form is a lowercase string so
+	// YAML
+	// reads naturally (`backend: cog`).
+	#RasterBackend: matchN(1, ["xyz", "cog"])
+
 	// Raster layer body. Carries the tile source binding plus
 	// per-layer
 	// compositing knobs. The `locator` is opaque at this layer; the
@@ -1556,11 +1582,20 @@ import "list"
 	// `RasterSource`
 	// adapter the bin registers for that collection.
 	#RasterSourceBinding: {
+		// Adapter that interprets [`Self::locator`]. Defaults to
+		// [`RasterBackend::Xyz`] for back-compatibility with
+		// single-adapter
+		// configs written before COG support landed.
+		backend?: #RasterBackend
+
 		// Logical collection identifier the bin maps to a `RasterSource`
 		// impl.
 		collection!: #SourceCollectionId
 
-		// Opaque backend locator (URL template, COG key, etc.).
+		// Opaque backend locator. Format depends on `backend`:
+		// XYZ takes a slippy-map URL template (`{z}/{x}/{y}`); COG takes
+		// an
+		// object-store URI (`s3://`, `gs://`, `file://`, `https://`).
 		locator!: string
 
 		// Inclusive maximum zoom level the source publishes.
@@ -1623,11 +1658,26 @@ import "list"
 
 	// Renderer / encoder configuration.
 	#Render: {
+		// Object-store client knobs for COG raster sources. One adapter
+		// is
+		// shared across every COG-backed raster collection in the
+		// process.
+		cog_client?: #CogClient
+
 		// PNG encoder preset. `fast` (default) prioritises encode
 		// latency;
 		// `balanced` and `compact` trade higher encode CPU for noticeably
 		// smaller payloads.
 		compression?: #Compression
+
+		// CPU thread pool size for encode. Partitioned from
+		// `render_pool_size`
+		// so a slow PNG / WebP encode does not starve paint workers under
+		// load.
+		// `0` (the default) auto-sizes to `max(1, available_parallelism()
+		// / 2)`
+		// clamped to 4 threads.
+		encode_pool_size?: int & >=0
 
 		// JPEG quality, 1-100. Defaults to 85.
 		jpeg_quality?: int & <=255 & >=0
@@ -1653,13 +1703,11 @@ import "list"
 		// 512 MiB.
 		pixel_budget?: null | string
 
-		// CPU thread pool size for paint + encode. Paint and encode run
-		// on a
-		// dedicated rayon pool so the tokio async workers stay free for
-		// I/O
-		// while the rasteriser is busy. `0` (the default) self-sizes to
-		// the
-		// number of physical cores via
+		// CPU thread pool size for paint. Runs on a dedicated rayon pool
+		// so the
+		// tokio async workers stay free for I/O while the rasteriser is
+		// busy.
+		// `0` (the default) self-sizes via
 		// `std::thread::available_parallelism()`.
 		render_pool_size?: int & >=0
 
@@ -2376,7 +2424,7 @@ import "list"
 	// at translation time; explicit on the wire so binding-time
 	// errors point
 	// at config, not at adapter probes.
-	#VectorFileFormat: matchN(1, ["flat_geobuf", "geo_json", "shapefile", "geo_package"])
+	#VectorFileFormat: matchN(1, ["flat_geobuf", "geo_json", "shapefile", "geo_package", "geo_parquet"])
 
 	// WFS 2.0 endpoint configuration. Vector feature delivery via the
 	// legacy

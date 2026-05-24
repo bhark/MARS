@@ -1121,6 +1121,13 @@ import "list"
 	// Polygon-label anchor strategy.
 	#PolygonStrategy: matchN(1, ["polylabel", "centroid"])
 
+	// Raster backend discriminator. Each variant maps to one adapter
+	// crate
+	// in `crates/adapters/`. The wire form is a lowercase string so
+	// YAML
+	// reads naturally (`backend: cog`).
+	#RasterBackend: matchN(1, ["xyz", "cog"])
+
 	// Raster layer body. Carries the tile source binding plus
 	// per-layer
 	// compositing knobs. The `locator` is opaque at this layer; the
@@ -1142,11 +1149,20 @@ import "list"
 	// `RasterSource`
 	// adapter the bin registers for that collection.
 	#RasterSourceBinding: {
+		// Adapter that interprets [`Self::locator`]. Defaults to
+		// [`RasterBackend::Xyz`] for back-compatibility with
+		// single-adapter
+		// configs written before COG support landed.
+		backend?: #RasterBackend
+
 		// Logical collection identifier the bin maps to a `RasterSource`
 		// impl.
 		collection!: #SourceCollectionId
 
-		// Opaque backend locator (URL template, COG key, etc.).
+		// Opaque backend locator. Format depends on `backend`:
+		// XYZ takes a slippy-map URL template (`{z}/{x}/{y}`); COG takes
+		// an
+		// object-store URI (`s3://`, `gs://`, `file://`, `https://`).
 		locator!: string
 
 		// Inclusive maximum zoom level the source publishes.
@@ -1783,7 +1799,7 @@ import "list"
 	// at translation time; explicit on the wire so binding-time
 	// errors point
 	// at config, not at adapter probes.
-	#VectorFileFormat: matchN(1, ["flat_geobuf", "geo_json", "shapefile", "geo_package"])
+	#VectorFileFormat: matchN(1, ["flat_geobuf", "geo_json", "shapefile", "geo_package", "geo_parquet"])
 
 	// WFS 2.0 endpoint configuration. Vector feature delivery via the
 	// legacy
