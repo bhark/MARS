@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 mod canvas;
+mod composite;
 mod decoded_image;
 mod encode;
 mod fill;
@@ -109,6 +110,10 @@ impl Renderer for TinySkiaRenderer {
         dispatch_ops(surface.as_mut(), ops)?;
 
         Ok(surface.finish())
+    }
+
+    fn composite(&self, canvas: Canvas, layers: &[&Pixmap]) -> Result<Pixmap, RenderError> {
+        composite::composite_layers(canvas, layers)
     }
 
     fn measure_text(&self, text: &str, style: &ResolvedLabelStyle) -> Result<TextMetrics, RenderError> {

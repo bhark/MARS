@@ -320,6 +320,13 @@ pub trait Renderer: Send + Sync + 'static {
     /// the caller's responsibility (see [`Encoder`]).
     fn render(&self, canvas: Canvas, ops: &[DrawOp]) -> Result<Pixmap, RenderError>;
 
+    /// Composite a stack of premultiplied pixmaps onto a fresh canvas, in
+    /// bottom-to-top order using porter-duff source-over. Used by the runtime
+    /// to merge per-layer pixmaps produced in parallel into one final image.
+    /// Every input must match `canvas.width` / `canvas.height` exactly;
+    /// implementations return [`RenderError::Backend`] on size mismatch.
+    fn composite(&self, canvas: Canvas, layers: &[&Pixmap]) -> Result<Pixmap, RenderError>;
+
     /// Shape `text` under `style` and return font-aware pixel metrics. The
     /// label collision pass uses the result to size each candidate's bbox so
     /// it agrees with what `render` will later paint, avoiding the

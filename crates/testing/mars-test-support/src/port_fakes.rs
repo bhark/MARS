@@ -142,6 +142,11 @@ impl Renderer for CapturingRenderer {
         Ok(Pixmap::new_owned(canvas.width, canvas.height, vec![0u8; n]))
     }
 
+    fn composite(&self, canvas: Canvas, _layers: &[&Pixmap]) -> Result<Pixmap, RenderError> {
+        let n = canvas.width as usize * canvas.height as usize * 4;
+        Ok(Pixmap::new_owned(canvas.width, canvas.height, vec![0u8; n]))
+    }
+
     fn measure_text(&self, text: &str, style: &ResolvedLabelStyle) -> Result<TextMetrics, RenderError> {
         let chars = text.chars().count().max(1) as f32;
         let fs = style.font_size.max(1.0);
