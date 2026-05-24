@@ -1,8 +1,6 @@
 //! `ObjectStore` implementation backed by `object_store::azure`.
 
-use std::future::Future;
 use std::sync::Arc;
-use std::time::Duration;
 
 use async_trait::async_trait;
 use bytes::Bytes;
@@ -10,57 +8,16 @@ use futures_util::StreamExt;
 use mars_artifact::compute_content_hash;
 use mars_observability::{Metrics, adapter, store_op};
 use mars_store::{ObjectStore, StoreError};
+use mars_store_objectstore_common::{
+    join_prefix, map_backend_error, normalise_prefix, retry_transient, strip_prefix, validate_key,
+};
 use mars_types::{ArtifactKey, ContentHash};
 use object_store::path::Path as OsPath;
 use object_store::{ObjectStore as OsStore, ObjectStoreExt};
 
 use crate::config::AzureConfig;
 
-const RETRY_DELAYS: &[Duration] = &[
-    Duration::from_millis(50),
-    Duration::from_millis(200),
-    Duration::from_millis(800),
-];
-
-/// Conservative classification: only network-class faults retry.
-pub(crate) fn is_transient(e: &object_store::Error) -> bool {
-    matches!(
-        e,
-        object_store::Error::Generic { .. } | object_store::Error::JoinError { .. }
-    )
-}
-
-/// Map an `object_store::Error` into a [`StoreError`], routing transient
-/// failures to the dedicated `Transient` variant.
-pub(crate) fn map_backend_error(prefix: &str, e: object_store::Error) -> StoreError {
-    if is_transient(&e) {
-        StoreError::Transient(format!("{prefix}: {e}"))
-    } else {
-        StoreError::Backend(format!("{prefix}: {e}"))
-    }
-}
-
-/// Capped exponential backoff over [`is_transient`] failures.
-pub(crate) async fn retry_transient<T, F, Fut>(mut f: F) -> object_store::Result<T>
-where
-    F: FnMut() -> Fut,
-    Fut: Future<Output = object_store::Result<T>>,
-{
-    let mut delays = RETRY_DELAYS.iter();
-    loop {
-        match f().await {
-            Ok(v) => return Ok(v),
-            Err(e) if is_transient(&e) => match delays.next() {
-                Some(d) => {
-                    tracing::warn!(error = %e, delay_ms = d.as_millis() as u64, "azure transient; retrying");
-                    tokio::time::sleep(*d).await;
-                }
-                None => return Err(e),
-            },
-            Err(e) => return Err(e),
-        }
-    }
-}
+const ADAPTER: &str = "azure";
 
 /// Azure-backed `ObjectStore`. Holds an `Arc<dyn object_store::ObjectStore>`
 /// so tests can swap in `object_store::memory::InMemory`.
@@ -135,7 +92,7 @@ impl ObjectStore for AzureStore {
         validate_key(key.as_str())?;
         let path = self.os_path(key.as_str());
         let started = std::time::Instant::now();
-        let res = retry_transient(|| async {
+        let res = retry_transient(ADAPTER, || async {
             let result = self.backend.get(&path).await?;
             result.bytes().await
         })
@@ -213,48 +170,4 @@ fn map_get_error(e: object_store::Error, key: &ArtifactKey) -> StoreError {
         object_store::Error::NotFound { .. } => StoreError::NotFound(key.clone()),
         other => map_backend_error("azure get", other),
     }
-}
-
-/// Key sanity: empty, leading slash, parent-dir, NUL, backslash all rejected.
-pub(crate) fn validate_key(key: &str) -> Result<(), StoreError> {
-    if key.is_empty() {
-        return Err(StoreError::Backend("empty key".into()));
-    }
-    if key.starts_with('/') {
-        return Err(StoreError::Backend("leading slash in key".into()));
-    }
-    if key.contains('\\') {
-        return Err(StoreError::Backend("backslash in key".into()));
-    }
-    if key.contains('\0') {
-        return Err(StoreError::Backend("NUL byte in key".into()));
-    }
-    for seg in key.split('/') {
-        match seg {
-            "" => return Err(StoreError::Backend("empty path segment".into())),
-            "." | ".." => return Err(StoreError::Backend("relative segment in key".into())),
-            _ => {}
-        }
-    }
-    Ok(())
-}
-
-fn normalise_prefix(p: &str) -> String {
-    p.trim_matches('/').to_owned()
-}
-
-pub(crate) fn join_prefix(prefix: &str, key: &str) -> OsPath {
-    if prefix.is_empty() {
-        OsPath::from(key)
-    } else {
-        OsPath::from(format!("{prefix}/{key}"))
-    }
-}
-
-fn strip_prefix(prefix: &str, full: &str) -> String {
-    if prefix.is_empty() {
-        return full.to_owned();
-    }
-    let p = format!("{prefix}/");
-    full.strip_prefix(&p).unwrap_or(full).to_owned()
 }
