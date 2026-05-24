@@ -99,6 +99,8 @@ package mars_schema
 	items_cache_max_age_seconds?:    int & >=0
 	// toggle html representation.
 	html?: bool
+	// opt in to numberMatched via COUNT(*); off by default for cost reasons.
+	count_matched?: bool
 }
 
 // wfs 2.0 endpoint config. legacy xml/kvp sibling of ogc api - features.
@@ -113,6 +115,14 @@ package mars_schema
 	count_default?: int & >0
 	// additional crs we will reproject to.
 	declared_crs?: [...string]
+	// default xml namespace bound to emitted FeatureTypes.
+	default_namespace?: #NamespaceConfig | null
+}
+
+// xml namespace binding for wfs FeatureType qualification.
+#NamespaceConfig: {
+	prefix: string
+	uri:    string
 }
 
 // final tile cache config.
