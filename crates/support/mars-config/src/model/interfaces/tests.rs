@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use crate::model::{Interfaces, OgcFeaturesConfig, WfsConfig};
+use crate::model::{Interfaces, NamespaceConfig, OgcFeaturesConfig, WfsConfig};
 use crate::validate::fixtures::minimal_config;
 
 #[test]
@@ -22,6 +22,7 @@ fn wfs_config_defaults_are_safe() {
     assert_eq!(cfg.max_features, 10_000);
     assert_eq!(cfg.count_default, 1_000);
     assert!(cfg.declared_crs.is_empty());
+    assert!(cfg.default_namespace.is_none());
 }
 
 #[test]
@@ -133,4 +134,54 @@ fn ogc_features_from_config_clones_block() {
     assert!(distilled.enabled);
     assert!(!distilled.html);
     assert_eq!(distilled.count_default, 25);
+}
+
+#[test]
+fn wfs_default_namespace_empty_prefix_rejected() {
+    let cfg = WfsConfig {
+        default_namespace: Some(NamespaceConfig {
+            prefix: String::new(),
+            uri: "http://example.com/ex".into(),
+        }),
+        ..WfsConfig::default()
+    };
+    assert!(cfg.validate().is_err());
+}
+
+#[test]
+fn wfs_default_namespace_empty_uri_rejected() {
+    let cfg = WfsConfig {
+        default_namespace: Some(NamespaceConfig {
+            prefix: "ex".into(),
+            uri: String::new(),
+        }),
+        ..WfsConfig::default()
+    };
+    assert!(cfg.validate().is_err());
+}
+
+#[test]
+fn wfs_default_namespace_valid_accepted() {
+    let cfg = WfsConfig {
+        default_namespace: Some(NamespaceConfig {
+            prefix: "ex".into(),
+            uri: "http://example.com/ex".into(),
+        }),
+        ..WfsConfig::default()
+    };
+    cfg.validate().expect("valid namespace should pass");
+}
+
+#[test]
+fn wfs_default_namespace_yaml_round_trip() {
+    let yaml = concat!(
+        "enabled: true\n",
+        "default_namespace:\n",
+        "  prefix: ex\n",
+        "  uri: http://example.com/ex\n",
+    );
+    let cfg: WfsConfig = serde_yaml_ng::from_str(yaml).expect("wfs yaml");
+    let ns = cfg.default_namespace.expect("namespace parsed");
+    assert_eq!(ns.prefix, "ex");
+    assert_eq!(ns.uri, "http://example.com/ex");
 }

@@ -33,6 +33,7 @@ async fn wfs_and_features_emit_byte_identical_geojson_for_identical_query() {
         max_features: 100,
         count_default: 10,
         declared_crs: Vec::new(),
+        default_namespace: None,
     };
     cfgs.feature_source = Some(feature_source);
 

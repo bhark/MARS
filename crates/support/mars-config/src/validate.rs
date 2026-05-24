@@ -9,6 +9,7 @@ mod binding;
 mod class;
 mod compiler;
 mod crs;
+mod interfaces;
 mod label;
 mod layer;
 mod observability;
@@ -45,6 +46,7 @@ pub fn validate(config: &mut Config, config_dir: &Path) -> Result<(), ConfigErro
     // definition-side
     service::validate_service(&config.service)?;
     observability::validate_observability(&config.observability)?;
+    interfaces::validate_interfaces(&config.interfaces)?;
     style::validate_styles(&config.styles)?;
     let bands = band::validate_bands(&config.scales)?;
     layer::validate_layers(&config.layers, &config.styles, &bands)?;

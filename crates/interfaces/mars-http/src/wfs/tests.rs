@@ -100,6 +100,7 @@ fn enabled_wfs_cfg() -> WfsConfig {
         max_features: 100,
         count_default: 10,
         declared_crs: Vec::new(),
+        default_namespace: None,
     }
 }
 

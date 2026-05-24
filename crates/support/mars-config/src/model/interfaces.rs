@@ -242,6 +242,16 @@ impl TileCacheConfig {
     }
 }
 
+/// XML namespace declaration for qualifying WFS FeatureType names.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct NamespaceConfig {
+    /// Namespace prefix that qualifies FeatureType names (e.g. `ex` in `ex:Roads`).
+    pub prefix: String,
+    /// Namespace URI bound to `prefix` in capabilities / DescribeFeatureType.
+    pub uri: String,
+}
+
 /// WFS 2.0 endpoint configuration. Vector feature delivery via the legacy
 /// XML/KVP OWS protocol; peer of `OgcFeaturesConfig` which exposes the same
 /// features over the modern JSON/REST OGC API.
@@ -272,6 +282,9 @@ pub struct WfsConfig {
     /// native CRS. Empty = native-only.
     #[serde(default)]
     pub declared_crs: Vec<String>,
+    /// Optional XML namespace used to qualify FeatureType names in WFS responses.
+    #[serde(default)]
+    pub default_namespace: Option<NamespaceConfig>,
 }
 
 /// OGC API - Features endpoint configuration. Modern JSON/REST sibling of
@@ -364,6 +377,7 @@ impl Default for WfsConfig {
             max_features: default_max_features(),
             count_default: default_count_default(),
             declared_crs: Vec::new(),
+            default_namespace: None,
         }
     }
 }
@@ -391,6 +405,24 @@ impl WfsConfig {
     #[must_use]
     pub fn from_config(cfg: &super::Config) -> Self {
         cfg.interfaces.wfs.clone()
+    }
+
+    /// Cross-cutting WFS checks beyond serde: a configured `default_namespace`
+    /// must carry both a non-empty prefix and uri.
+    pub fn validate(&self) -> Result<(), ConfigError> {
+        if let Some(ns) = &self.default_namespace {
+            if ns.prefix.trim().is_empty() {
+                return Err(ConfigError::Invalid(
+                    "interfaces.wfs.default_namespace.prefix must not be empty".into(),
+                ));
+            }
+            if ns.uri.trim().is_empty() {
+                return Err(ConfigError::Invalid(
+                    "interfaces.wfs.default_namespace.uri must not be empty".into(),
+                ));
+            }
+        }
+        Ok(())
     }
 }
 

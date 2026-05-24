@@ -260,6 +260,7 @@ pub(crate) fn test_wfs_cfg_disabled() -> WfsConfig {
         max_features: 10_000,
         count_default: 1_000,
         declared_crs: Vec::new(),
+        default_namespace: None,
     }
 }
 
