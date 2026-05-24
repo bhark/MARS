@@ -5,9 +5,8 @@
 use std::collections::BTreeMap;
 
 use blake3::Hasher;
-use mars_config::{Source, SourceBackend};
+use mars_config::{Artifacts, Source, SourceBackend};
 use serde::{Deserialize, Serialize};
-use serde_json::Value as JsonValue;
 use tracing::warn;
 
 use crate::children::labels;
@@ -26,7 +25,7 @@ pub(crate) struct CatalogBootstrapPlan {
     pub(crate) bootstrap: CatalogSourceBootstrap,
     /// The cluster's `artifactStore` payload, embedded in the synthetic Config
     /// so `mars setup`'s `load_and_validate` is happy.
-    pub(crate) artifact_store: JsonValue,
+    pub(crate) artifact_store: Artifacts,
 }
 
 /// Cluster-side bootstrap orchestration knobs sitting alongside the

@@ -414,8 +414,7 @@ fn classify_resolve_error<'a>(e: &OperatorError, msg: &'a str) -> (Resolution<'a
             Resolution::Resolved,
         ),
         OperatorError::Compose(ComposeError::CatalogEntryMissingId { .. })
-        | OperatorError::Compose(ComposeError::InvalidCatalogEntry { .. })
-        | OperatorError::Compose(ComposeError::InvalidClusterField { .. }) => (
+        | OperatorError::Compose(ComposeError::InvalidCatalogEntry { .. }) => (
             Resolution::Failed {
                 reason: ResolutionReason::InvalidCatalog,
                 message: msg,

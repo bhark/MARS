@@ -7,7 +7,7 @@ use mars_test_support::definition_source::FakeDefinitionSource;
 use serde_json::json;
 
 use super::*;
-use crate::crd::cluster::{ClusterDefaults, MarsServiceCluster, MarsServiceClusterSpec};
+use crate::crd::cluster::{MarsServiceCluster, MarsServiceClusterSpec};
 use crate::crd::definition::{ClusterRef, DefinitionSpec};
 use crate::crd::spec::{MarsService, MarsServiceSpec};
 
@@ -18,26 +18,19 @@ fn cue_available() -> bool {
 }
 
 fn cluster() -> MarsServiceCluster {
+    let mut spec = MarsServiceClusterSpec::baseline_for_tests();
+    spec.sources_catalog = vec![json!({
+        "id": "kf_postgis",
+        "native_crs": "EPSG:25832",
+        "type": "postgis",
+        "dsn": "postgresql://catalog/db"
+    })];
     MarsServiceCluster {
         metadata: ObjectMeta {
             name: Some("prod-eu".into()),
             ..ObjectMeta::default()
         },
-        spec: MarsServiceClusterSpec {
-            sources_catalog: vec![json!({
-                "id": "kf_postgis",
-                "native_crs": "EPSG:25832",
-                "type": "postgis",
-                "dsn": "postgresql://catalog/db"
-            })],
-            artifact_store: json!({
-                "store": { "type": "fs", "path": "/var/lib/mars/artifacts" },
-                "cache": { "path": "/var/cache/mars/artifacts", "max_size": "1GiB" }
-            }),
-            reprojection: None,
-            observability: None,
-            defaults: ClusterDefaults::default(),
-        },
+        spec,
         status: None,
     }
 }

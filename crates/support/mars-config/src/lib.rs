@@ -29,6 +29,10 @@ pub use model::*;
 // downstream crates (mars-compiler, bin/mars) need not depend on mars-style
 // just to name a `Layer.label_survival` value.
 pub use mars_style::{LabelStyle, LabelSurvival, Placement, PolygonStrategy};
+// re-export mars-types' CrsCode so downstream crates (operator, runtime
+// boot) can name reprojection allowlist entries without taking a direct
+// mars-types dep.
+pub use mars_types::CrsCode;
 
 mars_types::impl_string_newtype!(
     /// Scale-band identifier used in binding configuration. Binding configs

@@ -39,51 +39,930 @@ spec:
             description: MarsServiceCluster - one cluster-scoped CR per logical deployment cluster.
             properties:
               artifactStore:
-                description: Artifact store + cache. Parsed at reconcile into `mars_config::Artifacts`.
+                description: Artifact store + cache.
+                properties:
+                  cache:
+                    description: Local on-disk cache.
+                    properties:
+                      max_size:
+                        description: Max disk size as a unit-suffixed literal (`50GiB`).
+                        type: string
+                      path:
+                        description: Cache directory.
+                        type: string
+                      trust_path_hash:
+                        default: true
+                        description: |-
+                          When true, the cache treats the content-hashed key path as authority
+                          and verifies each artifact only once per process via BLAKE3. Cuts
+                          hot-path cost on hits at the price of skipping bit-rot detection
+                          after the first verification.
+
+                          Default: true. Cache writes are atomic and content-addressed, so a
+                          per-hit rehash is safety theatre against bit-rot. Operators concerned
+                          about silent disk corruption can flip this off.
+                        type: boolean
+                    required:
+                    - max_size
+                    - path
+                    type: object
+                  store:
+                    description: Long-term artifact store.
+                    properties:
+                      account:
+                        description: |-
+                          Azure storage-account name. Required for `type: azure` unless
+                          `use_emulator` is set.
+                        nullable: true
+                        type: string
+                      allow_http:
+                        default: false
+                        description: |-
+                          Permit plaintext (non-TLS) `http://` endpoints for object stores. Off
+                          by default; required to allow `http://` so a typo in production cannot
+                          silently drop TLS. Useful for local minio/moto fixtures only.
+                        type: boolean
+                      allow_non_atomic_publish:
+                        default: false
+                        description: |-
+                          When true, fall back to non-atomic manifest publish if the backend
+                          does not support conditional put. Defaults to false (fail loudly).
+                        type: boolean
+                      bucket:
+                        description: Bucket name for object stores.
+                        nullable: true
+                        type: string
+                      compatibility:
+                        description: |-
+                          Named compatibility profile for object-store backends that diverge from
+                          strict S3 semantics. Selecting a profile is shorthand for the canonical
+                          flag tuple the backend needs (no per-flag fiddling required).
+                        enum:
+                        - garage
+                        nullable: true
+                        type: string
+                      conditional_put:
+                        description: |-
+                          Override conditional-put behaviour in the object_store S3 client.
+                          `etag` (default) uses If-Match / If-None-Match. `disabled` turns
+                          conditional puts off entirely, which is needed for backends such as
+                          Garage that do not enforce these headers.
+                        nullable: true
+                        type: string
+                      container:
+                        description: |-
+                          Azure container name. Required for `type: azure`. (`bucket` stays
+                          the s3/gcs term; azure keeps its native `container` here so the
+                          schema reads naturally per backend.)
+                        nullable: true
+                        type: string
+                      endpoint:
+                        description: Endpoint URL for object stores.
+                        nullable: true
+                        type: string
+                      path:
+                        description: 'Filesystem path for `type: fs`.'
+                        nullable: true
+                        type: string
+                      prefix:
+                        description: Key prefix for object stores.
+                        nullable: true
+                        type: string
+                      service_account_path:
+                        description: |-
+                          GCS service-account JSON key file path. Overrides the default
+                          credential chain (env / ADC / metadata) when set.
+                        nullable: true
+                        type: string
+                      type:
+                        description: Store kind (`s3`, `fs`, ...).
+                        type: string
+                      use_emulator:
+                        default: false
+                        description: |-
+                          Azure-only: target the local Azurite emulator instead of real Azure.
+                          Mutually exclusive with `account` (overrides it when set).
+                        type: boolean
+                    required:
+                    - type
+                    type: object
+                required:
+                - cache
+                - store
                 type: object
-                x-kubernetes-preserve-unknown-fields: true
               defaults:
                 default: {}
                 description: Cluster-wide compiler/render tuning defaults consumed at compose time.
                 properties:
                   compiler:
+                    description: Compiler settings.
                     nullable: true
+                    properties:
+                      binding_failure_policy:
+                        default: isolate
+                        description: |-
+                          What to do when one binding's rebuild fails mid-cycle. The default
+                          ([`BindingFailurePolicy::Isolate`]) keeps the failure local (logs,
+                          meters, leaves the binding's prior pages in the published manifest,
+                          continues with other bindings); `FailCycle` makes the first failure
+                          abort the whole cycle. See [`BindingFailurePolicy`] for the
+                          trade-offs.
+                        enum:
+                        - isolate
+                        - fail_cycle
+                        type: string
+                      compile_binding_parallelism:
+                        description: |-
+                          Number of bindings compiled concurrently. Governs both the snapshot
+                          pipeline (whole-binding compile) and the incremental cycle's
+                          per-binding rebuild dispatch (truncate-class and incremental
+                          rebuilds inside one cycle). Each in-flight binding holds one
+                          pooled source connection (`REPEATABLE READ` for snapshot's
+                          `CompileSession`, a short-lived checkout for incremental
+                          `stream_rows_by_id`), so `source.pool.max_size` must allow at
+                          least this many concurrent checkouts plus headroom for sidecar /
+                          object-store I/O. Snapshot and cycle never co-execute, so one
+                          budget covers both. Also sizes the pass-2 spill open-file budget,
+                          which scales with this value.
+
+                          When unset, the compiler self-sizes it to
+                          `min(available_parallelism(), smallest postgis source pool max_size)`.
+                          An explicit value below that optimum is honored verbatim (operators
+                          deliberately throttling DB load); an explicit value *above* the
+                          smallest pool ceiling is clamped down to that ceiling with a warning
+                          rather than failing the config. Setting it explicitly to `0` is a
+                          config error (use `None` to auto-size instead).
+                        format: uint
+                        minimum: 0.0
+                        nullable: true
+                        type: integer
+                      compile_disk_budget_bytes:
+                        description: |-
+                          Hard ceiling on transient compile-scratch disk usage summed across
+                          all in-flight bindings. When unset the governor admits up to a
+                          generous fallback (64 GiB) so existing deployments behave as
+                          before; setting this lower makes the disk-spill paths backpressure
+                          rather than ENOSPC. Unit-suffixed byte literal (`32GiB`).
+                        nullable: true
+                        type: string
+                      compile_in_flight_pages_budget_bytes:
+                        default: 256MiB
+                        description: |-
+                          Soft trigger threshold for pass-2 disk spill, per binding. Pass 2
+                          streams the whole table once per binding and buckets rows into the
+                          planned pages; pages eager-flush on completion. When the summed
+                          footprint of partially-filled in-memory pages crosses this
+                          threshold, the compiler spills all current partial buffers to
+                          per-page files under [`compile_spill_dir`] and continues. Pages
+                          that complete before the trigger fires never touch disk.
+                          Unit-suffixed byte literal (`256MiB`).
+
+                          [`compile_spill_dir`]: Self::compile_spill_dir
+                        type: string
+                      compile_memory_budget_bytes:
+                        description: |-
+                          Hard ceiling on pass-2 RAM allocation, summed across the whole
+                          compile pipeline (all in-flight bindings). When unset, the compiler
+                          self-sizes against the active cgroup memory limit: 70% of the limit
+                          minus a 512 MiB OS / runtime reservation. Outside a cgroup the
+                          fallback is 2 GiB. Unit-suffixed byte literal (`4GiB`).
+
+                          Treat as "throughput knob": setting this lower makes pass 2 spill
+                          more aggressively to disk; it never crashes the process.
+                        nullable: true
+                        type: string
+                      compile_page_working_set_bytes:
+                        default: 256MiB
+                        description: |-
+                          Per-page hydrated-row working-set ceiling enforced during pass-2
+                          page assembly (rebuild and bootstrap-from-plan). Crossing this
+                          ceiling trips [`CompilerError::ScratchBudgetExceeded`].
+                          Unit-suffixed byte literal (`256MiB`).
+
+                          [`CompilerError::ScratchBudgetExceeded`]: https://docs.rs/mars-compiler
+                        type: string
+                      compile_plan_budget_bytes:
+                        default: 8GiB
+                        description: |-
+                          Hard ceiling on pass-1 page-planner allocation
+                          (`row_count × size_of::<PlanRow>()`). Crossing this ceiling trips
+                          [`CompilerError::BootstrapPlanTooLarge`] before the planner
+                          allocates beyond it. Unit-suffixed byte literal (`8GiB`).
+
+                          [`CompilerError::BootstrapPlanTooLarge`]: https://docs.rs/mars-compiler
+                        type: string
+                      compile_spill_dir:
+                        description: |-
+                          Directory used as scratch for pass-2 disk spill files. Each binding
+                          gets a uniquely-named subdirectory underneath, removed at session
+                          end (success or failure). When unset, resolves to
+                          `${TMPDIR}/mars-compile-spill`. The directory must be writable and
+                          have headroom for the worst-case spilled hydrated payload across
+                          concurrent bindings - typical sizing is a few GiB per spilling
+                          binding, multiplied by [`compile_binding_parallelism`].
+
+                          [`compile_binding_parallelism`]: Self::compile_binding_parallelism
+                        nullable: true
+                        type: string
+                      images_dir:
+                        description: |-
+                          Optional directory that supplies bitmap files referenced from styles
+                          as `FillPaint::Image { name }`. The compiler bundles them into the
+                          manifest's `image_artifact` so the runtime resolves the names
+                          without out-of-band coordination. When unset, configs that reference
+                          image fills fail compile with a typed error.
+                        nullable: true
+                        type: string
+                      incremental_dirty_page_ceiling_per_binding:
+                        default: 10000
+                        description: |-
+                          Per-binding ceiling on the dirty-page set produced by one incremental
+                          cycle. When a binding's incremental-dirty page count exceeds the
+                          ceiling (e.g. under WAL replay storms or after a long compiler
+                          outage), the binding is escalated to a single truncate-class rebuild
+                          instead of N per-page rebuilds. Same end state, bounded work.
+                          `None` disables the ceiling; setting it explicitly to `0` is a config
+                          error (use `None` instead).
+                        format: uint
+                        minimum: 0.0
+                        nullable: true
+                        type: integer
+                      rebalance:
+                        default:
+                          enabled: false
+                          window: 1d
+                        description: |-
+                          Opportunistic rebalance settings (split / merge under size or
+                          bbox-dilation drift).
+                        properties:
+                          enabled:
+                            default: false
+                            description: |-
+                              Whether the periodic rebalance window is active. Off by default
+                              (opportunistic-only; operator command path remains usable).
+                            type: boolean
+                          window:
+                            default: 1d
+                            description: Cadence of the rebalance window. Unit-suffixed duration (`1d`, `12h`).
+                            type: string
+                        type: object
+                      reconcile_max_age:
+                        description: |-
+                          Wall-clock floor on reconciliation cadence: if the last successful
+                          reconcile for a binding is older than this, force a reconcile on the
+                          next cycle regardless of `reconcile_every_cycles`. Caps drift after
+                          leader churn / restart, which resets the in-memory cycle counter.
+                          Unit-suffixed duration (`2h`, `30min`). `None` disables the floor.
+                        nullable: true
+                        type: string
+                      window:
+                        default: 5min
+                        description: |-
+                          Window over which incremental change events are batched before
+                          publishing a manifest. Unit-suffixed duration (`5min`, `30s`).
+                        type: string
                     type: object
-                    x-kubernetes-preserve-unknown-fields: true
                   interfaces:
                     description: |-
-                      Opaque `mars_config::Interfaces` overlay applied to every service that
+                      `mars_config::Interfaces` overlay applied to every service that
                       composes against this cluster. Per-service
                       `MarsService.spec.interfaces` overrides it (whole-value overwrite).
                     nullable: true
+                    properties:
+                      cors:
+                        description: |-
+                          HTTP CORS policy. Absent disables CORS (today's behaviour); present
+                          mounts the configured origin / method allowlist on every route.
+                        nullable: true
+                        properties:
+                          allow_methods:
+                            default:
+                            - GET
+                            - HEAD
+                            description: |-
+                              HTTP methods exposed to cross-origin requests. Defaults to GET and
+                              HEAD which is what WMS / WMTS need.
+                            items:
+                              type: string
+                            type: array
+                          allow_origins:
+                            description: |-
+                              Permitted origins. Use `["*"]` for a wildcard policy or an explicit
+                              list of `scheme://host[:port]` strings. Empty = effectively no
+                              origins allowed; configure `interfaces.cors: null` to disable
+                              instead.
+                            items:
+                              type: string
+                            type: array
+                          max_age_seconds:
+                            description: |-
+                              `Access-Control-Max-Age` value in seconds. `None` omits the header
+                              (browsers fall back to their own default, typically 5 seconds).
+                            format: uint64
+                            minimum: 0.0
+                            nullable: true
+                            type: integer
+                        required:
+                        - allow_origins
+                        type: object
+                      ogc_features:
+                        default:
+                          count_default: 1000
+                          count_matched: false
+                          declared_crs: []
+                          default_format: null
+                          enabled: false
+                          formats:
+                          - application/geo+json
+                          - application/gml+xml;version=3.2
+                          - text/html
+                          html: true
+                          items_cache_max_age_seconds: 60
+                          max_features: 10000
+                          metadata_cache_max_age_seconds: 300
+                        description: OGC API - Features endpoint config.
+                        properties:
+                          count_default:
+                            default: 1000
+                            description: Default count when a request omits `limit=`.
+                            format: uint32
+                            minimum: 0.0
+                            type: integer
+                          count_matched:
+                            default: false
+                            type: boolean
+                          declared_crs:
+                            default: []
+                            description: |-
+                              Additional declared CRS surfaced on collections beyond the binding's
+                              native CRS. Empty = native-only.
+                            items:
+                              type: string
+                            type: array
+                          default_format:
+                            description: |-
+                              MIME format used when a request omits `f=`. Must also appear in
+                              `formats` when set.
+                            nullable: true
+                            type: string
+                          enabled:
+                            default: false
+                            description: Whether the endpoint is mounted.
+                            type: boolean
+                          formats:
+                            default:
+                            - application/geo+json
+                            - application/gml+xml;version=3.2
+                            - text/html
+                            description: Supported MIME formats.
+                            items:
+                              type: string
+                            type: array
+                          html:
+                            default: true
+                            description: Toggle for the HTML representation (Features Part 1 HTML conformance).
+                            type: boolean
+                          items_cache_max_age_seconds:
+                            default: 60
+                            description: '`Cache-Control: max-age=...` value on items responses.'
+                            format: uint32
+                            minimum: 0.0
+                            type: integer
+                          max_features:
+                            default: 10000
+                            description: Hard upper bound on features returned in a single response.
+                            format: uint32
+                            minimum: 0.0
+                            type: integer
+                          metadata_cache_max_age_seconds:
+                            default: 300
+                            description: |-
+                              `Cache-Control: max-age=...` value on landing / collections /
+                              conformance responses.
+                            format: uint32
+                            minimum: 0.0
+                            type: integer
+                        type: object
+                      ogc_maps:
+                        description: OGC API - Maps endpoint config.
+                        nullable: true
+                        properties:
+                          default_format:
+                            description: |-
+                              MIME format used when a request omits `f=`. Must also appear in
+                              `formats` when set.
+                            nullable: true
+                            type: string
+                          enabled:
+                            description: Whether the endpoint is mounted.
+                            type: boolean
+                          formats:
+                            default: []
+                            description: Supported MIME formats.
+                            items:
+                              type: string
+                            type: array
+                          map_cache_max_age_seconds:
+                            default: 3600
+                            description: '`Cache-Control: max-age=...` value on map image responses.'
+                            format: uint64
+                            minimum: 0.0
+                            type: integer
+                          max_collections:
+                            description: |-
+                              Maximum number of collections per dataset map request. None = unlimited.
+                              Mirrors `WmsConfig::max_layers` semantics for the
+                              `GET /ogc/maps/map?collections=a,b,c` dataset endpoint.
+                            format: uint32
+                            minimum: 0.0
+                            nullable: true
+                            type: integer
+                          max_image_dimension:
+                            description: |-
+                              Maximum width or height in pixels per request. Adapter default applies
+                              when unset.
+                            format: uint32
+                            minimum: 0.0
+                            nullable: true
+                            type: integer
+                          max_pixels:
+                            description: |-
+                              Maximum `width * height` per request. Adapter default applies when
+                              unset.
+                            format: uint64
+                            minimum: 0.0
+                            nullable: true
+                            type: integer
+                          metadata_cache_max_age_seconds:
+                            default: 300
+                            description: '`Cache-Control: max-age=...` value on metadata responses.'
+                            format: uint64
+                            minimum: 0.0
+                            type: integer
+                          prefer_webp_when_accepted:
+                            default: false
+                            description: |-
+                              When true and a request omits `f=`, the edge negotiates `image/webp`
+                              whenever the `Accept` header advertises it and webp is in `formats`.
+                            type: boolean
+                        required:
+                        - enabled
+                        type: object
+                      ogc_styles:
+                        description: OGC API - Styles endpoint config.
+                        nullable: true
+                        properties:
+                          enabled:
+                            description: Whether the endpoint is mounted.
+                            type: boolean
+                          exposed_styles:
+                            default: []
+                            description: |-
+                              Allowlist of style ids surfaced to clients. Empty = expose every style
+                              defined in `Config.styles`.
+                            items:
+                              type: string
+                            type: array
+                          metadata_cache_max_age_seconds:
+                            default: 300
+                            description: |-
+                              `Cache-Control: max-age=...` value on metadata responses (the only
+                              response kind this protocol serves).
+                            format: uint64
+                            minimum: 0.0
+                            type: integer
+                        required:
+                        - enabled
+                        type: object
+                      ogc_tiles:
+                        description: OGC API - Tiles endpoint config.
+                        nullable: true
+                        properties:
+                          default_format:
+                            description: |-
+                              MIME format used when a request omits `f=`. Must also appear in
+                              `formats` when set.
+                            nullable: true
+                            type: string
+                          enabled:
+                            description: Whether the endpoint is mounted.
+                            type: boolean
+                          formats:
+                            default: []
+                            description: Supported MIME formats.
+                            items:
+                              type: string
+                            type: array
+                          metadata_cache_max_age_seconds:
+                            default: 300
+                            description: '`Cache-Control: max-age=...` value on metadata responses.'
+                            format: uint64
+                            minimum: 0.0
+                            type: integer
+                          prefer_webp_when_accepted:
+                            default: false
+                            description: |-
+                              When true and a request omits `f=`, the edge negotiates `image/webp`
+                              whenever the `Accept` header advertises it and webp is in `formats`.
+                            type: boolean
+                          tile_cache_max_age_seconds:
+                            default: 3600
+                            description: '`Cache-Control: max-age=...` value on tile responses.'
+                            format: uint64
+                            minimum: 0.0
+                            type: integer
+                          tile_matrix_sets:
+                            default: []
+                            description: Tile matrix set names exposed.
+                            items:
+                              type: string
+                            type: array
+                        required:
+                        - enabled
+                        type: object
+                      rate_limit:
+                        description: |-
+                          Optional in-process per-IP rate limit. Absent (the default) disables
+                          the layer entirely. Intended as a runaway-client safety net; an
+                          authenticating TLS ingress remains the primary throttle.
+                        nullable: true
+                        properties:
+                          burst_size:
+                            default: 200
+                            description: |-
+                              Maximum burst length before the limiter starts shedding. A value of
+                              `per_ip_rps` allows ~1 second of bursting; tune higher for spiky
+                              clients.
+                            format: uint32
+                            minimum: 0.0
+                            type: integer
+                          per_ip_rps:
+                            default: 100
+                            description: Sustained token replenishment rate, in requests per second per IP.
+                            format: uint32
+                            minimum: 0.0
+                            type: integer
+                        type: object
+                      tile_cache:
+                        description: Final tile cache config.
+                        nullable: true
+                        properties:
+                          enabled:
+                            description: Whether the tile cache is enabled.
+                            type: boolean
+                          max_size:
+                            description: Max disk size (unit-suffixed).
+                            type: string
+                          path:
+                            description: Cache directory.
+                            type: string
+                        required:
+                        - enabled
+                        - max_size
+                        - path
+                        type: object
+                      wfs:
+                        default:
+                          count_default: 1000
+                          declared_crs: []
+                          default_format: null
+                          default_namespace: null
+                          enabled: false
+                          formats:
+                          - application/geo+json
+                          - application/gml+xml;version=3.2
+                          max_features: 10000
+                          versions:
+                          - 2.0.0
+                        description: WFS 2.0 endpoint config.
+                        properties:
+                          count_default:
+                            default: 1000
+                            description: Default count when a request omits `count=`.
+                            format: uint32
+                            minimum: 0.0
+                            type: integer
+                          declared_crs:
+                            default: []
+                            description: |-
+                              Additional declared CRS surfaced in capabilities beyond the binding's
+                              native CRS. Empty = native-only.
+                            items:
+                              type: string
+                            type: array
+                          default_format:
+                            description: |-
+                              MIME format used when a request omits `outputFormat=`. Must also appear
+                              in `formats` when set.
+                            nullable: true
+                            type: string
+                          default_namespace:
+                            description: Optional XML namespace used to qualify FeatureType names in WFS responses.
+                            nullable: true
+                            properties:
+                              prefix:
+                                description: Namespace prefix that qualifies FeatureType names (e.g. `ex` in `ex:Roads`).
+                                type: string
+                              uri:
+                                description: Namespace URI bound to `prefix` in capabilities / DescribeFeatureType.
+                                type: string
+                            required:
+                            - prefix
+                            - uri
+                            type: object
+                          enabled:
+                            default: false
+                            description: Whether the endpoint is mounted.
+                            type: boolean
+                          formats:
+                            default:
+                            - application/geo+json
+                            - application/gml+xml;version=3.2
+                            description: Supported MIME formats.
+                            items:
+                              type: string
+                            type: array
+                          max_features:
+                            default: 10000
+                            description: |-
+                              Hard upper bound on features returned in a single response; requests
+                              asking for more are clamped down at the protocol edge.
+                            format: uint32
+                            minimum: 0.0
+                            type: integer
+                          versions:
+                            default:
+                            - 2.0.0
+                            description: Supported WFS versions.
+                            items:
+                              type: string
+                            type: array
+                        type: object
+                      wms:
+                        description: WMS endpoint config.
+                        nullable: true
+                        properties:
+                          default_format:
+                            description: |-
+                              MIME format used when a request omits `FORMAT=`. Unset preserves the
+                              strict-WMS behaviour (`MissingParam("format")`). Must also appear in
+                              `formats`. Lets operators pin a default for clients that do not send
+                              FORMAT explicitly.
+                            nullable: true
+                            type: string
+                          enabled:
+                            description: Whether the endpoint is mounted.
+                            type: boolean
+                          formats:
+                            default: []
+                            description: Supported MIME formats.
+                            items:
+                              type: string
+                            type: array
+                          listen:
+                            description: |-
+                              Optional `host:port` to bind the WMS HTTP edge on. When unset the bin
+                              falls back to `MARS_HTTP_LISTEN` and finally `0.0.0.0:8080`.
+                            nullable: true
+                            type: string
+                          max_image_dimension:
+                            description: |-
+                              Maximum width or height in pixels per GetMap request. Adapter default
+                              applies when unset.
+                            format: uint32
+                            minimum: 0.0
+                            nullable: true
+                            type: integer
+                          max_pixels:
+                            description: |-
+                              Maximum `width * height` per GetMap request. Adapter default applies
+                              when unset.
+                            format: uint64
+                            minimum: 0.0
+                            nullable: true
+                            type: integer
+                          prefer_webp_when_accepted:
+                            default: false
+                            description: |-
+                              When true and the request omits `FORMAT=`, the edge negotiates
+                              `image/webp` whenever the `Accept` header advertises it and webp is
+                              in `formats`. Overrides `default_format` for that single request.
+                              Lets operators A/B webp-by-default against existing PNG traffic.
+                            type: boolean
+                          versions:
+                            default: []
+                            description: Supported WMS versions.
+                            items:
+                              type: string
+                            type: array
+                        required:
+                        - enabled
+                        type: object
+                      wmts:
+                        description: WMTS endpoint config.
+                        nullable: true
+                        properties:
+                          default_format:
+                            description: |-
+                              MIME format used when a KVP GetTile omits `FORMAT=`. Unset preserves
+                              the strict behaviour. REST GetTile carries the format in the URL
+                              extension and is unaffected.
+                            nullable: true
+                            type: string
+                          enabled:
+                            description: Whether the endpoint is mounted.
+                            type: boolean
+                          formats:
+                            default: []
+                            description: Supported MIME formats.
+                            items:
+                              type: string
+                            type: array
+                          prefer_webp_when_accepted:
+                            default: false
+                            description: |-
+                              When true and a KVP GetTile omits `FORMAT=`, the edge negotiates
+                              `image/webp` whenever the `Accept` header advertises it and webp is
+                              in `formats`.
+                            type: boolean
+                          tile_matrix_sets:
+                            default: []
+                            description: Tile matrix set names exposed.
+                            items:
+                              type: string
+                            type: array
+                          versions:
+                            default: []
+                            description: Supported WMTS versions.
+                            items:
+                              type: string
+                            type: array
+                        required:
+                        - enabled
+                        type: object
                     type: object
-                    x-kubernetes-preserve-unknown-fields: true
                   render:
+                    description: Renderer / encoder configuration.
                     nullable: true
+                    properties:
+                      compression:
+                        default: fast
+                        description: |-
+                          PNG encoder preset. `fast` (default) prioritises encode latency;
+                          `balanced` and `compact` trade higher encode CPU for noticeably
+                          smaller payloads.
+                        enum:
+                        - fast
+                        - balanced
+                        - compact
+                        type: string
+                      jpeg_quality:
+                        default: 85
+                        description: JPEG quality, 1-100. Defaults to 85.
+                        format: uint8
+                        maximum: 255.0
+                        minimum: 0.0
+                        type: integer
+                      page_fetch_concurrency:
+                        default: 16
+                        description: |-
+                          Maximum number of page artifacts fetched concurrently per layer
+                          during a single render. The render and GFI paths preserve page-key
+                          order across the fetch fan-out, so this caps in-flight store /
+                          cache pressure without affecting determinism. Must be `>= 1`.
+                        format: uint
+                        minimum: 0.0
+                        type: integer
+                      pixel_budget:
+                        description: |-
+                          Total in-flight raw-pixmap memory budget across all concurrent renders,
+                          expressed as a unit-suffixed byte literal (`512MiB`). The runtime
+                          converts to a permit count of pixels (bytes / 4) and a render reserves
+                          `width * height` permits for its lifetime. When unset, the runtime
+                          self-sizes against the active cgroup memory limit: 40% of the limit
+                          minus a 256 MiB reservation. Outside a cgroup the fallback is 512 MiB.
+                        nullable: true
+                        type: string
+                      render_pool_size:
+                        default: 0
+                        description: |-
+                          CPU thread pool size for paint + encode. Paint and encode run on a
+                          dedicated rayon pool so the tokio async workers stay free for I/O
+                          while the rasteriser is busy. `0` (the default) self-sizes to the
+                          number of physical cores via `std::thread::available_parallelism()`.
+                        format: uint
+                        minimum: 0.0
+                        type: integer
+                      xyz_client:
+                        default:
+                          connect_timeout: 10s
+                          timeout: 30s
+                          user_agent: mars-tile-fetcher/0.0.0-dev
+                        description: |-
+                          HTTP client knobs for XYZ raster sources. One client is shared across
+                          every XYZ-backed raster collection in the process.
+                        properties:
+                          connect_timeout:
+                            default: 10s
+                            description: TCP / TLS connect timeout. Defaults to `10s`.
+                            type: string
+                          timeout:
+                            default: 30s
+                            description: End-to-end request timeout (sent -> body received). Defaults to `30s`.
+                            type: string
+                          user_agent:
+                            default: mars-tile-fetcher/0.0.0-dev
+                            description: |-
+                              User-Agent header sent on every tile request. Public XYZ servers (OSM,
+                              Stadia, ...) typically require an identifying UA and may 429 / 403 a
+                              missing one. Defaults to `"mars-tile-fetcher/<crate-version>"`.
+                            type: string
+                        type: object
                     type: object
-                    x-kubernetes-preserve-unknown-fields: true
                 type: object
               observability:
-                description: |-
-                  Cluster-wide observability defaults. Parsed into
-                  `mars_config::Observability`.
+                description: Cluster-wide observability defaults.
                 nullable: true
+                properties:
+                  debug_pprof_allow_non_loopback:
+                    default: false
+                    description: |-
+                      Opt-in escape hatch: allow `debug_pprof_listen` to bind a non-loopback
+                      address. Off by default; setting `true` emits a WARN log at startup
+                      naming the explicit policy override. Use only when an external network
+                      policy or auth layer in front of MARS gates access to the pprof port.
+                    type: boolean
+                  debug_pprof_listen:
+                    description: |-
+                      Debug profiling listen address (e.g. `127.0.0.1:9095`). When `Some` and
+                      the binary is built with the `pprof` cargo feature, the runtime binds
+                      a second listener exposing `/debug/pprof/profile` and
+                      `/debug/pprof/flamegraph`. Validation refuses non-loopback addresses
+                      unless `debug_pprof_allow_non_loopback` is set; pprof reveals stack
+                      traces and memory layouts, so the default keeps it cluster-internal.
+                    nullable: true
+                    type: string
+                  log_format:
+                    description: '`json` or `text`.'
+                    nullable: true
+                    type: string
+                  log_level:
+                    description: '`info`, `debug`, ...'
+                    nullable: true
+                    type: string
+                  metrics_listen:
+                    description: Prometheus listen address.
+                    nullable: true
+                    type: string
+                  per_layer_render_histogram:
+                    default: false
+                    description: |-
+                      Register `mars_layer_render_seconds{layer}`. Off by default: layer is
+                      an unbounded label and dense catalogs balloon the time-series count.
+                      Enable for a diagnosis window, not as a steady-state setting.
+                    type: boolean
+                  tracing:
+                    description: OTLP tracing config.
+                    nullable: true
+                    properties:
+                      endpoint:
+                        description: OTLP collector endpoint.
+                        type: string
+                      sample_rate:
+                        description: Sample rate.
+                        format: double
+                        nullable: true
+                        type: number
+                      type:
+                        description: Tracing kind (`otlp`).
+                        type: string
+                    required:
+                    - endpoint
+                    - type
+                    type: object
                 type: object
-                x-kubernetes-preserve-unknown-fields: true
               reprojection:
                 description: |-
                   Cluster-default reprojection allowlist. Narrowed by
                   `MarsService.spec.reprojection` at compose time via intersection.
-                  Parsed into `mars_config::Reprojection`.
                 nullable: true
+                properties:
+                  allowlist:
+                    default: []
+                    description: Allowed CRS authority codes.
+                    items:
+                      description: CRS authority code, e.g. `EPSG:25832`. dedup axis.
+                      type: string
+                    type: array
                 type: object
-                x-kubernetes-preserve-unknown-fields: true
               sourcesCatalog:
                 default: []
                 description: |-
                   Logical source catalog. Each entry carries a stable `id`; per-service
                   `MarsService.spec.sources` references those ids. Parsed at reconcile
-                  into `Vec<mars_config::Source>`.
+                  into `Vec<mars_config::Source>`. Held opaque because each entry's
+                  `bootstrap` block carries operator-only fields (admin credential
+                  refs, teardown policy) alongside the `mars_config::Source` shape.
                 items:
                   type: object
                   x-kubernetes-preserve-unknown-fields: true
@@ -496,8 +1375,44 @@ spec:
               definition:
                 description: |-
                   `RenderDefinition` source: sibling-key oneOf (`inline`, `configMapRef`,
-                  `gitRef`, `s3Ref`). Exactly one variant must be set.
+                  `gitRef`, `s3Ref`, `httpRef`, `gcsRef`, `azureRef`, `ociRef`).
+                  Exactly one variant must be set.
                 properties:
+                  azureRef:
+                    description: Azure Blob Storage object holding a tarball of the CUE module.
+                    nullable: true
+                    properties:
+                      account:
+                        type: string
+                      container:
+                        type: string
+                      endpoint:
+                        description: Optional endpoint override (e.g. private endpoint).
+                        nullable: true
+                        type: string
+                      interval:
+                        description: Poll cadence. Defaults to `1m` at the adapter when unset.
+                        nullable: true
+                        type: string
+                      key:
+                        description: Blob name for a tarball containing the CUE module.
+                        type: string
+                      secretRef:
+                        description: |-
+                          Credential bundle: one of `accessKey`, `sasToken`, `bearerToken`.
+                          Falls back to the default Azure credential chain when omitted.
+                        nullable: true
+                        properties:
+                          name:
+                            type: string
+                        required:
+                        - name
+                        type: object
+                    required:
+                    - account
+                    - container
+                    - key
+                    type: object
                   configMapRef:
                     description: |-
                       In-cluster `ConfigMap` whose data keys form the CUE module. Each
@@ -514,6 +1429,34 @@ spec:
                         type: string
                     required:
                     - name
+                    type: object
+                  gcsRef:
+                    description: Google Cloud Storage object holding a tarball of the CUE module.
+                    nullable: true
+                    properties:
+                      bucket:
+                        type: string
+                      interval:
+                        description: Poll cadence. Defaults to `1m` at the adapter when unset.
+                        nullable: true
+                        type: string
+                      key:
+                        description: Object key for a tarball containing the CUE module.
+                        type: string
+                      secretRef:
+                        description: |-
+                          Credential bundle: `serviceAccountKey` (inline JSON). Falls back to
+                          the default GCP credential chain when omitted.
+                        nullable: true
+                        properties:
+                          name:
+                            type: string
+                        required:
+                        - name
+                        type: object
+                    required:
+                    - bucket
+                    - key
                     type: object
                   gitRef:
                     description: Git repository hosting the CUE module.
@@ -555,6 +1498,35 @@ spec:
                     - path
                     - url
                     type: object
+                  httpRef:
+                    description: |-
+                      Plain HTTP(S) endpoint serving a tarball of the CUE module. Polls
+                      via conditional GET (ETag / Last-Modified).
+                    nullable: true
+                    properties:
+                      interval:
+                        description: Poll cadence. Defaults to `1m` at the adapter when unset.
+                        nullable: true
+                        type: string
+                      secretRef:
+                        description: |-
+                          Credential bundle (`username`+`password` for basic, `bearerToken` for
+                          bearer). Adds `tls.crt`+`tls.key`+`ca.crt` for mTLS / custom-CA.
+                        nullable: true
+                        properties:
+                          name:
+                            type: string
+                        required:
+                        - name
+                        type: object
+                      url:
+                        description: |-
+                          Absolute URL of the tarball. `http://` and `https://` accepted; the
+                          adapter rejects basic / bearer auth over plaintext.
+                        type: string
+                    required:
+                    - url
+                    type: object
                   inline:
                     additionalProperties:
                       type: string
@@ -564,6 +1536,45 @@ spec:
                       `cue.mod/module.cue`); values are the raw CUE bytes. The operator
                       evaluates the module via the bundled `cue` binary.
                     nullable: true
+                    type: object
+                  ociRef:
+                    description: |-
+                      OCI registry artifact whose primary layer is a tarball of the CUE
+                      module.
+                    nullable: true
+                    properties:
+                      interval:
+                        description: Poll cadence. Defaults to `1m` at the adapter when unset.
+                        nullable: true
+                        type: string
+                      plainHttp:
+                        default: false
+                        description: Use plain `http://` instead of `https://`. Default false.
+                        type: boolean
+                      reference:
+                        description: Tag (`v1`, `latest`) or digest (`sha256:...`).
+                        type: string
+                      registry:
+                        description: Registry host[:port] without a scheme.
+                        type: string
+                      repository:
+                        description: Repository path (e.g. `org/mars-defs`).
+                        type: string
+                      secretRef:
+                        description: |-
+                          Credential bundle: `username`+`password` for basic, `bearerToken` for
+                          static bearer. Adds `tls.crt`+`tls.key`+`ca.crt` for mTLS / custom-CA.
+                        nullable: true
+                        properties:
+                          name:
+                            type: string
+                        required:
+                        - name
+                        type: object
+                    required:
+                    - reference
+                    - registry
+                    - repository
                     type: object
                   s3Ref:
                     description: S3-compatible object store hosting a tarball of the CUE module.
@@ -605,22 +1616,498 @@ spec:
                 type: object
               interfaces:
                 description: |-
-                  Opaque `mars_config::Interfaces` overlay. When set, replaces the cluster
+                  `mars_config::Interfaces` overlay. When set, replaces the cluster
                   default and the render-definition's own `interfaces` block entirely
                   (whole-value overwrite). Use to flip per-service toggles like
                   `wfs.enabled` or `ogc_features.enabled` from the operator boundary.
                 nullable: true
+                properties:
+                  cors:
+                    description: |-
+                      HTTP CORS policy. Absent disables CORS (today's behaviour); present
+                      mounts the configured origin / method allowlist on every route.
+                    nullable: true
+                    properties:
+                      allow_methods:
+                        default:
+                        - GET
+                        - HEAD
+                        description: |-
+                          HTTP methods exposed to cross-origin requests. Defaults to GET and
+                          HEAD which is what WMS / WMTS need.
+                        items:
+                          type: string
+                        type: array
+                      allow_origins:
+                        description: |-
+                          Permitted origins. Use `["*"]` for a wildcard policy or an explicit
+                          list of `scheme://host[:port]` strings. Empty = effectively no
+                          origins allowed; configure `interfaces.cors: null` to disable
+                          instead.
+                        items:
+                          type: string
+                        type: array
+                      max_age_seconds:
+                        description: |-
+                          `Access-Control-Max-Age` value in seconds. `None` omits the header
+                          (browsers fall back to their own default, typically 5 seconds).
+                        format: uint64
+                        minimum: 0.0
+                        nullable: true
+                        type: integer
+                    required:
+                    - allow_origins
+                    type: object
+                  ogc_features:
+                    default:
+                      count_default: 1000
+                      count_matched: false
+                      declared_crs: []
+                      default_format: null
+                      enabled: false
+                      formats:
+                      - application/geo+json
+                      - application/gml+xml;version=3.2
+                      - text/html
+                      html: true
+                      items_cache_max_age_seconds: 60
+                      max_features: 10000
+                      metadata_cache_max_age_seconds: 300
+                    description: OGC API - Features endpoint config.
+                    properties:
+                      count_default:
+                        default: 1000
+                        description: Default count when a request omits `limit=`.
+                        format: uint32
+                        minimum: 0.0
+                        type: integer
+                      count_matched:
+                        default: false
+                        type: boolean
+                      declared_crs:
+                        default: []
+                        description: |-
+                          Additional declared CRS surfaced on collections beyond the binding's
+                          native CRS. Empty = native-only.
+                        items:
+                          type: string
+                        type: array
+                      default_format:
+                        description: |-
+                          MIME format used when a request omits `f=`. Must also appear in
+                          `formats` when set.
+                        nullable: true
+                        type: string
+                      enabled:
+                        default: false
+                        description: Whether the endpoint is mounted.
+                        type: boolean
+                      formats:
+                        default:
+                        - application/geo+json
+                        - application/gml+xml;version=3.2
+                        - text/html
+                        description: Supported MIME formats.
+                        items:
+                          type: string
+                        type: array
+                      html:
+                        default: true
+                        description: Toggle for the HTML representation (Features Part 1 HTML conformance).
+                        type: boolean
+                      items_cache_max_age_seconds:
+                        default: 60
+                        description: '`Cache-Control: max-age=...` value on items responses.'
+                        format: uint32
+                        minimum: 0.0
+                        type: integer
+                      max_features:
+                        default: 10000
+                        description: Hard upper bound on features returned in a single response.
+                        format: uint32
+                        minimum: 0.0
+                        type: integer
+                      metadata_cache_max_age_seconds:
+                        default: 300
+                        description: |-
+                          `Cache-Control: max-age=...` value on landing / collections /
+                          conformance responses.
+                        format: uint32
+                        minimum: 0.0
+                        type: integer
+                    type: object
+                  ogc_maps:
+                    description: OGC API - Maps endpoint config.
+                    nullable: true
+                    properties:
+                      default_format:
+                        description: |-
+                          MIME format used when a request omits `f=`. Must also appear in
+                          `formats` when set.
+                        nullable: true
+                        type: string
+                      enabled:
+                        description: Whether the endpoint is mounted.
+                        type: boolean
+                      formats:
+                        default: []
+                        description: Supported MIME formats.
+                        items:
+                          type: string
+                        type: array
+                      map_cache_max_age_seconds:
+                        default: 3600
+                        description: '`Cache-Control: max-age=...` value on map image responses.'
+                        format: uint64
+                        minimum: 0.0
+                        type: integer
+                      max_collections:
+                        description: |-
+                          Maximum number of collections per dataset map request. None = unlimited.
+                          Mirrors `WmsConfig::max_layers` semantics for the
+                          `GET /ogc/maps/map?collections=a,b,c` dataset endpoint.
+                        format: uint32
+                        minimum: 0.0
+                        nullable: true
+                        type: integer
+                      max_image_dimension:
+                        description: |-
+                          Maximum width or height in pixels per request. Adapter default applies
+                          when unset.
+                        format: uint32
+                        minimum: 0.0
+                        nullable: true
+                        type: integer
+                      max_pixels:
+                        description: |-
+                          Maximum `width * height` per request. Adapter default applies when
+                          unset.
+                        format: uint64
+                        minimum: 0.0
+                        nullable: true
+                        type: integer
+                      metadata_cache_max_age_seconds:
+                        default: 300
+                        description: '`Cache-Control: max-age=...` value on metadata responses.'
+                        format: uint64
+                        minimum: 0.0
+                        type: integer
+                      prefer_webp_when_accepted:
+                        default: false
+                        description: |-
+                          When true and a request omits `f=`, the edge negotiates `image/webp`
+                          whenever the `Accept` header advertises it and webp is in `formats`.
+                        type: boolean
+                    required:
+                    - enabled
+                    type: object
+                  ogc_styles:
+                    description: OGC API - Styles endpoint config.
+                    nullable: true
+                    properties:
+                      enabled:
+                        description: Whether the endpoint is mounted.
+                        type: boolean
+                      exposed_styles:
+                        default: []
+                        description: |-
+                          Allowlist of style ids surfaced to clients. Empty = expose every style
+                          defined in `Config.styles`.
+                        items:
+                          type: string
+                        type: array
+                      metadata_cache_max_age_seconds:
+                        default: 300
+                        description: |-
+                          `Cache-Control: max-age=...` value on metadata responses (the only
+                          response kind this protocol serves).
+                        format: uint64
+                        minimum: 0.0
+                        type: integer
+                    required:
+                    - enabled
+                    type: object
+                  ogc_tiles:
+                    description: OGC API - Tiles endpoint config.
+                    nullable: true
+                    properties:
+                      default_format:
+                        description: |-
+                          MIME format used when a request omits `f=`. Must also appear in
+                          `formats` when set.
+                        nullable: true
+                        type: string
+                      enabled:
+                        description: Whether the endpoint is mounted.
+                        type: boolean
+                      formats:
+                        default: []
+                        description: Supported MIME formats.
+                        items:
+                          type: string
+                        type: array
+                      metadata_cache_max_age_seconds:
+                        default: 300
+                        description: '`Cache-Control: max-age=...` value on metadata responses.'
+                        format: uint64
+                        minimum: 0.0
+                        type: integer
+                      prefer_webp_when_accepted:
+                        default: false
+                        description: |-
+                          When true and a request omits `f=`, the edge negotiates `image/webp`
+                          whenever the `Accept` header advertises it and webp is in `formats`.
+                        type: boolean
+                      tile_cache_max_age_seconds:
+                        default: 3600
+                        description: '`Cache-Control: max-age=...` value on tile responses.'
+                        format: uint64
+                        minimum: 0.0
+                        type: integer
+                      tile_matrix_sets:
+                        default: []
+                        description: Tile matrix set names exposed.
+                        items:
+                          type: string
+                        type: array
+                    required:
+                    - enabled
+                    type: object
+                  rate_limit:
+                    description: |-
+                      Optional in-process per-IP rate limit. Absent (the default) disables
+                      the layer entirely. Intended as a runaway-client safety net; an
+                      authenticating TLS ingress remains the primary throttle.
+                    nullable: true
+                    properties:
+                      burst_size:
+                        default: 200
+                        description: |-
+                          Maximum burst length before the limiter starts shedding. A value of
+                          `per_ip_rps` allows ~1 second of bursting; tune higher for spiky
+                          clients.
+                        format: uint32
+                        minimum: 0.0
+                        type: integer
+                      per_ip_rps:
+                        default: 100
+                        description: Sustained token replenishment rate, in requests per second per IP.
+                        format: uint32
+                        minimum: 0.0
+                        type: integer
+                    type: object
+                  tile_cache:
+                    description: Final tile cache config.
+                    nullable: true
+                    properties:
+                      enabled:
+                        description: Whether the tile cache is enabled.
+                        type: boolean
+                      max_size:
+                        description: Max disk size (unit-suffixed).
+                        type: string
+                      path:
+                        description: Cache directory.
+                        type: string
+                    required:
+                    - enabled
+                    - max_size
+                    - path
+                    type: object
+                  wfs:
+                    default:
+                      count_default: 1000
+                      declared_crs: []
+                      default_format: null
+                      default_namespace: null
+                      enabled: false
+                      formats:
+                      - application/geo+json
+                      - application/gml+xml;version=3.2
+                      max_features: 10000
+                      versions:
+                      - 2.0.0
+                    description: WFS 2.0 endpoint config.
+                    properties:
+                      count_default:
+                        default: 1000
+                        description: Default count when a request omits `count=`.
+                        format: uint32
+                        minimum: 0.0
+                        type: integer
+                      declared_crs:
+                        default: []
+                        description: |-
+                          Additional declared CRS surfaced in capabilities beyond the binding's
+                          native CRS. Empty = native-only.
+                        items:
+                          type: string
+                        type: array
+                      default_format:
+                        description: |-
+                          MIME format used when a request omits `outputFormat=`. Must also appear
+                          in `formats` when set.
+                        nullable: true
+                        type: string
+                      default_namespace:
+                        description: Optional XML namespace used to qualify FeatureType names in WFS responses.
+                        nullable: true
+                        properties:
+                          prefix:
+                            description: Namespace prefix that qualifies FeatureType names (e.g. `ex` in `ex:Roads`).
+                            type: string
+                          uri:
+                            description: Namespace URI bound to `prefix` in capabilities / DescribeFeatureType.
+                            type: string
+                        required:
+                        - prefix
+                        - uri
+                        type: object
+                      enabled:
+                        default: false
+                        description: Whether the endpoint is mounted.
+                        type: boolean
+                      formats:
+                        default:
+                        - application/geo+json
+                        - application/gml+xml;version=3.2
+                        description: Supported MIME formats.
+                        items:
+                          type: string
+                        type: array
+                      max_features:
+                        default: 10000
+                        description: |-
+                          Hard upper bound on features returned in a single response; requests
+                          asking for more are clamped down at the protocol edge.
+                        format: uint32
+                        minimum: 0.0
+                        type: integer
+                      versions:
+                        default:
+                        - 2.0.0
+                        description: Supported WFS versions.
+                        items:
+                          type: string
+                        type: array
+                    type: object
+                  wms:
+                    description: WMS endpoint config.
+                    nullable: true
+                    properties:
+                      default_format:
+                        description: |-
+                          MIME format used when a request omits `FORMAT=`. Unset preserves the
+                          strict-WMS behaviour (`MissingParam("format")`). Must also appear in
+                          `formats`. Lets operators pin a default for clients that do not send
+                          FORMAT explicitly.
+                        nullable: true
+                        type: string
+                      enabled:
+                        description: Whether the endpoint is mounted.
+                        type: boolean
+                      formats:
+                        default: []
+                        description: Supported MIME formats.
+                        items:
+                          type: string
+                        type: array
+                      listen:
+                        description: |-
+                          Optional `host:port` to bind the WMS HTTP edge on. When unset the bin
+                          falls back to `MARS_HTTP_LISTEN` and finally `0.0.0.0:8080`.
+                        nullable: true
+                        type: string
+                      max_image_dimension:
+                        description: |-
+                          Maximum width or height in pixels per GetMap request. Adapter default
+                          applies when unset.
+                        format: uint32
+                        minimum: 0.0
+                        nullable: true
+                        type: integer
+                      max_pixels:
+                        description: |-
+                          Maximum `width * height` per GetMap request. Adapter default applies
+                          when unset.
+                        format: uint64
+                        minimum: 0.0
+                        nullable: true
+                        type: integer
+                      prefer_webp_when_accepted:
+                        default: false
+                        description: |-
+                          When true and the request omits `FORMAT=`, the edge negotiates
+                          `image/webp` whenever the `Accept` header advertises it and webp is
+                          in `formats`. Overrides `default_format` for that single request.
+                          Lets operators A/B webp-by-default against existing PNG traffic.
+                        type: boolean
+                      versions:
+                        default: []
+                        description: Supported WMS versions.
+                        items:
+                          type: string
+                        type: array
+                    required:
+                    - enabled
+                    type: object
+                  wmts:
+                    description: WMTS endpoint config.
+                    nullable: true
+                    properties:
+                      default_format:
+                        description: |-
+                          MIME format used when a KVP GetTile omits `FORMAT=`. Unset preserves
+                          the strict behaviour. REST GetTile carries the format in the URL
+                          extension and is unaffected.
+                        nullable: true
+                        type: string
+                      enabled:
+                        description: Whether the endpoint is mounted.
+                        type: boolean
+                      formats:
+                        default: []
+                        description: Supported MIME formats.
+                        items:
+                          type: string
+                        type: array
+                      prefer_webp_when_accepted:
+                        default: false
+                        description: |-
+                          When true and a KVP GetTile omits `FORMAT=`, the edge negotiates
+                          `image/webp` whenever the `Accept` header advertises it and webp is
+                          in `formats`.
+                        type: boolean
+                      tile_matrix_sets:
+                        default: []
+                        description: Tile matrix set names exposed.
+                        items:
+                          type: string
+                        type: array
+                      versions:
+                        default: []
+                        description: Supported WMTS versions.
+                        items:
+                          type: string
+                        type: array
+                    required:
+                    - enabled
+                    type: object
                 type: object
-                x-kubernetes-preserve-unknown-fields: true
               reprojection:
                 description: |-
                   Service-side reprojection narrowing. Intersected against the cluster
-                  default at compose time. Parsed into `mars_config::Reprojection` at
-                  reconcile; kept opaque in the CRD schema for the same reason as
-                  `MarsServiceCluster.spec.reprojection`.
+                  default at compose time.
                 nullable: true
+                properties:
+                  allowlist:
+                    default: []
+                    description: Allowed CRS authority codes.
+                    items:
+                      description: CRS authority code, e.g. `EPSG:25832`. dedup axis.
+                      type: string
+                    type: array
                 type: object
-                x-kubernetes-preserve-unknown-fields: true
               runtime:
                 properties:
                   affinity:

@@ -5,28 +5,31 @@ use kube::core::ObjectMeta;
 
 use super::{ClusterDefaults, MarsServiceCluster, MarsServiceClusterSpec};
 
+// outer envelope uses camelCase (cr-level `#[serde(rename_all = "camelCase")]`).
+// nested mars-config payloads use snake_case verbatim because the typed
+// mars_config types are not renamed.
 const SAMPLE_YAML: &str = r#"
 sourcesCatalog:
   - id: kf_postgis
-    nativeCrs: "EPSG:25832"
+    native_crs: "EPSG:25832"
     type: postgis
     dsn: "postgresql://catalog/db"
   - id: ogr
-    nativeCrs: "EPSG:25832"
+    native_crs: "EPSG:25832"
     type: vectorfile
-    cacheDir: /var/cache/mars/vectorfile
+    cache_dir: /var/cache/mars/vectorfile
 artifactStore:
   store: { type: s3, bucket: tiles, endpoint: "http://minio" }
-  cache: { path: /var/cache/mars/artifacts, maxSize: 50GiB }
+  cache: { path: /var/cache/mars/artifacts, max_size: 50GiB }
 reprojection:
   allowlist: ["EPSG:25832", "EPSG:3857"]
 observability:
-  logLevel: info
+  log_level: info
 defaults:
   compiler:
     window: 5min
   render:
-    jpegQuality: 90
+    jpeg_quality: 90
 "#;
 
 #[test]
@@ -47,12 +50,8 @@ fn spec_roundtrips_through_yaml() {
 }
 
 #[test]
-fn default_spec_serialises_without_required_payloads() {
-    // artifactStore is a required field; explicit empty object suffices for default.
-    let spec = MarsServiceClusterSpec {
-        artifact_store: serde_json::json!({}),
-        ..MarsServiceClusterSpec::default()
-    };
+fn baseline_spec_round_trips_through_yaml() {
+    let spec = MarsServiceClusterSpec::baseline_for_tests();
     let yaml = serde_yaml_ng::to_string(&spec).expect("serialise");
     let reparsed: MarsServiceClusterSpec = serde_yaml_ng::from_str(&yaml).expect("re-parse");
     assert!(reparsed.sources_catalog.is_empty());

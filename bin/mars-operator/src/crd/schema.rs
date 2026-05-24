@@ -1,22 +1,10 @@
 //! schemars `schema_with` helpers for opaque CR fields that the apiserver
 //! must accept verbatim and the operator validates at reconcile.
 
-/// Schema function for opaque object payloads: emits `{type: object,
-/// x-kubernetes-preserve-unknown-fields: true}` so the apiserver accepts any
-/// shape under that key. The operator does real validation at reconcile.
-pub(super) fn preserve_unknown_fields(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
-    let mut map = serde_json::Map::new();
-    map.insert("type".into(), serde_json::Value::String("object".into()));
-    map.insert(
-        "x-kubernetes-preserve-unknown-fields".into(),
-        serde_json::Value::Bool(true),
-    );
-    schemars::Schema::from(map)
-}
-
-/// Same as [`preserve_unknown_fields`] but for an `Option<serde_json::Value>`
-/// field: marks the schema nullable so the apiserver does not require the
-/// key to be present.
+/// Schema function for an `Option<serde_json::Value>` field: marks the
+/// schema nullable so the apiserver does not require the key to be present
+/// and emits `x-kubernetes-preserve-unknown-fields: true` so any structure
+/// is accepted. The operator validates the actual shape at reconcile.
 pub(super) fn preserve_unknown_fields_optional(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
     let mut map = serde_json::Map::new();
     map.insert(

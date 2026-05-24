@@ -1,7 +1,10 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use kube::core::ObjectMeta;
-use mars_config::{RenderDefinition, Scales, ServiceMeta, SourceBackend};
+use mars_config::{
+    ArtifactCache, ArtifactStore, Artifacts, CrsCode, RenderDefinition, Reprojection, Scales, ServiceMeta,
+    SourceBackend,
+};
 use serde_json::json;
 
 use super::*;
@@ -20,6 +23,28 @@ fn cluster_with(spec: MarsServiceClusterSpec) -> MarsServiceCluster {
     }
 }
 
+// helper: build a typed payload from the wire-shape json that the apiserver
+// now validates against the inlined JsonSchema. tests stay readable while
+// exercising the same serde paths the apiserver does at admission.
+fn from_json<T: serde::de::DeserializeOwned>(v: serde_json::Value) -> T {
+    serde_json::from_value(v).expect("typed payload from json")
+}
+
+fn fs_artifact_store() -> Artifacts {
+    Artifacts {
+        store: ArtifactStore {
+            kind: "fs".into(),
+            path: Some("/var/lib/mars/artifacts".into()),
+            ..ArtifactStore::default()
+        },
+        cache: ArtifactCache {
+            path: "/var/cache/mars/artifacts".into(),
+            max_size: "1GiB".into(),
+            trust_path_hash: true,
+        },
+    }
+}
+
 fn minimal_cluster() -> MarsServiceCluster {
     cluster_with(MarsServiceClusterSpec {
         sources_catalog: vec![json!({
@@ -28,17 +53,19 @@ fn minimal_cluster() -> MarsServiceCluster {
             "type": "postgis",
             "dsn": "postgresql://catalog/db"
         })],
-        artifact_store: json!({
-            "store": { "type": "fs", "path": "/var/lib/mars/artifacts" },
-            "cache": { "path": "/var/cache/mars/artifacts", "max_size": "1GiB" }
+        artifact_store: fs_artifact_store(),
+        reprojection: Some(Reprojection {
+            allowlist: vec![CrsCode::new("EPSG:25832"), CrsCode::new("EPSG:3857")],
         }),
-        reprojection: Some(json!({ "allowlist": ["EPSG:25832", "EPSG:3857"] })),
-        observability: Some(json!({ "log_level": "info" })),
+        observability: Some(mars_config::Observability {
+            log_level: Some("info".into()),
+            ..mars_config::Observability::default()
+        }),
         defaults: ClusterDefaults::default(),
     })
 }
 
-fn svc_with(sources: Vec<String>, reprojection: Option<serde_json::Value>) -> MarsService {
+fn svc_with(sources: Vec<String>, reprojection: Option<Reprojection>) -> MarsService {
     MarsService {
         metadata: ObjectMeta {
             name: Some("dagi".into()),
@@ -171,7 +198,10 @@ fn empty_sources_with_no_layer_refs_composes_ok() {
 
 #[test]
 fn reprojection_intersects_service_into_cluster() {
-    let svc = svc_with(vec!["kf_postgis".into()], Some(json!({ "allowlist": ["EPSG:25832"] })));
+    let svc = svc_with(
+        vec!["kf_postgis".into()],
+        Some(from_json(json!({ "allowlist": ["EPSG:25832"] }))),
+    );
     let cluster = minimal_cluster();
     let cfg = compose_config(&svc, &cluster, minimal_def()).expect("ok");
     let codes: Vec<&str> = cfg.reprojection.allowlist.iter().map(|c| c.as_str()).collect();
@@ -180,7 +210,7 @@ fn reprojection_intersects_service_into_cluster() {
 
 #[test]
 fn empty_service_reprojection_falls_back_to_cluster() {
-    let svc = svc_with(vec!["kf_postgis".into()], Some(json!({ "allowlist": [] })));
+    let svc = svc_with(vec!["kf_postgis".into()], Some(from_json(json!({ "allowlist": [] }))));
     let cluster = minimal_cluster();
     let cfg = compose_config(&svc, &cluster, minimal_def()).expect("ok");
     let codes: Vec<&str> = cfg.reprojection.allowlist.iter().map(|c| c.as_str()).collect();
@@ -200,7 +230,7 @@ fn service_compression_overrides_cluster_default() {
     let mut svc = svc_with(vec!["kf_postgis".into()], None);
     svc.spec.compression = Some(mars_config::Compression::Compact);
     let mut cluster = minimal_cluster();
-    cluster.spec.defaults.render = Some(json!({ "compression": "balanced" }));
+    cluster.spec.defaults.render = Some(from_json(json!({ "compression": "balanced" })));
     let cfg = compose_config(&svc, &cluster, minimal_def()).expect("ok");
     assert_eq!(cfg.render.compression, mars_config::Compression::Compact);
 }
@@ -209,7 +239,7 @@ fn service_compression_overrides_cluster_default() {
 fn cluster_compression_default_applies_when_service_unset() {
     let svc = svc_with(vec!["kf_postgis".into()], None);
     let mut cluster = minimal_cluster();
-    cluster.spec.defaults.render = Some(json!({ "compression": "balanced" }));
+    cluster.spec.defaults.render = Some(from_json(json!({ "compression": "balanced" })));
     let cfg = compose_config(&svc, &cluster, minimal_def()).expect("ok");
     assert_eq!(cfg.render.compression, mars_config::Compression::Balanced);
 }
@@ -218,10 +248,7 @@ fn cluster_compression_default_applies_when_service_unset() {
 fn catalog_entry_missing_id_is_typed_error() {
     let cluster = cluster_with(MarsServiceClusterSpec {
         sources_catalog: vec![json!({ "native_crs": "EPSG:25832", "type": "postgis", "dsn": "x" })],
-        artifact_store: json!({
-            "store": { "type": "fs", "path": "/x" },
-            "cache": { "path": "/y", "max_size": "1GiB" }
-        }),
+        artifact_store: fs_artifact_store(),
         reprojection: None,
         observability: None,
         defaults: ClusterDefaults::default(),
@@ -235,36 +262,6 @@ fn catalog_entry_missing_id_is_typed_error() {
 }
 
 #[test]
-fn malformed_artifact_store_surfaces_typed_error() {
-    let cluster = cluster_with(MarsServiceClusterSpec {
-        sources_catalog: vec![json!({
-            "id": "kf_postgis",
-            "native_crs": "EPSG:25832",
-            "type": "postgis",
-            "dsn": "postgresql://x"
-        })],
-        // missing required `cache.path` / `cache.max_size` -> deserialise fail
-        artifact_store: json!({ "store": { "type": "fs" }, "cache": {} }),
-        reprojection: None,
-        observability: None,
-        defaults: ClusterDefaults::default(),
-    });
-    let svc = svc_with(vec!["kf_postgis".into()], None);
-    let err = compose_config(&svc, &cluster, minimal_def()).expect_err("bad artifacts");
-    assert!(
-        matches!(
-            err,
-            ComposeError::InvalidClusterField {
-                field: "artifactStore",
-                target: "Artifacts",
-                ..
-            }
-        ),
-        "{err:?}"
-    );
-}
-
-#[test]
 fn compose_applies_garage_compatibility_profile() {
     let cluster = cluster_with(MarsServiceClusterSpec {
         sources_catalog: vec![json!({
@@ -273,10 +270,10 @@ fn compose_applies_garage_compatibility_profile() {
             "type": "postgis",
             "dsn": "postgresql://catalog/db"
         })],
-        artifact_store: json!({
+        artifact_store: from_json(json!({
             "store": { "type": "s3", "bucket": "b", "endpoint": "http://garage:3900", "compatibility": "garage" },
             "cache": { "path": "/cache", "max_size": "1GiB" }
-        }),
+        })),
         reprojection: None,
         observability: None,
         defaults: ClusterDefaults::default(),
@@ -304,7 +301,7 @@ fn interfaces_absent_yields_defaults() {
 fn interfaces_from_cluster_only() {
     let svc = svc_with(vec!["kf_postgis".into()], None);
     let mut cluster = minimal_cluster();
-    cluster.spec.defaults.interfaces = Some(json!({ "wfs": { "enabled": true } }));
+    cluster.spec.defaults.interfaces = Some(from_json(json!({ "wfs": { "enabled": true } })));
     let cfg = compose_config(&svc, &cluster, minimal_def()).expect("ok");
     assert!(cfg.interfaces.wfs.enabled);
 }
@@ -312,7 +309,7 @@ fn interfaces_from_cluster_only() {
 #[test]
 fn interfaces_from_service_only() {
     let mut svc = svc_with(vec!["kf_postgis".into()], None);
-    svc.spec.interfaces = Some(json!({ "wfs": { "enabled": true } }));
+    svc.spec.interfaces = Some(from_json(json!({ "wfs": { "enabled": true } })));
     let cluster = minimal_cluster();
     let cfg = compose_config(&svc, &cluster, minimal_def()).expect("ok");
     assert!(cfg.interfaces.wfs.enabled);
@@ -323,15 +320,15 @@ fn interfaces_service_overrides_cluster() {
     // whole-value overwrite: cluster's wms-enabled is replaced by the service
     // overlay, which only carries wfs-enabled (so wms is absent / default).
     let mut svc = svc_with(vec!["kf_postgis".into()], None);
-    svc.spec.interfaces = Some(json!({
+    svc.spec.interfaces = Some(from_json(json!({
         "wms": { "enabled": false },
         "wfs": { "enabled": true }
-    }));
+    })));
     let mut cluster = minimal_cluster();
-    cluster.spec.defaults.interfaces = Some(json!({
+    cluster.spec.defaults.interfaces = Some(from_json(json!({
         "wms": { "enabled": true },
         "wfs": { "enabled": false }
-    }));
+    })));
     let cfg = compose_config(&svc, &cluster, minimal_def()).expect("ok");
     let wms_enabled = cfg.interfaces.wms.as_ref().is_some_and(|w| w.enabled);
     assert!(!wms_enabled, "wms should be disabled after whole-value overwrite");
@@ -339,33 +336,11 @@ fn interfaces_service_overrides_cluster() {
 }
 
 #[test]
-fn interfaces_invalid_json_errors_typed() {
-    let svc = svc_with(vec!["kf_postgis".into()], None);
-    let mut cluster = minimal_cluster();
-    cluster.spec.defaults.interfaces = Some(json!({ "wfs": "not-an-object" }));
-    let err = compose_config(&svc, &cluster, minimal_def()).expect_err("bad interfaces");
-    assert!(
-        matches!(
-            err,
-            ComposeError::InvalidClusterField {
-                field: "interfaces",
-                target: "Interfaces",
-                ..
-            }
-        ),
-        "{err:?}"
-    );
-}
-
-#[test]
 fn malformed_source_catalog_entry_surfaces_typed_error() {
     // 'type' on a postgis source is required by SourceBackend's tag.
     let cluster = cluster_with(MarsServiceClusterSpec {
         sources_catalog: vec![json!({ "id": "kf_postgis", "native_crs": "EPSG:25832" })],
-        artifact_store: json!({
-            "store": { "type": "fs", "path": "/x" },
-            "cache": { "path": "/y", "max_size": "1GiB" }
-        }),
+        artifact_store: fs_artifact_store(),
         reprojection: None,
         observability: None,
         defaults: ClusterDefaults::default(),

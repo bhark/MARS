@@ -3,21 +3,22 @@
 //! logical deployment cluster; per-namespace `MarsService` CRs reference it
 //! via `spec.clusterRef` to compose their runtime `Config`.
 //!
-//! Each catalog field is held as an opaque preserve-unknown-fields payload
-//! on the wire: the apiserver accepts arbitrary YAML and the operator
-//! deserialises into the matching
-//! `mars_config` typed struct at reconcile. This keeps the CRD stable across
-//! mars-config evolutions and avoids forcing `JsonSchema` derives across the
-//! whole config model.
+//! Most catalog-default fields are typed directly against `mars_config`'s
+//! `JsonSchema`-deriving model, so the CRD admits structurally invalid
+//! payloads at admission instead of at reconcile. The `sources_catalog`
+//! entries remain opaque because each entry carries operator-only
+//! `bootstrap` extras (admin credential refs, teardown policy) that sit
+//! alongside `mars_config::Source` fields on the wire.
 
 use kube::CustomResource;
+use mars_config::{Artifacts, Compiler, Interfaces, Observability, Render, Reprojection};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::spec::Condition;
 
 /// MarsServiceCluster - one cluster-scoped CR per logical deployment cluster.
-#[derive(CustomResource, Clone, Debug, Default, Serialize, Deserialize, JsonSchema)]
+#[derive(CustomResource, Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[kube(
     group = "mars.forn.dk",
     version = "v1alpha1",
@@ -33,52 +34,45 @@ use super::spec::Condition;
 pub(crate) struct MarsServiceClusterSpec {
     /// Logical source catalog. Each entry carries a stable `id`; per-service
     /// `MarsService.spec.sources` references those ids. Parsed at reconcile
-    /// into `Vec<mars_config::Source>`.
+    /// into `Vec<mars_config::Source>`. Held opaque because each entry's
+    /// `bootstrap` block carries operator-only fields (admin credential
+    /// refs, teardown policy) alongside the `mars_config::Source` shape.
     #[serde(default)]
     #[schemars(schema_with = "super::schema::preserve_unknown_fields_array")]
     pub(crate) sources_catalog: Vec<serde_json::Value>,
 
-    /// Artifact store + cache. Parsed at reconcile into `mars_config::Artifacts`.
-    #[schemars(schema_with = "super::schema::preserve_unknown_fields")]
-    pub(crate) artifact_store: serde_json::Value,
+    /// Artifact store + cache.
+    pub(crate) artifact_store: Artifacts,
 
     /// Cluster-default reprojection allowlist. Narrowed by
     /// `MarsService.spec.reprojection` at compose time via intersection.
-    /// Parsed into `mars_config::Reprojection`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schemars(schema_with = "super::schema::preserve_unknown_fields_optional")]
-    pub(crate) reprojection: Option<serde_json::Value>,
+    pub(crate) reprojection: Option<Reprojection>,
 
-    /// Cluster-wide observability defaults. Parsed into
-    /// `mars_config::Observability`.
+    /// Cluster-wide observability defaults.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schemars(schema_with = "super::schema::preserve_unknown_fields_optional")]
-    pub(crate) observability: Option<serde_json::Value>,
+    pub(crate) observability: Option<Observability>,
 
     /// Cluster-wide compiler/render tuning defaults consumed at compose time.
     #[serde(default)]
     pub(crate) defaults: ClusterDefaults,
 }
 
-/// Cluster-wide compiler/render tuning defaults. Each is an opaque payload
-/// parsed at reconcile into the matching `mars_config` struct.
+/// Cluster-wide compiler/render tuning defaults consumed at compose time.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ClusterDefaults {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schemars(schema_with = "super::schema::preserve_unknown_fields_optional")]
-    pub(crate) compiler: Option<serde_json::Value>,
+    pub(crate) compiler: Option<Compiler>,
 
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schemars(schema_with = "super::schema::preserve_unknown_fields_optional")]
-    pub(crate) render: Option<serde_json::Value>,
+    pub(crate) render: Option<Render>,
 
-    /// Opaque `mars_config::Interfaces` overlay applied to every service that
+    /// `mars_config::Interfaces` overlay applied to every service that
     /// composes against this cluster. Per-service
     /// `MarsService.spec.interfaces` overrides it (whole-value overwrite).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schemars(schema_with = "super::schema::preserve_unknown_fields_optional")]
-    pub(crate) interfaces: Option<serde_json::Value>,
+    pub(crate) interfaces: Option<Interfaces>,
 }
 
 // secret-ref + teardown-policy types consumed by
@@ -188,6 +182,33 @@ pub(crate) struct SourceStatus {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) job_name: Option<String>,
     pub(crate) last_transition_time: String,
+}
+
+#[cfg(test)]
+impl MarsServiceClusterSpec {
+    // test-only baseline with a structurally valid artifact_store. lets the
+    // tests use `..MarsServiceClusterSpec::baseline_for_tests()` after the
+    // wire shape moved to a typed Artifacts field.
+    pub(crate) fn baseline_for_tests() -> Self {
+        Self {
+            sources_catalog: Vec::new(),
+            artifact_store: mars_config::Artifacts {
+                store: mars_config::ArtifactStore {
+                    kind: "fs".into(),
+                    path: Some("/tmp/mars-test".into()),
+                    ..mars_config::ArtifactStore::default()
+                },
+                cache: mars_config::ArtifactCache {
+                    path: "/tmp/mars-test-cache".into(),
+                    max_size: "1GiB".into(),
+                    trust_path_hash: true,
+                },
+            },
+            reprojection: None,
+            observability: None,
+            defaults: ClusterDefaults::default(),
+        }
+    }
 }
 
 #[cfg(test)]

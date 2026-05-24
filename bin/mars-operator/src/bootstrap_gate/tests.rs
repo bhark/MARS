@@ -33,7 +33,7 @@ fn cluster(status: Option<MarsServiceClusterStatus>) -> MarsServiceCluster {
             name: Some("test".into()),
             ..ObjectMeta::default()
         },
-        spec: MarsServiceClusterSpec::default(),
+        spec: MarsServiceClusterSpec::baseline_for_tests(),
         status,
     }
 }

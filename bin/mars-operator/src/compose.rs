@@ -2,22 +2,20 @@
 //! cluster-scoped `MarsServiceCluster` catalog, and the resolved
 //! `RenderDefinition`. Pure function: no kube I/O, no Secret reads. Secret
 //! refs (DSN, S3 creds, bootstrap admin) are resolved upstream by the
-//! reconcile wiring and injected into the cluster `sources_catalog` /
-//! `artifact_store` payloads before this function is called.
+//! reconcile wiring and injected into the cluster `sources_catalog` payload
+//! before this function is called.
 //!
-//! Algorithm: filter the catalog by `spec.sources`, deserialise each opaque
-//! `serde_json::Value` payload into the matching `mars_config` typed struct,
-//! build a `Deployment`, and call `mars_config::compose` to merge with the
-//! render definition. Cross-cutting validation (binding source ids resolve,
-//! etc.) is left to `mars_config::validate` on the composed `Config`.
+//! Algorithm: filter the catalog by `spec.sources`, deserialise each
+//! `sources_catalog[]` entry into a `mars_config::Source` (the catalog stays
+//! opaque on the wire because each entry carries operator-only `bootstrap`
+//! extras), pull typed cluster defaults straight off the CR, build a
+//! `Deployment`, and call `mars_config::compose` to merge with the render
+//! definition. Cross-cutting validation runs separately via
+//! `mars_config::validate` on the composed `Config`.
 
 use std::collections::HashSet;
 
-use mars_config::{
-    Artifacts, Compiler, Config, Deployment, Interfaces, Observability, Render, RenderDefinition, Reprojection, Source,
-    SourceId, compose,
-};
-use serde::de::DeserializeOwned;
+use mars_config::{Artifacts, Config, Deployment, Render, RenderDefinition, Source, SourceId, compose};
 use serde_json::Value as JsonValue;
 
 use crate::crd::cluster::MarsServiceCluster;
@@ -40,14 +38,6 @@ pub(crate) enum ComposeError {
 
     #[error("cluster catalog entry at index {index} is missing the required 'id' field")]
     CatalogEntryMissingId { index: usize },
-
-    #[error("cluster {field} does not deserialise into mars_config::{target}: {source}")]
-    InvalidClusterField {
-        field: &'static str,
-        target: &'static str,
-        #[source]
-        source: serde_json::Error,
-    },
 }
 
 pub(crate) type Result<T> = std::result::Result<T, ComposeError>;
@@ -73,23 +63,20 @@ pub(crate) fn compose_config(
     }
 
     let sources = select_sources(&cluster.spec.sources_catalog, spec_sources)?;
-    let mut artifacts: Artifacts = from_value_field(&cluster.spec.artifact_store, "artifactStore", "Artifacts")?;
+    let mut artifacts: Artifacts = cluster.spec.artifact_store.clone();
     // collapse compatibility profile (e.g. `garage`) to the individual flags so
     // downstream consumers see one consistent shape.
     artifacts.store.apply_compatibility_profile();
-    let cluster_reprojection: Reprojection =
-        from_optional_field(cluster.spec.reprojection.as_ref(), "reprojection", "Reprojection")?;
-    let observability: Observability =
-        from_optional_field(cluster.spec.observability.as_ref(), "observability", "Observability")?;
-    let mut render: Render = from_optional_field(cluster.spec.defaults.render.as_ref(), "defaults.render", "Render")?;
-    let compiler: Compiler =
-        from_optional_field(cluster.spec.defaults.compiler.as_ref(), "defaults.compiler", "Compiler")?;
+    let cluster_reprojection = cluster.spec.reprojection.clone().unwrap_or_default();
+    let observability = cluster.spec.observability.clone().unwrap_or_default();
+    let mut render: Render = cluster.spec.defaults.render.clone().unwrap_or_default();
+    let compiler = cluster.spec.defaults.compiler.clone().unwrap_or_default();
 
     // service-side reprojection narrowing on MarsService.spec wins over the
     // render definition's own allowlist; intersection with the cluster
     // default happens inside mars_config::compose.
     if let Some(spec_repro) = svc.spec.reprojection.as_ref() {
-        def.reprojection = from_value_field(spec_repro, "spec.reprojection", "Reprojection")?;
+        def.reprojection = spec_repro.clone();
     }
 
     // interfaces overlay: per-service overrides cluster default; either
@@ -101,7 +88,7 @@ pub(crate) fn compose_config(
         .as_ref()
         .or(cluster.spec.defaults.interfaces.as_ref())
     {
-        def.interfaces = from_value_field::<Interfaces>(overlay, "interfaces", "Interfaces")?;
+        def.interfaces = overlay.clone();
     }
 
     // service-level compression preset wins over cluster default.
@@ -162,25 +149,6 @@ fn select_sources(catalog: &[JsonValue], wanted: &[String]) -> Result<Vec<Source
         out.push(parsed);
     }
     Ok(out)
-}
-
-fn from_value_field<T: DeserializeOwned>(value: &JsonValue, field: &'static str, target: &'static str) -> Result<T> {
-    serde_json::from_value(value.clone()).map_err(|e| ComposeError::InvalidClusterField {
-        field,
-        target,
-        source: e,
-    })
-}
-
-fn from_optional_field<T: DeserializeOwned + Default>(
-    value: Option<&JsonValue>,
-    field: &'static str,
-    target: &'static str,
-) -> Result<T> {
-    match value {
-        Some(v) => from_value_field(v, field, target),
-        None => Ok(T::default()),
-    }
 }
 
 /// Count layer bindings (vector + raster ignored — raster uses a separate

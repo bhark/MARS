@@ -10,26 +10,19 @@ use super::plan::{
     CatalogBootstrapPlan, cluster_bootstrap_job_name, cluster_teardown_job_name, plan_hash, plan_jobs,
     teardown_plan_hash,
 };
-use crate::crd::cluster::{ClusterDefaults, MarsServiceCluster, MarsServiceClusterSpec, TeardownPolicy};
+use crate::crd::cluster::{MarsServiceCluster, MarsServiceClusterSpec, TeardownPolicy};
 use crate::owner::owner_reference;
 
 fn cluster(name: &str, catalog: Vec<serde_json::Value>) -> MarsServiceCluster {
+    let mut spec = MarsServiceClusterSpec::baseline_for_tests();
+    spec.sources_catalog = catalog;
     MarsServiceCluster {
         metadata: ObjectMeta {
             name: Some(name.into()),
             uid: Some("00000000-0000-0000-0000-000000000099".into()),
             ..ObjectMeta::default()
         },
-        spec: MarsServiceClusterSpec {
-            sources_catalog: catalog,
-            artifact_store: json!({
-                "store": { "type": "fs", "path": "/var/lib/mars/artifacts" },
-                "cache": { "path": "/var/cache/mars/artifacts", "max_size": "1GiB" }
-            }),
-            reprojection: None,
-            observability: None,
-            defaults: ClusterDefaults::default(),
-        },
+        spec,
         status: None,
     }
 }
