@@ -5,7 +5,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use bytes::Bytes;
 use mars_render_port::{Canvas, RenderError};
-use mars_source::{RasterBinding, RasterSource, SourceError, TileBytes};
+use mars_source::{RasterBinding, RasterSource, RasterTile, SourceError};
 use mars_test_support::port_fakes::{NotImplementedCache, NotImplementedStore};
 use mars_types::{Bbox, ImageFormat, Manifest, SourceCollectionId};
 
@@ -123,14 +123,14 @@ struct FakeRasterSource {
 
 #[async_trait]
 impl RasterSource for FakeRasterSource {
-    async fn read_tile(&self, _b: &RasterBinding, z: u32, x: u32, y: u32) -> Result<TileBytes, SourceError> {
+    async fn read_tile(&self, _b: &RasterBinding, z: u32, x: u32, y: u32) -> Result<RasterTile, SourceError> {
         self.calls.lock().unwrap().push((z, x, y));
         let mut rgba = Vec::with_capacity((self.tile_size * self.tile_size * 4) as usize);
         for _ in 0..(self.tile_size * self.tile_size) {
             rgba.extend_from_slice(&[255, 0, 0, 255]);
         }
         let png = encode_png_rgba(self.tile_size, self.tile_size, &rgba);
-        Ok(TileBytes {
+        Ok(RasterTile::Encoded {
             bytes: Bytes::from(png),
             content_type: "image/png",
         })
@@ -301,7 +301,7 @@ struct AbsentRasterSource;
 
 #[async_trait]
 impl RasterSource for AbsentRasterSource {
-    async fn read_tile(&self, _b: &RasterBinding, z: u32, x: u32, y: u32) -> Result<TileBytes, SourceError> {
+    async fn read_tile(&self, _b: &RasterBinding, z: u32, x: u32, y: u32) -> Result<RasterTile, SourceError> {
         Err(SourceError::TileAbsent { z, x, y })
     }
 }

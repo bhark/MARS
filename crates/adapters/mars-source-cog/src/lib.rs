@@ -52,8 +52,7 @@ use async_tiff::metadata::TiffMetadataReader;
 use async_tiff::metadata::cache::ReadaheadMetadataCache;
 use async_tiff::reader::{AsyncFileReader, ObjectReader};
 use async_trait::async_trait;
-use bytes::Bytes;
-use mars_source::{RasterBinding, RasterSource, SourceError, TileBytes};
+use mars_source::{RasterBinding, RasterSource, RasterTile, SourceError};
 use object_store::ObjectStore;
 use object_store::aws::AmazonS3Builder;
 use object_store::client::ClientOptions;
@@ -176,7 +175,7 @@ struct CogHandle {
 
 #[async_trait]
 impl RasterSource for CogRasterSource {
-    async fn read_tile(&self, binding: &RasterBinding, z: u32, x: u32, y: u32) -> Result<TileBytes, SourceError> {
+    async fn read_tile(&self, binding: &RasterBinding, z: u32, x: u32, y: u32) -> Result<RasterTile, SourceError> {
         if z > binding.max_level {
             return Err(SourceError::TileAbsent { z, x, y });
         }
@@ -203,6 +202,11 @@ impl RasterSource for CogRasterSource {
         if x >= tiles_x || y >= tiles_y {
             return Err(SourceError::TileAbsent { z, x, y });
         }
+        // GDAL stores nodata as a free-form ASCII string in tag 42113;
+        // parse defensively and pass through verbatim - upstream junk
+        // shouldn't fail the read, the runtime just treats it as "no
+        // nodata sentinel".
+        let nodata = ifd.gdal_nodata().and_then(|s| s.trim().parse::<f64>().ok());
 
         let tile = ifd
             .fetch_tile(x as usize, y as usize, handle.reader.as_ref())
@@ -212,11 +216,7 @@ impl RasterSource for CogRasterSource {
             .decode(&Default::default())
             .map_err(|e| SourceError::backend("cog.tile.decode", AsyncTiffErr(e.to_string())))?;
 
-        let bytes = encode::array_to_png(&array).map_err(|e| SourceError::backend("cog.tile.encode_png", e))?;
-        Ok(TileBytes {
-            bytes: Bytes::from(bytes),
-            content_type: "image/png",
-        })
+        encode::array_to_tile(&array, nodata).map_err(|e| SourceError::backend("cog.tile.encode", e))
     }
 }
 

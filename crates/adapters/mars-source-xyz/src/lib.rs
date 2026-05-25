@@ -14,7 +14,7 @@
 #![forbid(unsafe_code)]
 
 use async_trait::async_trait;
-use mars_source::{RasterBinding, RasterSource, SourceError, TileBytes};
+use mars_source::{RasterBinding, RasterSource, RasterTile, SourceError};
 
 /// HTTP XYZ raster source. One instance can serve every raster collection
 /// the bin registers, since the underlying `reqwest::Client` already pools
@@ -36,7 +36,7 @@ impl XyzRasterSource {
 
 #[async_trait]
 impl RasterSource for XyzRasterSource {
-    async fn read_tile(&self, binding: &RasterBinding, z: u32, x: u32, y: u32) -> Result<TileBytes, SourceError> {
+    async fn read_tile(&self, binding: &RasterBinding, z: u32, x: u32, y: u32) -> Result<RasterTile, SourceError> {
         let url = substitute_locator(&binding.locator, z, x, y)?;
         let response = self
             .client
@@ -61,7 +61,7 @@ impl RasterSource for XyzRasterSource {
             .bytes()
             .await
             .map_err(|e| SourceError::backend("xyz.tile.http_body", e))?;
-        Ok(TileBytes { bytes, content_type })
+        Ok(RasterTile::Encoded { bytes, content_type })
     }
 }
 

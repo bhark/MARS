@@ -15,7 +15,7 @@
 
 use std::path::PathBuf;
 
-use mars_source::{RasterBinding, RasterSource, SourceError};
+use mars_source::{RasterBinding, RasterSource, RasterTile, SourceError};
 use mars_source_cog::CogRasterSource;
 use mars_types::{CrsCode, SourceCollectionId};
 
@@ -39,24 +39,33 @@ fn binding() -> RasterBinding {
     }
 }
 
+fn expect_encoded_png(tile: RasterTile) -> bytes::Bytes {
+    match tile {
+        RasterTile::Encoded { bytes, content_type } => {
+            assert_eq!(content_type, "image/png");
+            assert!(
+                bytes.starts_with(b"\x89PNG\r\n\x1a\n"),
+                "expected PNG signature, got {:x?}",
+                &bytes[..bytes.len().min(16)]
+            );
+            bytes
+        }
+        RasterTile::Scalar { samples, .. } => panic!("expected Encoded PNG, got Scalar {}", samples.kind()),
+    }
+}
+
 #[tokio::test(flavor = "current_thread")]
 async fn read_tile_returns_png_at_native_zoom() {
     let src = CogRasterSource::default();
     let tile = src.read_tile(&binding(), 5, 0, 0).await.expect("z=5 tile (0,0)");
-    assert_eq!(tile.content_type, "image/png");
-    assert!(
-        tile.bytes.starts_with(b"\x89PNG\r\n\x1a\n"),
-        "expected PNG signature, got {:x?}",
-        &tile.bytes[..tile.bytes.len().min(16)]
-    );
+    let _ = expect_encoded_png(tile);
 }
 
 #[tokio::test(flavor = "current_thread")]
 async fn read_tile_returns_png_at_overview_zoom() {
     let src = CogRasterSource::default();
     let tile = src.read_tile(&binding(), 4, 0, 0).await.expect("z=4 overview tile");
-    assert_eq!(tile.content_type, "image/png");
-    assert!(tile.bytes.starts_with(b"\x89PNG\r\n\x1a\n"));
+    let _ = expect_encoded_png(tile);
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -69,8 +78,7 @@ async fn read_tile_covers_all_native_tiles() {
     for y in 0..2u32 {
         for x in 0..2u32 {
             let tile = src.read_tile(&binding(), 5, x, y).await.expect("tile decode");
-            assert!(tile.bytes.starts_with(b"\x89PNG\r\n\x1a\n"));
-            payloads.push(tile.bytes);
+            payloads.push(expect_encoded_png(tile));
         }
     }
     // sanity: at least two of the four tiles differ - the ramp is non-constant.

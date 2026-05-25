@@ -11,8 +11,8 @@ use futures_core::stream::BoxStream;
 use futures_util::stream;
 use mars_render_port::{Canvas, DrawOp, EncodeError, Encoder, ImageFormat, Pixmap, RenderError, Renderer, TextMetrics};
 use mars_source::{
-    ChangeFeed, ChangeSubscription, FeatureId, RasterBinding, RasterSource, RowBytes, Source, SourceBinding,
-    SourceError, TileBytes,
+    ChangeFeed, ChangeSubscription, FeatureId, RasterBinding, RasterSource, RasterTile, RowBytes, Source,
+    SourceBinding, SourceError,
 };
 use mars_store::{LocalCache, ManifestStore, ObjectStore, StoreError};
 use mars_style::ResolvedLabelStyle;
@@ -67,7 +67,7 @@ pub struct NotImplementedRasterSource;
 
 #[async_trait]
 impl RasterSource for NotImplementedRasterSource {
-    async fn read_tile(&self, _binding: &RasterBinding, _z: u32, _x: u32, _y: u32) -> Result<TileBytes, SourceError> {
+    async fn read_tile(&self, _binding: &RasterBinding, _z: u32, _x: u32, _y: u32) -> Result<RasterTile, SourceError> {
         Err(SourceError::NotImplemented {
             what: "RasterSource::read_tile",
         })

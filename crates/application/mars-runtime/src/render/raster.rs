@@ -16,7 +16,7 @@ use mars_source::{RasterBinding, SourceError};
 use mars_types::{LayerId, RasterLayerEntry};
 use tracing::{Instrument, info_span};
 
-use crate::decode::decode_to_rgba;
+use crate::decode::tile_to_decoded_image;
 use crate::state::RuntimeState;
 use crate::{Deps, RuntimeError};
 
@@ -78,12 +78,15 @@ pub(crate) async fn render_raster_layer(
                 // TileAbsent is a normal sparse-coverage signal; drop the slot
                 // and continue. Any other source error is fatal for the page.
                 match source.read_tile(&binding, zoom, x, y).await {
-                    Ok(bytes) => {
-                        let decoded = decode_to_rgba(&bytes.bytes, bytes.content_type).map_err(|e| {
-                            RuntimeError::InvalidManifest {
+                    Ok(tile) => {
+                        // symbol is sourced from the per-layer config (not
+                        // yet plumbed through `RasterLayerEntry`); the
+                        // runtime falls back to a linear stretch for
+                        // non-u8 scalar tiles when none is configured.
+                        let decoded =
+                            tile_to_decoded_image(&tile, None).map_err(|e| RuntimeError::InvalidManifest {
                                 reason: format!("raster tile z={zoom} x={x} y={y} decode: {e}"),
-                            }
-                        })?;
+                            })?;
                         Ok::<_, RuntimeError>(Some((x, y, decoded)))
                     }
                     Err(SourceError::TileAbsent { .. }) => Ok(None),

@@ -6,7 +6,7 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use mars_source::{RasterBinding, RasterSource, SourceError};
+use mars_source::{RasterBinding, RasterSource, RasterTile, SourceError};
 use mars_source_xyz::XyzRasterSource;
 use mars_types::{CrsCode, SourceCollectionId};
 use wiremock::matchers::{method, path};
@@ -36,6 +36,13 @@ fn cause_string(err: &SourceError) -> String {
         .unwrap_or_default()
 }
 
+fn into_encoded(tile: RasterTile) -> (bytes::Bytes, &'static str) {
+    match tile {
+        RasterTile::Encoded { bytes, content_type } => (bytes, content_type),
+        RasterTile::Scalar { samples, .. } => panic!("expected Encoded, got Scalar {}", samples.kind()),
+    }
+}
+
 #[tokio::test]
 async fn read_tile_returns_png_bytes_and_media_type() {
     let server = MockServer::start().await;
@@ -49,8 +56,9 @@ async fn read_tile_returns_png_bytes_and_media_type() {
         .read_tile(&binding(&server), 13, 4069, 2707)
         .await
         .expect("png read");
-    assert_eq!(tile.content_type, "image/png");
-    assert_eq!(tile.bytes.as_ref(), SAMPLE_PNG);
+    let (bytes, ct) = into_encoded(tile);
+    assert_eq!(ct, "image/png");
+    assert_eq!(bytes.as_ref(), SAMPLE_PNG);
 }
 
 #[tokio::test]
@@ -63,8 +71,9 @@ async fn read_tile_strips_content_type_parameters() {
         .await;
 
     let tile = source().read_tile(&binding(&server), 0, 0, 0).await.expect("jpeg read");
-    assert_eq!(tile.content_type, "image/jpeg");
-    assert_eq!(tile.bytes.as_ref(), SAMPLE_JPEG);
+    let (bytes, ct) = into_encoded(tile);
+    assert_eq!(ct, "image/jpeg");
+    assert_eq!(bytes.as_ref(), SAMPLE_JPEG);
 }
 
 #[tokio::test]
@@ -83,7 +92,8 @@ async fn read_tile_substitutes_z_x_y_in_request_path() {
         .read_tile(&binding(&server), 9, 123, 456)
         .await
         .expect("template substitution must produce /9/123/456.png");
-    assert_eq!(tile.content_type, "image/png");
+    let (_, ct) = into_encoded(tile);
+    assert_eq!(ct, "image/png");
 }
 
 #[tokio::test]

@@ -1,19 +1,15 @@
-//! Decoded-array -> PNG encoding for the COG source adapter.
+//! Decoded-array -> port-level [`RasterTile`] conversion for the COG adapter.
 //!
-//! The port carries an opaque `image/png` (or `image/jpeg`) byte payload, so
-//! every COG read is re-encoded once before crossing the port boundary. This
-//! also normalises the wildly varying sample layouts a TIFF can carry
-//! (chunky / planar, u8 / u16, 1-4 bands) into the two shapes the rest of
-//! MARS understands today: 8-bit greyscale (band count 1) and 8-bit RGB(A)
-//! (band counts 3 or 4).
-//!
-//! Anything outside that set surfaces as `EncodeError::Unsupported` rather
-//! than being lossy-coerced: a u16 elevation COG genuinely cannot become a
-//! 256-colour PNG without a stretch / colour ramp policy, and the render
-//! layer (mars-render raster symbology) is the right place to make that
-//! decision once #51 lands.
+//! u8 tiles are PNG-encoded (the historical, byte-stable wire shape every
+//! caller already understands). Non-u8 tiles cross the port as a typed
+//! [`RasterTile::Scalar`] so the runtime can fold them into RGBA via a
+//! `RasterSymbol` colour ramp without paying a PNG roundtrip - a u16
+//! elevation COG genuinely cannot become a 256-colour PNG without a
+//! stretch / colour ramp policy, and the render layer is the right place
+//! to make that decision.
 
 use async_tiff::{Array, TypedArray};
+use mars_source::{RasterTile, TileSamples};
 
 /// Encoding failure surface. Wrapped into
 /// `SourceError::Backend { what: "cog.tile.encode_png", source }` at the
@@ -30,64 +26,70 @@ pub enum EncodeError {
     Unsupported(String),
 }
 
-/// Encode an `async_tiff::Array` as a PNG byte stream. Returns the encoded
-/// bytes ready to be wrapped in `bytes::Bytes` and handed to the runtime.
-pub(crate) fn array_to_png(array: &Array) -> Result<Vec<u8>, EncodeError> {
+/// Convert an `async_tiff::Array` into a port-level [`RasterTile`].
+/// `nodata` is plumbed through verbatim for typed arms; the u8 PNG arm
+/// drops it because PNG has no concept of nodata (callers can still
+/// surface transparency via the alpha channel).
+pub(crate) fn array_to_tile(array: &Array, nodata: Option<f64>) -> Result<RasterTile, EncodeError> {
     // shape interpretation depends on PlanarConfiguration. We support the
     // common chunky layout (PlanarConfiguration=1) which is what every
     // COG-writer in the wild produces; planar (=2) is allowed in the spec
-    // but vanishingly rare for tiled COGs and is rejected explicitly.
+    // but vanishingly rare for tiled COGs and rejected here.
     let shape = array.shape();
     let (height, width, bands) = (shape[0], shape[1], shape[2]);
-
-    let (color_type, raw): (png::ColorType, &[u8]) = match array.data() {
-        TypedArray::UInt8(buf) => match bands {
-            1 => (png::ColorType::Grayscale, buf.as_slice()),
-            2 => (png::ColorType::GrayscaleAlpha, buf.as_slice()),
-            3 => (png::ColorType::Rgb, buf.as_slice()),
-            4 => (png::ColorType::Rgba, buf.as_slice()),
-            other => {
-                return Err(EncodeError::Unsupported(format!(
-                    "u8 COG tile with {other} bands; supported: 1, 2, 3, 4"
-                )));
-            }
-        },
-        TypedArray::UInt16(_)
-        | TypedArray::UInt32(_)
-        | TypedArray::UInt64(_)
-        | TypedArray::Int8(_)
-        | TypedArray::Int16(_)
-        | TypedArray::Int32(_)
-        | TypedArray::Int64(_)
-        | TypedArray::Float32(_)
-        | TypedArray::Float64(_)
-        | TypedArray::Bool(_) => {
-            return Err(EncodeError::Unsupported(
-                "non-UInt8 COG sample type; u16/f32 etc. need a raster symbology pass — see mars-source-cog docs"
-                    .to_string(),
-            ));
-        }
-    };
-
-    let expected_len = height
+    let pixel_count = height
         .checked_mul(width)
-        .and_then(|wh| wh.checked_mul(bands))
+        .ok_or_else(|| EncodeError::Unsupported(format!("tile shape overflow: {height}x{width}")))?;
+    let expected_len = pixel_count
+        .checked_mul(bands)
         .ok_or_else(|| EncodeError::Unsupported(format!("tile shape overflow: {height}x{width}x{bands}")))?;
-    if raw.len() != expected_len {
-        return Err(EncodeError::Unsupported(format!(
-            "decoded buffer length {} does not match shape {}x{}x{} (expected {expected_len})",
-            raw.len(),
-            height,
-            width,
-            bands
-        )));
-    }
 
     let w =
         u32::try_from(width).map_err(|_| EncodeError::Unsupported(format!("tile width {width} exceeds u32::MAX")))?;
     let h = u32::try_from(height)
         .map_err(|_| EncodeError::Unsupported(format!("tile height {height} exceeds u32::MAX")))?;
+    let b =
+        u32::try_from(bands).map_err(|_| EncodeError::Unsupported(format!("tile bands {bands} exceeds u32::MAX")))?;
 
+    match array.data() {
+        TypedArray::UInt8(buf) => {
+            if buf.len() != expected_len {
+                return Err(EncodeError::Unsupported(format!(
+                    "decoded buffer length {} does not match shape {height}x{width}x{bands} (expected {expected_len})",
+                    buf.len()
+                )));
+            }
+            let bytes = u8_to_png(buf.as_slice(), w, h, bands)?;
+            Ok(RasterTile::Encoded {
+                bytes: bytes::Bytes::from(bytes),
+                content_type: "image/png",
+            })
+        }
+        other => {
+            let samples = typed_to_samples(other, expected_len)?;
+            Ok(RasterTile::Scalar {
+                width: w,
+                height: h,
+                bands: b,
+                samples,
+                nodata,
+            })
+        }
+    }
+}
+
+fn u8_to_png(raw: &[u8], w: u32, h: u32, bands: usize) -> Result<Vec<u8>, EncodeError> {
+    let color_type = match bands {
+        1 => png::ColorType::Grayscale,
+        2 => png::ColorType::GrayscaleAlpha,
+        3 => png::ColorType::Rgb,
+        4 => png::ColorType::Rgba,
+        other => {
+            return Err(EncodeError::Unsupported(format!(
+                "u8 COG tile with {other} bands; supported: 1, 2, 3, 4"
+            )));
+        }
+    };
     let mut out = Vec::with_capacity(raw.len() / 2);
     {
         let mut encoder = png::Encoder::new(&mut out, w, h);
@@ -97,4 +99,49 @@ pub(crate) fn array_to_png(array: &Array) -> Result<Vec<u8>, EncodeError> {
         writer.write_image_data(raw)?;
     }
     Ok(out)
+}
+
+fn typed_to_samples(t: &TypedArray, expected_len: usize) -> Result<TileSamples, EncodeError> {
+    let got = match t {
+        TypedArray::UInt8(_) => unreachable!("u8 handled by caller"),
+        TypedArray::UInt16(v) => {
+            check_len(v.len(), expected_len, "u16")?;
+            TileSamples::U16(v.as_slice().to_vec())
+        }
+        TypedArray::Int16(v) => {
+            check_len(v.len(), expected_len, "i16")?;
+            TileSamples::I16(v.as_slice().to_vec())
+        }
+        TypedArray::UInt32(v) => {
+            check_len(v.len(), expected_len, "u32")?;
+            TileSamples::U32(v.as_slice().to_vec())
+        }
+        TypedArray::Int32(v) => {
+            check_len(v.len(), expected_len, "i32")?;
+            TileSamples::I32(v.as_slice().to_vec())
+        }
+        TypedArray::Float32(v) => {
+            check_len(v.len(), expected_len, "f32")?;
+            TileSamples::F32(v.as_slice().to_vec())
+        }
+        TypedArray::Float64(v) => {
+            check_len(v.len(), expected_len, "f64")?;
+            TileSamples::F64(v.as_slice().to_vec())
+        }
+        TypedArray::Int8(_) | TypedArray::UInt64(_) | TypedArray::Int64(_) | TypedArray::Bool(_) => {
+            return Err(EncodeError::Unsupported(
+                "COG sample type (i8 / u64 / i64 / bool) not supported by the runtime ramp".to_string(),
+            ));
+        }
+    };
+    Ok(got)
+}
+
+fn check_len(got: usize, expected: usize, kind: &'static str) -> Result<(), EncodeError> {
+    if got != expected {
+        return Err(EncodeError::Unsupported(format!(
+            "{kind} decoded buffer length {got} does not match expected {expected}"
+        )));
+    }
+    Ok(())
 }
