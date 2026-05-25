@@ -29,7 +29,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
-use clap::Parser;
+use clap::{Parser, Subcommand};
 use mars_bin_shared::build_stylesheet;
 use mars_compiler::{Compiler, Deps as CompilerDeps, SourceRegistry};
 use mars_config::{Config, config_dir};
@@ -51,11 +51,26 @@ use testcontainers::{
 use tokio_postgres::NoTls;
 use tokio_util::sync::CancellationToken;
 
+mod compare;
 mod report;
 
 #[derive(Parser, Debug)]
 #[command(version, about = "MARS perf-attribution driver", long_about = None)]
-struct Args {
+struct Cli {
+    #[command(subcommand)]
+    cmd: Command,
+}
+
+#[derive(Subcommand, Debug)]
+enum Command {
+    /// drive the in-process render pipeline and dump per-stage histograms.
+    Bench(BenchArgs),
+    /// diff two summary.json files; non-zero exit on render_total p95 regression.
+    Compare(compare::CompareArgs),
+}
+
+#[derive(clap::Args, Debug)]
+struct BenchArgs {
     /// number of timed render iterations per case at each concurrency level.
     /// each iteration populates the per-stage histograms; bigger N tightens
     /// percentile estimates.
@@ -86,7 +101,8 @@ struct Args {
     bench_mode: BenchMode,
     /// optional path to emit a structured per-stage / per-case summary JSON.
     /// drives the PR perf gate (T5.2): the previous baseline lives as a CI
-    /// artifact; the gate diffs render_total_p95 and fails on >10% regression.
+    /// artifact; `mars-bench compare` diffs render_total_p95 and fails on
+    /// >10% regression.
     #[arg(long)]
     summary_json: Option<PathBuf>,
 }
@@ -192,16 +208,25 @@ fn dump_path() -> PathBuf {
 }
 
 fn main() -> Result<()> {
-    let rt = tokio::runtime::Builder::new_multi_thread()
-        .worker_threads(mars_observability::tokio_worker_threads())
-        .enable_all()
-        .build()?;
-    rt.block_on(async_main())
+    let cli = Cli::parse();
+    match cli.cmd {
+        Command::Compare(args) => {
+            // sync path: no runtime / no postgres / no docker. exit code mirrors
+            // the legacy gate contract (0=pass, 1=regression, 2=invalid input).
+            let outcome = compare::run(&args, std::io::stderr());
+            std::process::exit(outcome.exit_code());
+        }
+        Command::Bench(args) => {
+            let rt = tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(mars_observability::tokio_worker_threads())
+                .enable_all()
+                .build()?;
+            rt.block_on(async_bench(args))
+        }
+    }
 }
 
-async fn async_main() -> Result<()> {
-    let args = Args::parse();
-
+async fn async_bench(args: BenchArgs) -> Result<()> {
     let fixture = fixture_dir();
     let dump = dump_path();
     if !dump.exists() {
@@ -363,8 +388,8 @@ struct BenchSummary {
 }
 
 /// emit a structured per-stage / per-case summary at `path`. drives the PR
-/// perf gate (T5.2): `scripts/compare-bench-summary.py` reads two of these
-/// and fails on a >10% render_total_p95 regression.
+/// perf gate (T5.2): `mars-bench compare` reads two of these and fails on a
+/// >10% render_total_p95 regression.
 fn write_summary_json(
     path: &Path,
     bench_mode: BenchMode,

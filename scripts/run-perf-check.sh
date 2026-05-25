@@ -5,8 +5,8 @@ set -euo pipefail
 #
 # runs mars-bench in renderer-only mode against the OSM parity fixture and
 # emits target/perf-bench/summary.json. with --baseline <path> also diffs
-# against a previously-captured summary via scripts/compare-bench-summary.py
-# and fails on render_total p95 regression beyond --threshold (default 10%).
+# against a previously-captured summary via `mars-bench compare` and fails
+# on render_total p95 regression beyond --threshold (default 10%).
 #
 # meant for local "did my change make rendering slower" checks. not a CI
 # gate: shared-runner noise (10-30% on ubuntu-latest) drowns the signal at
@@ -67,7 +67,8 @@ mkdir -p "${OUT_DIR}"
 ( cd "${ROOT}/tests/bench" && cargo build --release )
 
 SUMMARY="${OUT_DIR}/summary.json"
-"${ROOT}/tests/bench/target/release/mars-bench" \
+MARS_BENCH="${ROOT}/tests/bench/target/release/mars-bench"
+"${MARS_BENCH}" bench \
   --bench-mode "${BENCH_MODE}" \
   --samples "${SAMPLES}" \
   --concurrency "${CONCURRENCY}" \
@@ -79,6 +80,8 @@ echo "run-perf-check: wrote ${SUMMARY}"
 
 if [[ -n "${BASELINE}" ]]; then
   echo "run-perf-check: comparing against ${BASELINE} (threshold ${THRESHOLD})"
-  python3 "${ROOT}/scripts/compare-bench-summary.py" \
-    "${BASELINE}" "${SUMMARY}" --threshold "${THRESHOLD}"
+  "${MARS_BENCH}" compare \
+    --baseline "${BASELINE}" \
+    --current "${SUMMARY}" \
+    --threshold "${THRESHOLD}"
 fi
