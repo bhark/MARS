@@ -12,6 +12,7 @@
 #![forbid(unsafe_code)]
 
 mod capabilities;
+mod describe_layer;
 mod exception;
 mod feature_info;
 mod parse;
@@ -23,6 +24,7 @@ use mars_config::{Config, ServiceOp};
 use mars_types::{CrsCode, ImageFormat, LayerId};
 
 pub use capabilities::capabilities_xml;
+pub use describe_layer::{LayerKind, ResolvedDescribeLayer, SldVersion, describe_layer_xml};
 pub use exception::service_exception_report;
 pub use feature_info::{GfiTemplates, format_feature_info};
 pub use parse::{
@@ -127,6 +129,11 @@ pub struct WmsConfig {
     /// publishes; an empty list means the layer advertises only the default
     /// (no explicit classes), so any non-empty STYLES token is unknown.
     pub layer_styles: BTreeMap<LayerId, Vec<String>>,
+    /// Vector / raster classification per configured layer. Drives the
+    /// `owsType` selection (`WFS` vs `WCS`) in `DescribeLayer` responses and
+    /// also serves as the canonical "is this layer name known" set for the
+    /// DescribeLayer request validator.
+    pub layer_kinds: BTreeMap<LayerId, LayerKind>,
     /// Format used when a request omits `FORMAT=`. Unset preserves the
     /// strict-WMS behaviour (`MissingParam("format")`). Only honoured by the
     /// edge if also present in `formats`.
@@ -182,6 +189,18 @@ impl WmsConfig {
             .iter()
             .map(|l| (l.name.clone(), capabilities::derive_class_names(l)))
             .collect();
+        let layer_kinds = cfg
+            .layers
+            .iter()
+            .map(|l| {
+                let kind = if l.raster.is_some() {
+                    LayerKind::Raster
+                } else {
+                    LayerKind::Vector
+                };
+                (l.name.clone(), kind)
+            })
+            .collect();
         let default_format = wms
             .and_then(|w| w.default_format.as_deref())
             .and_then(ImageFormat::from_mime);
@@ -198,6 +217,7 @@ impl WmsConfig {
             scale_pixel_size_m: cfg.service.scale_pixel_size_m(),
             layer_policies,
             layer_styles,
+            layer_kinds,
             default_format,
             prefer_webp_when_accepted,
         }
@@ -281,6 +301,9 @@ pub enum WmsRequest {
     GetLegendGraphic(ResolvedGetLegend),
     /// `request=GetCapabilities`.
     GetCapabilities,
+    /// `request=DescribeLayer` (OGC SLD profile) with the resolved layer
+    /// list and selected SLD response shape.
+    DescribeLayer(ResolvedDescribeLayer),
 }
 
 /// WMS protocol version negotiated for a single request. Drives the

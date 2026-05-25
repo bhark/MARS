@@ -12,6 +12,7 @@
 //! handler can format error responses in the requested protocol version.
 
 pub(crate) mod common;
+mod describe_layer;
 mod get_feature_info;
 mod get_legend;
 pub(crate) mod get_map;
@@ -19,6 +20,7 @@ pub(crate) mod sld;
 mod version;
 
 use common::{parse_kvp, require};
+use describe_layer::resolve_describe_layer_from_kvp;
 use get_feature_info::resolve_get_feature_info_from_kvp;
 use get_legend::resolve_get_legend_from_kvp;
 use get_map::resolve_get_map_from_kvp;
@@ -46,6 +48,9 @@ pub fn parse_request(query: &str, cfg: &WmsConfig) -> Result<(WmsVersion, WmsReq
         }
         s if s.eq_ignore_ascii_case("GetLegendGraphic") => {
             WmsRequest::GetLegendGraphic(resolve_get_legend_from_kvp(&kvp, cfg)?)
+        }
+        s if s.eq_ignore_ascii_case("DescribeLayer") => {
+            WmsRequest::DescribeLayer(resolve_describe_layer_from_kvp(&kvp, cfg)?)
         }
         other => {
             return Err(WmsError::NotImplemented {

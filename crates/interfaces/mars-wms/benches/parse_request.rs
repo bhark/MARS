@@ -22,6 +22,7 @@ fn cfg() -> WmsConfig {
         scale_pixel_size_m: 0.0254 / 96.0,
         layer_policies: BTreeMap::new(),
         layer_styles: BTreeMap::new(),
+        layer_kinds: BTreeMap::new(),
         default_format: None,
         prefer_webp_when_accepted: false,
     }

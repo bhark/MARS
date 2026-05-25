@@ -86,6 +86,16 @@ pub(super) fn capabilities_xml(cfg: &Config, manifest: &Manifest, public: &Publi
     // legend graphic is always available; the runtime can compose a default
     // swatch even for class-less layers.
     write_request_op(&mut w, "GetLegendGraphic", &getlegend_formats, &online_href)?;
+    // describe-layer: sld profile metadata; always available and trivial to
+    // serve, so it's unconditionally advertised. format set is the standard
+    // SLD-DescribeLayer XML mime; clients still negotiate sld_version on the
+    // request path.
+    write_request_op(
+        &mut w,
+        "DescribeLayer",
+        &["application/vnd.ogc.wms_xml".to_string()],
+        &online_href,
+    )?;
     w.write_event(Event::End(BytesEnd::new("Request"))).map_err(xml_err)?;
 
     // root layer

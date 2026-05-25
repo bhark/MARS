@@ -97,6 +97,14 @@ pub(super) fn capabilities_xml(cfg: &Config, manifest: &Manifest, public: &Publi
         write_request_op_111(&mut w, "GetFeatureInfo", &getfi_formats, &online_href)?;
     }
     write_request_op_111(&mut w, "GetLegendGraphic", &getlegend_formats, &online_href)?;
+    // sld DescribeLayer is unconditionally advertised; trivial to serve and
+    // not subject to per-layer gating since it only surfaces metadata.
+    write_request_op_111(
+        &mut w,
+        "DescribeLayer",
+        &["application/vnd.ogc.wms_xml".to_string()],
+        &online_href,
+    )?;
     w.write_event(Event::End(BytesEnd::new("Request"))).map_err(xml_err)?;
 
     // root layer

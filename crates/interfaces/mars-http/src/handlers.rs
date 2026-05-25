@@ -68,6 +68,19 @@ pub async fn handle_wms(
             WmsRequest::GetCapabilities => {
                 serve_capabilities(state.wms_capabilities.for_version(version), &public.url, &headers)
             }
+            WmsRequest::DescribeLayer(req) => {
+                match mars_wms::describe_layer_xml(&state.wms_cfg, version, &public.url, &req) {
+                    Ok(body) => {
+                        let mut h = HeaderMap::new();
+                        h.insert(
+                            header::CONTENT_TYPE,
+                            HeaderValue::from_static("application/vnd.ogc.wms_xml; charset=utf-8"),
+                        );
+                        (StatusCode::OK, h, body).into_response()
+                    }
+                    Err(e) => wms_error_response(version, &state.metrics, e),
+                }
+            }
             WmsRequest::GetMap(mars_wms::ResolvedGetMap { plan, exceptions }) => {
                 let mime = plan.format.mime();
                 match state.runtime.render(&plan).await {
