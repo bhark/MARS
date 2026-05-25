@@ -30,6 +30,63 @@ pub(crate) struct Cli {
     pub(crate) tool: Option<Tool>,
 }
 
+/// Parsed `--bbox minx,miny,maxx,maxy` value in the TMS CRS.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct BboxArg {
+    pub min_x: f64,
+    pub min_y: f64,
+    pub max_x: f64,
+    pub max_y: f64,
+}
+
+/// Parsed `--zoom z0-z1` or `--zoom z` value; inclusive on both ends.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ZoomRange {
+    pub lo: u32,
+    pub hi: u32,
+}
+
+fn parse_bbox(raw: &str) -> Result<BboxArg, String> {
+    let parts: Vec<&str> = raw.split(',').map(str::trim).collect();
+    if parts.len() != 4 {
+        return Err(format!(
+            "expected `minx,miny,maxx,maxy`, got {} component(s)",
+            parts.len()
+        ));
+    }
+    let parse =
+        |i: usize, name: &str| -> Result<f64, String> { parts[i].parse::<f64>().map_err(|e| format!("{name}: {e}")) };
+    let min_x = parse(0, "minx")?;
+    let min_y = parse(1, "miny")?;
+    let max_x = parse(2, "maxx")?;
+    let max_y = parse(3, "maxy")?;
+    if min_x >= max_x {
+        return Err(format!("minx ({min_x}) must be < maxx ({max_x})"));
+    }
+    if min_y >= max_y {
+        return Err(format!("miny ({min_y}) must be < maxy ({max_y})"));
+    }
+    Ok(BboxArg {
+        min_x,
+        min_y,
+        max_x,
+        max_y,
+    })
+}
+
+fn parse_zoom_range(raw: &str) -> Result<ZoomRange, String> {
+    let (lo, hi) = match raw.split_once('-') {
+        Some((a, b)) => (a.trim(), b.trim()),
+        None => (raw.trim(), raw.trim()),
+    };
+    let lo: u32 = lo.parse().map_err(|e| format!("zoom lo: {e}"))?;
+    let hi: u32 = hi.parse().map_err(|e| format!("zoom hi: {e}"))?;
+    if lo > hi {
+        return Err(format!("zoom lo ({lo}) must be <= hi ({hi})"));
+    }
+    Ok(ZoomRange { lo, hi })
+}
+
 #[derive(Debug, Clone, Copy, ValueEnum)]
 pub(crate) enum Mode {
     /// Serve WMS / WMTS / health / metrics. Stateless. Multiple replicas allowed.
@@ -84,6 +141,36 @@ pub(crate) enum Tool {
         /// Print the SQL that would be executed and exit without connecting.
         #[arg(long, default_value_t = false)]
         dry_run: bool,
+    },
+    /// Pre-render a tile pyramid for a layer to a slippy-map directory.
+    ///
+    /// Iterates the chosen TMS over `--bbox` and `--zoom` and writes
+    /// `<out>/<z>/<x>/<y>.png` for each tile. v1 emits PNGs only; MBTiles /
+    /// PMTiles sinks are out of scope and live behind the planned sink ports.
+    SeedTiles {
+        /// Path to the service configuration file.
+        #[arg(long)]
+        config: PathBuf,
+        /// Layer name to render. Must be declared in the config.
+        #[arg(long)]
+        layer: String,
+        /// Tile matrix set id from `tile_matrix_sets:` in the config.
+        #[arg(long)]
+        tms: String,
+        /// Geographic extent to seed, in the TMS CRS, as `minx,miny,maxx,maxy`.
+        #[arg(long, value_parser = parse_bbox)]
+        bbox: BboxArg,
+        /// Inclusive zoom range `z0-z1` or a single `z`. Levels must exist in
+        /// the named TMS.
+        #[arg(long, value_parser = parse_zoom_range)]
+        zoom: ZoomRange,
+        /// Output directory; created if missing.
+        #[arg(long)]
+        out: PathBuf,
+        /// Maximum tiles rendered in parallel. Defaults to half the available
+        /// parallelism (min 1).
+        #[arg(long)]
+        concurrency: Option<usize>,
     },
     /// Inverse of `setup`. Each drop is opt-in.
     Teardown {
