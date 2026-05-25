@@ -57,6 +57,8 @@ mars-source         = { workspace = true }
 mars-source-postgres = { workspace = true }
 mars-source-xyz     = { workspace = true }
 mars-source-cog     = { workspace = true }
+mars-source-mbtiles = { workspace = true }
+mars-source-pmtiles = { workspace = true }
 mars-render         = { workspace = true }
 mars-artifact       = { workspace = true }
 mars-store          = { workspace = true }

@@ -13,6 +13,8 @@ use mars_config::{Config, config_dir};
 use mars_runtime::RasterSourceRegistry;
 use mars_source::RasterSource;
 use mars_source_cog::CogRasterSource;
+use mars_source_mbtiles::MbtilesRasterSource;
+use mars_source_pmtiles::PmtilesRasterSource;
 use mars_source_postgres::{CollectionTopology, ReplicationTopology, SourceCollectionId};
 use mars_source_xyz::XyzRasterSource;
 
@@ -134,6 +136,13 @@ pub(crate) fn validate_change_feed_config(cfg: &Config) -> Result<()> {
 /// * [`mars_config::RasterBackend::Cog`] -> one shared `CogRasterSource` for
 ///   every COG collection (object-store and per-COG TIFF metadata are pooled
 ///   inside the adapter, so a single instance backs the whole config).
+/// * [`mars_config::RasterBackend::Mbtiles`] -> one shared
+///   `MbtilesRasterSource` for every MBTiles collection (SQLite connections
+///   are pooled per locator inside the adapter).
+/// * [`mars_config::RasterBackend::Pmtiles`] -> one shared
+///   `PmtilesRasterSource` for every PMTiles collection (object-store
+///   backends and archive readers are pooled inside the adapter, so a
+///   single instance backs the whole config).
 ///
 /// An empty config (no raster layers) yields an empty registry and zero
 /// adapter allocations.
@@ -141,6 +150,8 @@ pub(crate) fn build_raster_sources(cfg: &Config) -> Result<RasterSourceRegistry>
     let mut out = RasterSourceRegistry::new();
     let mut xyz_source: Option<Arc<dyn RasterSource>> = None;
     let mut cog_source: Option<Arc<dyn RasterSource>> = None;
+    let mut mbtiles_source: Option<Arc<dyn RasterSource>> = None;
+    let mut pmtiles_source: Option<Arc<dyn RasterSource>> = None;
     for layer in &cfg.layers {
         let Some(raster) = layer.raster.as_ref() else {
             continue;
@@ -167,6 +178,23 @@ pub(crate) fn build_raster_sources(cfg: &Config) -> Result<RasterSourceRegistry>
                     let built =
                         Arc::new(CogRasterSource::new(cfg.render.cog_client.allow_http)) as Arc<dyn RasterSource>;
                     cog_source = Some(built.clone());
+                    built
+                }
+            },
+            mars_config::RasterBackend::Mbtiles => match mbtiles_source.as_ref() {
+                Some(existing) => existing.clone(),
+                None => {
+                    let built = Arc::new(MbtilesRasterSource::new()) as Arc<dyn RasterSource>;
+                    mbtiles_source = Some(built.clone());
+                    built
+                }
+            },
+            mars_config::RasterBackend::Pmtiles => match pmtiles_source.as_ref() {
+                Some(existing) => existing.clone(),
+                None => {
+                    let built = Arc::new(PmtilesRasterSource::new(cfg.render.pmtiles_client.allow_http))
+                        as Arc<dyn RasterSource>;
+                    pmtiles_source = Some(built.clone());
                     built
                 }
             },

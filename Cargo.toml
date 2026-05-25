@@ -15,6 +15,8 @@ members = [
     "crates/adapters/mars-config-cue",
     "crates/adapters/mars-style-sld",
     "crates/adapters/mars-source-cog",
+    "crates/adapters/mars-source-mbtiles",
+    "crates/adapters/mars-source-pmtiles",
     "crates/adapters/mars-source-postgres",
     "crates/adapters/mars-source-vectorfile",
     "crates/adapters/mars-source-xyz",
@@ -106,6 +108,8 @@ mars-definition-source = { path = "crates/ports/mars-definition-source" }
 mars-config-cue      = { path = "crates/adapters/mars-config-cue" }
 mars-style-sld       = { path = "crates/adapters/mars-style-sld" }
 mars-source-cog      = { path = "crates/adapters/mars-source-cog" }
+mars-source-mbtiles  = { path = "crates/adapters/mars-source-mbtiles" }
+mars-source-pmtiles  = { path = "crates/adapters/mars-source-pmtiles" }
 mars-source-postgres = { path = "crates/adapters/mars-source-postgres" }
 mars-source-vectorfile = { path = "crates/adapters/mars-source-vectorfile" }
 mars-source-xyz      = { path = "crates/adapters/mars-source-xyz" }
@@ -215,10 +219,13 @@ object_store        = { version = "0.13.2", default-features = false, features =
 parking_lot         = "0.12.5"
 percent-encoding    = "2.3.2"
 pgwire-replication  = "0.3.2"
-# PMTiles v3 writer; default features pull in async / s3 / object_store /
-# brotli / zstd which we don't need for the local-file sink. `write` is the
-# only feature flag the sink touches.
-pmtiles             = { version = "0.23.0", default-features = false, features = ["write"] }
+# PMTiles v3 reader + writer. `write` drives the local-file sink in
+# mars-store-pmtiles; `object-store` drives the range-read raster source in
+# mars-source-pmtiles (over any object_store backend: s3 / gcs / azure /
+# file / http). brotli / zstd remain off — raster pmtiles archives carry
+# self-compressed tile bodies and the source rejects any non-None
+# `tile_compression` up front.
+pmtiles             = { version = "0.23.0", default-features = false, features = ["write", "object-store"] }
 planus              = "1.3.0"
 planus-codegen      = "1.3.0"
 planus-translation  = "1.3.0"

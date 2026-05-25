@@ -383,6 +383,7 @@ dependencies = [
  "compression-codecs",
  "compression-core",
  "pin-project-lite",
+ "tokio",
 ]
 
 [[package]]
@@ -3100,6 +3101,8 @@ dependencies = [
  "mars-runtime",
  "mars-source",
  "mars-source-cog",
+ "mars-source-mbtiles",
+ "mars-source-pmtiles",
  "mars-source-postgres",
  "mars-source-xyz",
  "mars-store",
@@ -3802,6 +3805,37 @@ dependencies = [
  "mars-types",
  "object_store",
  "png",
+ "tempfile",
+ "thiserror 2.0.18",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "mars-source-mbtiles"
+version = "0.0.0-dev"
+dependencies = [
+ "async-trait",
+ "bytes",
+ "mars-source",
+ "mars-types",
+ "parking_lot",
+ "rusqlite",
+ "tempfile",
+ "thiserror 2.0.18",
+ "tokio",
+]
+
+[[package]]
+name = "mars-source-pmtiles"
+version = "0.0.0-dev"
+dependencies = [
+ "async-trait",
+ "bytes",
+ "mars-source",
+ "mars-types",
+ "object_store",
+ "pmtiles",
  "tempfile",
  "thiserror 2.0.18",
  "tokio",
@@ -4957,7 +4991,9 @@ dependencies = [
  "countio",
  "fast_hilbert",
  "flate2",
+ "object_store",
  "thiserror 2.0.18",
+ "tokio",
  "twox-hash",
  "varint-rs",
 ]
