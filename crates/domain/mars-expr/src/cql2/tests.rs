@@ -2,8 +2,8 @@
 
 use crate::cql2::{parse_cql2_json, parse_cql2_text};
 use crate::{
-    CmpOp, Expr, ExprError, GeomExpr, GeometryLit, GeometryRef, Literal, LogicOp, SpatialOp, TemporalLit, TemporalOp,
-    TemporalRef,
+    CmpOp, Expr, ExprError, GeomArg, GeomExpr, GeometryLit, GeometryRef, Literal, LogicOp, SpatialOp, TemporalLit,
+    TemporalOp, TemporalRef,
 };
 
 fn parse(input: &str) -> Expr {
@@ -583,4 +583,113 @@ fn json_rejects_geometry_collection() {
             {"type":"GeometryCollection","coordinates":[]}]}"#,
     );
     assert!(matches!(r, Err(ExprError::Parse(_))));
+}
+
+#[test]
+fn spatial_rhs_geom_from_wkt_call() {
+    let e = parse("S_INTERSECTS(geom, geomFromWkt('POINT(0 0)'))");
+    match e {
+        Expr::SpatialPred {
+            op: SpatialOp::Intersects,
+            lhs: GeometryRef::AttrGeom,
+            rhs: GeomExpr::Call { name, args },
+            distance: None,
+        } => {
+            assert_eq!(name, "geomfromwkt");
+            assert_eq!(args.len(), 1);
+            match &args[0] {
+                GeomArg::Scalar(Expr::Literal(Literal::String(s))) => assert_eq!(s, "POINT(0 0)"),
+                other => panic!("expected scalar string arg, got {other:?}"),
+            }
+        }
+        other => panic!("unexpected ast: {other:?}"),
+    }
+}
+
+#[test]
+fn spatial_rhs_centroid_of_attrgeom() {
+    let e = parse("S_INTERSECTS(geom, centroid(geom))");
+    match e {
+        Expr::SpatialPred {
+            rhs: GeomExpr::Call { name, args },
+            ..
+        } => {
+            assert_eq!(name, "centroid");
+            assert_eq!(args.len(), 1);
+            assert!(matches!(&args[0], GeomArg::Geom(GeomExpr::AttrGeom)));
+        }
+        other => panic!("unexpected ast: {other:?}"),
+    }
+}
+
+#[test]
+fn spatial_rhs_centroid_of_geom_from_wkt() {
+    // nested geom function: centroid(geomFromWkt('POINT(1 2)')).
+    let e = parse("S_WITHIN(geom, centroid(geomFromWkt('POINT(1 2)')))");
+    match e {
+        Expr::SpatialPred {
+            op: SpatialOp::Within,
+            rhs: GeomExpr::Call { name, args },
+            ..
+        } => {
+            assert_eq!(name, "centroid");
+            match &args[0] {
+                GeomArg::Geom(GeomExpr::Call {
+                    name: inner,
+                    args: iargs,
+                }) => {
+                    assert_eq!(inner, "geomfromwkt");
+                    assert!(matches!(&iargs[0], GeomArg::Scalar(Expr::Literal(Literal::String(_)))));
+                }
+                other => panic!("expected nested geom call, got {other:?}"),
+            }
+        }
+        other => panic!("unexpected ast: {other:?}"),
+    }
+}
+
+#[test]
+fn spatial_rhs_dwithin_with_geom_from_wkt() {
+    // distance-bearing op composed with a function-built rhs.
+    let e = parse("S_DWITHIN(geom, geomFromWkt('POINT(10 20)'), 50)");
+    match e {
+        Expr::SpatialPred {
+            op: SpatialOp::DWithin,
+            rhs: GeomExpr::Call { name, .. },
+            distance: Some(d),
+            ..
+        } => {
+            assert_eq!(name, "geomfromwkt");
+            assert_eq!(d.value, 50.0);
+            assert!(d.units.is_empty());
+        }
+        other => panic!("unexpected ast: {other:?}"),
+    }
+}
+
+#[test]
+fn spatial_rhs_unknown_function_rejected() {
+    let r = parse_cql2_text("S_INTERSECTS(geom, mystery('POINT(0 0)'))");
+    assert!(matches!(r, Err(ExprError::Parse(_))));
+}
+
+#[test]
+fn spatial_rhs_geom_from_wkt_wrong_arg_type() {
+    // geomFromWkt expects a string scalar, not a geometry literal.
+    let r = parse_cql2_text("S_INTERSECTS(geom, geomFromWkt(POINT(0 0)))");
+    assert!(matches!(r, Err(ExprError::Parse(_))));
+}
+
+#[test]
+fn native_parser_delegates_geom_call_to_cql2() {
+    // The native mars-expr parser delegates spatial-call syntax to cql2;
+    // verify the same expression round-trips through it.
+    let e = crate::parse("S_INTERSECTS(geom, geomFromWkt('POINT(0 0)'))").expect("native parse");
+    assert!(matches!(
+        e,
+        Expr::SpatialPred {
+            rhs: GeomExpr::Call { .. },
+            ..
+        }
+    ));
 }

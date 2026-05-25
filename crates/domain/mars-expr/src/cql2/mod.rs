@@ -19,8 +19,9 @@
 //! - OGC 17-069r4 (API - Features Part 1)
 
 use crate::{
-    CmpOp, DistanceTerm, Expr, ExprError, GeomExpr, GeometryLit, GeometryRef, Literal, LogicOp, SpatialOp, TemporalLit,
-    TemporalOp, TemporalRef,
+    CmpOp, DistanceTerm, Expr, ExprError, GeomArg, GeomExpr, GeometryLit, GeometryRef, Literal, LogicOp, SpatialOp,
+    TemporalLit, TemporalOp, TemporalRef,
+    functions::{self, GeomArgKind},
 };
 
 mod json;
@@ -363,7 +364,7 @@ impl Parser {
             ));
         }
         self.expect(&Tok::Comma, "',' between spatial args")?;
-        let rhs = self.parse_geometry_literal()?;
+        let rhs = self.parse_geom_expr()?;
         let distance = if op.needs_distance() {
             self.expect(&Tok::Comma, "',' before distance term")?;
             let value = self.parse_signed_number()?;
@@ -380,9 +381,59 @@ impl Parser {
         Ok(Expr::SpatialPred {
             op,
             lhs: GeometryRef::AttrGeom,
-            rhs: GeomExpr::Lit(rhs),
+            rhs,
             distance,
         })
+    }
+
+    // geometry-typed rhs: BBOX/WKT literal, `geom` attribute, or a
+    // GEOM_REGISTRY function call (geomFromWkt/centroid/...). dispatch on
+    // the leading identifier so callers don't need to disambiguate.
+    fn parse_geom_expr(&mut self) -> Result<GeomExpr, ExprError> {
+        self.enter()?;
+        let r = self.parse_geom_expr_inner();
+        self.leave();
+        r
+    }
+
+    fn parse_geom_expr_inner(&mut self) -> Result<GeomExpr, ExprError> {
+        let pos = self.pos();
+        let name = match self.peek().cloned() {
+            Some(Tok::Ident(n)) => n,
+            _ => return Err(parse_err(pos, "expected geometry expression")),
+        };
+        let upper = name.to_ascii_uppercase();
+        if upper == "BBOX" || is_wkt_keyword(&upper) {
+            return self.parse_geometry_literal().map(GeomExpr::Lit);
+        }
+        if name.eq_ignore_ascii_case("geom") {
+            self.bump();
+            return Ok(GeomExpr::AttrGeom);
+        }
+        if let Some(desc) = functions::lookup_geom(&name) {
+            self.bump();
+            self.expect(&Tok::LParen, "'(' after geometry function")?;
+            let mut args = Vec::with_capacity(desc.args.len());
+            for (i, kind) in desc.args.iter().enumerate() {
+                if i > 0 {
+                    self.expect(&Tok::Comma, "',' between geometry-function args")?;
+                }
+                let a = match kind {
+                    GeomArgKind::Geom => GeomArg::Geom(self.parse_geom_expr()?),
+                    GeomArgKind::String => GeomArg::Scalar(Expr::Literal(self.parse_literal()?)),
+                };
+                args.push(a);
+            }
+            self.expect(&Tok::RParen, "')' to close geometry function")?;
+            return Ok(GeomExpr::Call {
+                name: name.to_ascii_lowercase(),
+                args,
+            });
+        }
+        Err(parse_err(
+            pos,
+            "expected BBOX, WKT, `geom`, or geometry function (geomFromWkt/centroid/...)",
+        ))
     }
 
     fn parse_geometry_literal(&mut self) -> Result<GeometryLit, ExprError> {
