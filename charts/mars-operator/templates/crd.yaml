@@ -869,6 +869,21 @@ spec:
                           minus a 256 MiB reservation. Outside a cgroup the fallback is 512 MiB.
                         nullable: true
                         type: string
+                      pmtiles_client:
+                        default:
+                          allow_http: false
+                        description: |-
+                          Object-store client knobs for PMTiles raster sources. One adapter is
+                          shared across every PMTiles-backed raster collection in the process.
+                        properties:
+                          allow_http:
+                            default: false
+                            description: |-
+                              Allow plain `http://` PMTiles locators (no TLS). Defaults to false;
+                              only set to true if the operator explicitly intends to fetch tiles
+                              over an unencrypted channel.
+                            type: boolean
+                        type: object
                       render_pool_size:
                         default: 0
                         description: |-
