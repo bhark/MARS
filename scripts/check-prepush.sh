@@ -11,6 +11,7 @@
 #   - CRD drift (operator)
 #   - ClusterRole drift (operator)
 #   - cue schema lockstep (mars-config <-> mars-schema)
+#   - rustdoc broken-intra-doc-links (cold: ~2m, warm: subsecond)
 #
 # clippy / cargo-deny / tests / parity / e2e are deliberately omitted: they
 # are either too slow to gate every push (clippy, tests) or covered by the
@@ -102,6 +103,9 @@ run_gate "no mars_config::load callers"       ./scripts/check-no-yaml-load.sh
 run_gate "CRD drift"                          drift_check "operator CRDs"        ./scripts/generate-crd.sh
 run_gate "ClusterRole drift"                  drift_check "operator ClusterRole" ./scripts/generate-clusterrole.sh
 run_gate "cue schema lockstep"                ./scripts/check-cue-schema.sh
+run_gate "rustdoc broken-intra-doc-links" \
+    env RUSTDOCFLAGS="-D rustdoc::broken-intra-doc-links" \
+    cargo doc --no-deps --document-private-items --workspace --locked
 
 echo
 if (( failed != 0 )); then
