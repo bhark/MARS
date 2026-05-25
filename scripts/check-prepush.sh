@@ -12,11 +12,13 @@
 #   - ClusterRole drift (operator)
 #   - cue schema lockstep (mars-config <-> mars-schema)
 #   - rustdoc broken-intra-doc-links (cold: ~2m, warm: subsecond)
+#   - cargo clippy --workspace -D warnings (cold: minutes, warm: ~10s)
+#   - cargo clippy on tests/parity (warm: ~2s)
 #
-# clippy / cargo-deny / tests / parity / e2e are deliberately omitted: they
-# are either too slow to gate every push (clippy, tests) or covered by the
-# dedicated `scripts/check-deps.sh` gate (cargo-deny). run those before
-# pushing dep / lockfile / cross-crate changes.
+# cargo-deny / tests / parity / e2e are deliberately omitted: they are
+# either too slow to gate every push (tests) or covered by the dedicated
+# `scripts/check-deps.sh` gate (cargo-deny). run those before pushing
+# dep / lockfile / cross-crate changes.
 #
 # generator-style gates (CRD, ClusterRole, cue baseline) regenerate into the
 # working tree. to avoid clobbering an in-progress edit, we snapshot the
@@ -106,6 +108,10 @@ run_gate "cue schema lockstep"                ./scripts/check-cue-schema.sh
 run_gate "rustdoc broken-intra-doc-links" \
     env RUSTDOCFLAGS="-D rustdoc::broken-intra-doc-links" \
     cargo doc --no-deps --document-private-items --workspace --locked
+run_gate "cargo clippy (workspace)" \
+    cargo clippy --workspace --all-targets --features integration --locked -- -D warnings
+run_gate "cargo clippy (tests/parity)" \
+    cargo clippy --manifest-path tests/parity/Cargo.toml --all-targets --locked -- -D warnings
 
 echo
 if (( failed != 0 )); then
