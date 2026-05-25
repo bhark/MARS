@@ -11,7 +11,7 @@
           <Name>tagged</Name>
           <Filter>
             <ogc:PropertyIsEqualTo>
-              <ogc:Function name="interpolateColor">
+              <ogc:Function name="geomFromWkt">
                 <ogc:PropertyName>category</ogc:PropertyName>
               </ogc:Function>
               <ogc:Literal>foo</ogc:Literal>

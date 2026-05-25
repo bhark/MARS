@@ -176,7 +176,7 @@ fn unsupported_function_fails_binary() {
     );
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(
-        stderr.contains("interpolateColor") || stderr.contains("unsupported ogc:Function"),
+        stderr.contains("geomFromWkt") || stderr.contains("unsupported ogc:Function"),
         "expected typed UnsupportedFunction error in stderr; got:\n{stderr}",
     );
 }
