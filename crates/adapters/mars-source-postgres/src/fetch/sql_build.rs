@@ -1,8 +1,9 @@
 use mars_source::{BucketProjection, DimensionSpec, FeatureIdKind, SourceBinding, SourceError};
+use mars_types::Bbox;
 use tokio_postgres::types::{ToSql, Type};
 
 use crate::SqlParam;
-use crate::lower::lower_to_sql;
+use crate::lower::{lower_to_sql, parse_epsg_srid};
 use crate::quote::{quote_ident, render_from_target};
 
 pub(super) fn build_feature_ids_only_query(binding: &SourceBinding) -> Result<(String, Vec<SqlParam>), SourceError> {
@@ -21,11 +22,21 @@ pub(super) fn build_feature_ids_only_query(binding: &SourceBinding) -> Result<(S
 }
 
 /// `SELECT id, ST_AsBinary(geom), attrs..., dim_buckets... FROM s.t WHERE
-/// geom IS NOT NULL` -- no spatial filter, no ORDER BY. Used by snapshot
-/// bootstrap. NULL geoms are filtered server-side: ST_AsBinary(NULL)
-/// decodes as a NULL bytea which the non-Option Vec<u8> decoder cannot
-/// represent, and a row with no geometry has nothing to render anyway.
-pub(crate) fn build_full_table_query(binding: &SourceBinding) -> Result<(String, Vec<SqlParam>), SourceError> {
+/// geom IS NOT NULL [AND ST_Intersects(geom, ST_MakeEnvelope(...))] [AND
+/// <binding filter>]` -- no ORDER BY. Used by snapshot bootstrap. NULL
+/// geoms are filtered server-side: ST_AsBinary(NULL) decodes as a NULL
+/// bytea which the non-Option Vec<u8> decoder cannot represent, and a row
+/// with no geometry has nothing to render anyway.
+///
+/// When `bbox` is `Some`, it is interpreted as being in the binding's
+/// source CRS (the port contract) and ANDed onto the WHERE as a fast-path
+/// `ST_Intersects` against an envelope at the column SRID -- no
+/// reprojection needed at predicate time so postgis can use the GiST
+/// index directly.
+pub(crate) fn build_full_table_query(
+    binding: &SourceBinding,
+    bbox: Option<&Bbox>,
+) -> Result<(String, Vec<SqlParam>), SourceError> {
     let from_q = render_from_target(&binding.from)?;
     let id_q = quote_ident(&binding.id_field)?;
     let geom_q = quote_ident(&binding.geometry_field)?;
@@ -39,6 +50,16 @@ pub(crate) fn build_full_table_query(binding: &SourceBinding) -> Result<(String,
     append_dim_select(&mut select, &binding.dimensions)?;
     let mut sql = format!("SELECT {select} FROM {from_q} WHERE {geom_q} IS NOT NULL");
     let mut params: Vec<SqlParam> = Vec::new();
+    if let Some(bb) = bbox {
+        let srid = parse_epsg_srid(binding.crs.as_str())?;
+        params.push(SqlParam::Float(bb.min_x));
+        params.push(SqlParam::Float(bb.min_y));
+        params.push(SqlParam::Float(bb.max_x));
+        params.push(SqlParam::Float(bb.max_y));
+        sql.push_str(&format!(
+            " AND ST_Intersects({geom_q}, ST_MakeEnvelope($1, $2, $3, $4, {srid}))"
+        ));
+    }
     append_binding_filter(&mut sql, &mut params, binding, 0)?;
     Ok((sql, params))
 }

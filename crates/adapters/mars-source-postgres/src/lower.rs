@@ -387,7 +387,7 @@ fn is_geographic_srid(srid: i32) -> bool {
 /// parse an `EPSG:NNNN` (or bare numeric) authority code to an SRID. anything
 /// else is rejected so the lowering never silently swallows an unsupported
 /// CRS.
-fn parse_epsg_srid(code: &str) -> Result<i32, SourceError> {
+pub(crate) fn parse_epsg_srid(code: &str) -> Result<i32, SourceError> {
     let trimmed = code.trim();
     let digits = trimmed
         .strip_prefix("EPSG:")

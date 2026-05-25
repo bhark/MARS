@@ -7,6 +7,7 @@ use deadpool_postgres::Pool;
 use futures_core::stream::BoxStream;
 use futures_util::StreamExt;
 use mars_source::{FeatureId, FeatureIdKind, RowBytes, SourceBinding, SourceError};
+use mars_types::Bbox;
 use tokio_postgres::types::ToSql;
 
 mod decode;
@@ -33,10 +34,11 @@ const PG_ID_BATCH: usize = 16_384;
 pub(crate) async fn stream_rows(
     pool: Pool,
     binding: SourceBinding,
+    bbox: Option<Bbox>,
 ) -> Result<BoxStream<'static, Result<RowBytes, SourceError>>, SourceError> {
     // build the SQL up front so we surface bad identifiers as InvalidBinding /
     // backend errors before the producer task is spawned.
-    let (sql, params) = build_full_table_query(&binding)?;
+    let (sql, params) = build_full_table_query(&binding, bbox.as_ref())?;
 
     // bounded channel so a slow consumer back-pressures the producer rather
     // than letting an unbounded queue grow during a 50M-row bootstrap.

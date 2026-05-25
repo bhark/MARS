@@ -299,10 +299,10 @@ impl Source for PgSource {
         binding: &'a SourceBinding,
         bbox: Option<mars_types::Bbox>,
     ) -> Result<BoxStream<'a, Result<RowBytes, SourceError>>, SourceError> {
-        // postgis bbox push-down would lower to st_intersects + st_makeenvelope;
-        // accept-and-ignore until a caller needs it.
-        let _ = bbox;
-        fetch::stream_rows(self.pool_for(binding)?, binding.clone()).await
+        // pushed down server-side as ST_Intersects + ST_MakeEnvelope at the
+        // column SRID; postgis can use the GiST index without reprojecting
+        // every row at predicate time.
+        fetch::stream_rows(self.pool_for(binding)?, binding.clone(), bbox).await
     }
 
     async fn stream_rows_by_id<'a>(
