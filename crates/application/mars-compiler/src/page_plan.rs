@@ -10,7 +10,7 @@
 //! single `REPEATABLE READ` snapshot, so the row set is identical
 //! between the planner and the renderer.
 //!
-//! Memory: each [`PlanRow`] is fixed-size; pass-1 footprint is bounded by
+//! Memory: each `PlanRow` is fixed-size; pass-1 footprint is bounded by
 //! `row_count * size_of::<PlanRow>()`. The caller passes a hard plan
 //! budget; crossing it yields [`crate::CompilerError::BootstrapPlanTooLarge`]
 //! before the planner allocates beyond it.

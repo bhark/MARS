@@ -24,7 +24,7 @@ pub(crate) struct Skeleton {
     pub(crate) layers: Vec<LayerSkeleton>,
     pub(crate) styles: Vec<StyleDef>,
     /// mapfile-level SYMBOL definitions keyed by name. consumed by STYLE
-    /// blocks via STYLE.SYMBOL "<name>"; not emitted into YAML directly -
+    /// blocks via `STYLE.SYMBOL "<name>"`; not emitted into YAML directly -
     /// each STYLE that uses a symbol carries the resolved marker/fill on
     /// its `StyleDef`.
     pub(crate) symbols: HashMap<String, SymbolDef>,

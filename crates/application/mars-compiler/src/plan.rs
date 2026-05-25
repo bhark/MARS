@@ -13,14 +13,14 @@
 //! decides what set of (binding, level) slices the snapshot has to emit.
 //!
 //! split into focused submodules:
-//! - [`types`] holds the plain plan shapes ([`BindingPlan`], [`LayerPlan`], ...)
-//! - [`error`] holds [`PlanError`]
-//! - [`binding`] resolves config bindings to (locator, id) and lowers
+//! - `types` holds the plain plan shapes ([`BindingPlan`], [`LayerPlan`], ...)
+//! - `error` holds [`PlanError`]
+//! - `binding` resolves config bindings to (locator, id) and lowers
 //!   per-level decimation
-//! - [`layer`] parses class `when:`, label `text:`, and resolves label style
+//! - `layer` parses class `when:`, label `text:`, and resolves label style
 //!   refs
-//! - [`dedup`] enforces shape consistency across shared bindings / layers
-//! - [`build`] is the orchestrator that walks the [`mars_config::Config`]
+//! - `dedup` enforces shape consistency across shared bindings / layers
+//! - `build` is the orchestrator that walks the [`mars_config::Config`]
 
 mod binding;
 mod build;

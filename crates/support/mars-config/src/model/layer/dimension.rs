@@ -61,7 +61,7 @@ impl LayerDimension {
         }
     }
 
-    /// resolved unit string, applying [`Self::default_unit`] when the
+    /// resolved unit string, applying `Self::default_unit` when the
     /// config leaves `unit` unset.
     #[must_use]
     pub fn resolved_unit(&self) -> String {

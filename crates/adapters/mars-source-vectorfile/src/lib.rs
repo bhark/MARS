@@ -3,7 +3,7 @@
 //! Pulls vector-file payloads (FlatGeobuf, GeoJSON, zipped Shapefile,
 //! GeoPackage, GeoParquet) from any object_store scheme (`s3://`, `gs://`,
 //! `file://`, `https://`), caches them on disk keyed by `(uri, etag)`,
-//! decodes them through a pluggable [`decoder`] registry, and reprojects
+//! decodes them through a pluggable `decoder` registry, and reprojects
 //! every row's geometry from the per-binding `source_crs` to the
 //! configured `Source.native_crs`.
 //!
@@ -29,7 +29,7 @@
 //! file:///var/data/buildings.geojson#format=geo_json&source_crs=EPSG:25832
 //! ```
 //!
-//! See [`fragment`] for the parser. The composition layer that builds
+//! See `fragment` for the parser. The composition layer that builds
 //! `SourceBinding` from the typed `mars_config::SourceBinding` formats
 //! the fragment to match.
 

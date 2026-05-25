@@ -25,7 +25,7 @@ pub(super) fn build_feature_ids_only_query(binding: &SourceBinding) -> Result<(S
 /// geom IS NOT NULL [AND ST_Intersects(geom, ST_MakeEnvelope(...))] [AND
 /// <binding filter>]` -- no ORDER BY. Used by snapshot bootstrap. NULL
 /// geoms are filtered server-side: ST_AsBinary(NULL) decodes as a NULL
-/// bytea which the non-Option Vec<u8> decoder cannot represent, and a row
+/// bytea which the non-Option `Vec<u8>` decoder cannot represent, and a row
 /// with no geometry has nothing to render anyway.
 ///
 /// When `bbox` is `Some`, it is interpreted as being in the binding's

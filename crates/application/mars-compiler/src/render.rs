@@ -1,18 +1,18 @@
 //! Render module: turns source rows into page artifacts and class / label
 //! sidecars. Composed of focused submodules that share a small substrate
-//! (the row primitive [`KeyedRow`] and the cycle output [`RebuildOutcome`]
+//! (the row primitive `KeyedRow` and the cycle output [`RebuildOutcome`]
 //! / [`BindingOutput`]):
 //!
-//! - [`pass2`] streams the bound table once per binding and buckets rows
+//! - `pass2` streams the bound table once per binding and buckets rows
 //!   into the planned (level, page_id) targets (bootstrap + truncate).
-//! - [`incremental`] runs the per-binding dirty-set rebuild path and
+//! - `incremental` runs the per-binding dirty-set rebuild path and
 //!   dispatches truncate vs. incremental on each cycle.
-//! - [`rebalance`] applies Split / Merge ops by re-fetching affected
+//! - `rebalance` applies Split / Merge ops by re-fetching affected
 //!   features through the page-membership sidecar.
-//! - [`flush`] encodes page artifacts + class / label sidecars and is
+//! - `flush` encodes page artifacts + class / label sidecars and is
 //!   shared by every entry point.
-//! - [`keyed_row`] owns the shared row primitive and hydration helpers.
-//! - [`metadata`] owns the small pure helpers (level metadata recompute,
+//! - `keyed_row` owns the shared row primitive and hydration helpers.
+//! - `metadata` owns the small pure helpers (level metadata recompute,
 //!   sidecar object-key, attr-value bridge).
 
 mod flush;

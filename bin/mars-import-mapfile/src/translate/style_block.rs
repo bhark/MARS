@@ -40,7 +40,7 @@ pub(crate) struct StyleBlock {
     pub(crate) width: Option<f32>,
     pub(crate) outlinewidth: Option<f32>,
     pub(crate) pattern: Option<Vec<f32>>,
-    /// STYLE.SYMBOL "<name>" - resolved against Skeleton::symbols at emit
+    /// `STYLE.SYMBOL "<name>"` - resolved against Skeleton::symbols at emit
     /// time to decide marker:/fill: { kind: hatch, ... } shape.
     pub(crate) symbol: Option<String>,
     /// STYLE.ANGLE - hatch angle override or marker rotation.
@@ -60,18 +60,18 @@ pub(crate) struct StyleBlock {
     /// mapserver passes (offset_px, -99) for parallel double-strokes; we
     /// honour the first arg as the perpendicular offset.
     pub(crate) offset_px: Option<f32>,
-    /// STYLE.GAP <px> + STYLE.INITIALGAP <px> -> stamped marker along path.
+    /// `STYLE.GAP <px>` + `STYLE.INITIALGAP <px>` -> stamped marker along path.
     pub(crate) gap_px: Option<f32>,
     pub(crate) initial_gap_px: Option<f32>,
     /// STYLE.LINEJOIN -> mars stroke_linejoin wire value.
     pub(crate) linejoin: Option<&'static str>,
     /// STYLE.LINECAP -> mars stroke_linecap wire value.
     pub(crate) linecap: Option<&'static str>,
-    /// STYLE.GEOMTRANSFORM "<variant>" -> mars geom_transform wire value.
+    /// `STYLE.GEOMTRANSFORM "<variant>"` -> mars geom_transform wire value.
     /// Carries the lowercase wire string ("start" | "end" | "vertices") so
     /// emission stays stringly-typed alongside `linejoin`.
     pub(crate) geom_transform: Option<&'static str>,
-    /// STYLE.MINFEATURESIZE <px> -> mars min_feature_size_px wire value.
+    /// `STYLE.MINFEATURESIZE <px>` -> mars min_feature_size_px wire value.
     pub(crate) min_feature_size_px: Option<f32>,
     /// Recognised-but-not-implemented STYLE directive names. Aggregated at
     /// resolve time so the parser stays a pure data sink; `emit_layer` fires

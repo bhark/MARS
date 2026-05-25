@@ -158,7 +158,7 @@ impl Compiler {
     /// [`crate::render::execute_rebalance`]. No-op when the manifest is
     /// already balanced. Acquires the leader lock; intended for operator-
     /// driven invocation. The periodic dispatch in [`Self::run`] calls
-    /// [`Self::rebalance_locked`] directly because it already holds the lock.
+    /// `Self::rebalance_locked` directly because it already holds the lock.
     pub async fn run_rebalance_once(&self) -> Result<u64, CompilerError> {
         let _guard = self.acquire_leader().await?;
         self.rebalance_locked().await

@@ -115,7 +115,7 @@ pub struct Deployment {
 ///
 /// Total partition: every [`Config`] field is sourced from exactly one of
 /// `def` or `dep`, with one cross-side merge - the reprojection allowlist
-/// is intersected ([`intersect_reprojection`]).
+/// is intersected (`intersect_reprojection`).
 #[must_use]
 pub fn compose(def: RenderDefinition, dep: Deployment) -> Config {
     Config {

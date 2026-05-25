@@ -80,7 +80,7 @@ pub struct ArtifactStore {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum StoreCompatibility {
-    /// Garage (https://garagehq.deuxfleurs.fr/) does not implement
+    /// Garage (<https://garagehq.deuxfleurs.fr/>) does not implement
     /// `If-Match` / `If-None-Match` conditional headers. Requires
     /// `allow_http`, `conditional_put: disabled`, and
     /// `allow_non_atomic_publish` to interoperate.

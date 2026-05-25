@@ -63,7 +63,7 @@ pub(crate) fn collect_image_refs(cfg: &Config) -> Vec<String> {
 }
 
 /// Read every named bitmap from `images_dir` and assemble an
-/// [`ImageResource`](mars_artifact::ImageResource) section payload. When
+/// [`ImageResource`] section payload. When
 /// `refs` is empty the caller
 /// should skip publishing an image artifact; this helper still returns an
 /// empty section so the writer remains uniform.

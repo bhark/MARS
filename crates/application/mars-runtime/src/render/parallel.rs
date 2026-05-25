@@ -5,7 +5,7 @@
 //! step out across rayon workers: each layer is painted to its own
 //! transparent pixmap in parallel, then the renderer's `composite` primitive
 //! merges them in plan order onto a background-filled canvas. the single-
-//! layer fast path stays on [`paint::paint_and_encode_on_pool`].
+//! layer fast path stays on [`super::paint::paint_and_encode_on_pool`].
 //!
 //! correctness invariants:
 //! - composite preserves layer order (z-stacking) regardless of which worker
@@ -26,7 +26,7 @@ use crate::{Deps, RuntimeError};
 /// dispatch per-layer paint + composite + encode to the rayon paint pool and
 /// await the result via a oneshot. `layers` carries one op stream per logical
 /// layer (geometry layers first, label overlay last when present). a single-
-/// layer caller is expected to use [`paint::paint_and_encode_on_pool`]
+/// layer caller is expected to use [`super::paint::paint_and_encode_on_pool`]
 /// instead; this entry asserts `layers.len() >= 2` so the cost of the
 /// composite hop is only paid when parallelism can recoup it.
 pub(crate) async fn paint_layers_and_encode_on_pool(
