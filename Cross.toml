@@ -1,0 +1,16 @@
+# cross-rs configuration. consumed by `cross build` invocations in
+# .github/workflows/release.yml for the linux-musl targets. proj-sys vendors
+# PROJ via its embedded cmake build, which needs a c++ toolchain plus the
+# sqlite3 headers (libsqlite3-sys is bundled via the rusqlite stack, but
+# proj-sys's cmake script still probes for sqlite headers at configure time).
+[target.x86_64-unknown-linux-musl]
+pre-build = [
+    "apt-get update -qq",
+    "apt-get install -y -qq cmake pkg-config libsqlite3-dev",
+]
+
+[target.aarch64-unknown-linux-musl]
+pre-build = [
+    "apt-get update -qq",
+    "apt-get install -y -qq cmake pkg-config libsqlite3-dev",
+]

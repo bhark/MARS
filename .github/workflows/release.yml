@@ -30,7 +30,7 @@ jobs:
     steps:
       - id: set
         run: |
-          echo 'targets=[{"target":"x86_64-unknown-linux-gnu","runner":"ubuntu-22.04","os":"linux"},{"target":"aarch64-unknown-linux-gnu","runner":"ubuntu-22.04-arm","os":"linux"},{"target":"x86_64-apple-darwin","runner":"macos-13","os":"macos"},{"target":"aarch64-apple-darwin","runner":"macos-14","os":"macos"}]' >> "$GITHUB_OUTPUT"
+          echo 'targets=[{"target":"x86_64-unknown-linux-gnu","runner":"ubuntu-22.04","os":"linux"},{"target":"aarch64-unknown-linux-gnu","runner":"ubuntu-22.04-arm","os":"linux"},{"target":"x86_64-unknown-linux-musl","runner":"ubuntu-22.04","os":"linux-musl"},{"target":"aarch64-unknown-linux-musl","runner":"ubuntu-22.04-arm","os":"linux-musl"},{"target":"x86_64-apple-darwin","runner":"macos-13","os":"macos"},{"target":"aarch64-apple-darwin","runner":"macos-14","os":"macos"}]' >> "$GITHUB_OUTPUT"
 
   # build the release binaries up front, exactly once, and upload them as
   # an artifact. downstream jobs (verify-e2e, binary, container) pull from
@@ -65,6 +65,11 @@ jobs:
       - uses: taiki-e/install-action@f48d2f8ba2b452934c948b7be1a768079c3632ff # v2.79.6
         with:
           tool: cargo-edit
+      - name: install cross (linux-musl)
+        if: matrix.os == 'linux-musl'
+        uses: taiki-e/install-action@f48d2f8ba2b452934c948b7be1a768079c3632ff # v2.79.6
+        with:
+          tool: cross
       - name: patch versions to tag
         env:
           REF_NAME: ${{ github.ref_name }}
@@ -74,8 +79,14 @@ jobs:
           cargo set-version --workspace "$VER"
           VER="$VER" yq -i '.version = strenv(VER) | .appVersion = strenv(VER)' charts/mars-operator/Chart.yaml
       - name: build release binaries
+        if: matrix.os != 'linux-musl'
         run: |
           cargo build --release --locked --target ${{ matrix.target }} \
+            -p mars -p mars-compile -p mars-import-mapfile -p mars-operator
+      - name: build release binaries (musl via cross)
+        if: matrix.os == 'linux-musl'
+        run: |
+          cross build --release --locked --target ${{ matrix.target }} \
             -p mars -p mars-compile -p mars-import-mapfile -p mars-operator
       - name: stage binaries for upload
         run: |

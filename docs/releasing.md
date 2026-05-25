@@ -7,12 +7,18 @@ release tarballs and container images for the targets enumerated in the
 
 ## Supported binary targets
 
-| Target                          | Runner          | libc / runtime |
-| ------------------------------- | --------------- | -------------- |
-| `x86_64-unknown-linux-gnu`      | `ubuntu-22.04`  | glibc 2.35     |
-| `aarch64-unknown-linux-gnu`     | `ubuntu-22.04-arm` | glibc 2.35  |
-| `x86_64-apple-darwin`           | `macos-13`      | system libc    |
-| `aarch64-apple-darwin`          | `macos-14`      | system libc    |
+| Target                          | Runner             | libc / runtime |
+| ------------------------------- | ------------------ | -------------- |
+| `x86_64-unknown-linux-gnu`      | `ubuntu-22.04`     | glibc 2.35     |
+| `aarch64-unknown-linux-gnu`     | `ubuntu-22.04-arm` | glibc 2.35     |
+| `x86_64-unknown-linux-musl`     | `ubuntu-22.04`     | musl (static)  |
+| `aarch64-unknown-linux-musl`    | `ubuntu-22.04-arm` | musl (static)  |
+| `x86_64-apple-darwin`           | `macos-13`         | system libc    |
+| `aarch64-apple-darwin`          | `macos-14`         | system libc    |
+
+The musl tarballs are statically linked and have no libc dependency at all;
+they run on any modern x86_64 / aarch64 Linux kernel regardless of the host
+distribution (alpine, distroless static, scratch, etc).
 
 The Linux GNU tarballs are built on `ubuntu-22.04` so glibc stays at 2.35,
 which is forward-compatible with the distroless `cc-debian12` runtime images
@@ -36,7 +42,12 @@ provisioned for the project; tracked as a v1.x follow-up.
 
 ## PROJ C library
 
-Linux GNU builds vendor PROJ via `proj-sys`' embedded cmake build, so the
-resulting binaries don't need PROJ on the host. macOS builds link against
-the homebrew `proj` formula installed in the build job; downstream users
-will need `brew install proj` on the same major version on their machines.
+Linux GNU and Linux musl builds vendor PROJ via `proj-sys`' embedded cmake
+build, so the resulting binaries don't need PROJ on the host. The musl
+builds use [`cross`](https://github.com/cross-rs/cross) so the C++ toolchain
+that PROJ's cmake build needs is available against musl libc; the cmake
+configure step is set up in `Cross.toml` (`pre-build`).
+
+macOS builds link against the homebrew `proj` formula installed in the
+build job; downstream users will need `brew install proj` on the same major
+version on their machines.
