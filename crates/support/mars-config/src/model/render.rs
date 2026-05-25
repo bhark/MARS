@@ -70,6 +70,10 @@ pub struct Render {
     /// shared across every COG-backed raster collection in the process.
     #[serde(default)]
     pub cog_client: CogClient,
+    /// Object-store client knobs for PMTiles raster sources. One adapter is
+    /// shared across every PMTiles-backed raster collection in the process.
+    #[serde(default)]
+    pub pmtiles_client: PmtilesClient,
 }
 
 /// HTTP client configuration for the XYZ raster source adapter. The adapter
@@ -129,6 +133,20 @@ pub struct CogClient {
     pub allow_http: bool,
 }
 
+/// Configuration knobs for the PMTiles raster source adapter. Mirrors the
+/// `cog_client` shape — PMTiles locators are usually `s3://` / `gs://` /
+/// `https://` and need no extra knobs; this struct exists to surface the
+/// `allow_http` opt-in for plain `http://` upstreams.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct PmtilesClient {
+    /// Allow plain `http://` PMTiles locators (no TLS). Defaults to false;
+    /// only set to true if the operator explicitly intends to fetch tiles
+    /// over an unencrypted channel.
+    #[serde(default)]
+    pub allow_http: bool,
+}
+
 impl Default for Render {
     fn default() -> Self {
         Self {
@@ -140,6 +158,7 @@ impl Default for Render {
             encode_pool_size: 0,
             xyz_client: XyzClient::default(),
             cog_client: CogClient::default(),
+            pmtiles_client: PmtilesClient::default(),
         }
     }
 }

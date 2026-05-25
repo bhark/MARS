@@ -431,6 +431,23 @@ package mars_schema_generated
 		...
 	}
 
+	// Configuration knobs for the PMTiles raster source adapter.
+	// Mirrors the
+	// `cog_client` shape — PMTiles locators are usually `s3://` /
+	// `gs://` /
+	// `https://` and need no extra knobs; this struct exists to
+	// surface the
+	// `allow_http` opt-in for plain `http://` upstreams.
+	#PmtilesClient: {
+		// Allow plain `http://` PMTiles locators (no TLS). Defaults to
+		// false;
+		// only set to true if the operator explicitly intends to fetch
+		// tiles
+		// over an unencrypted channel.
+		allow_http?: bool
+		...
+	}
+
 	// PostGIS-backed source configuration.
 	#PostgisBackend: {
 		// Optional catalog-provisioning surface consumed by `mars setup`
@@ -515,6 +532,12 @@ package mars_schema_generated
 		// minus a 256 MiB reservation. Outside a cgroup the fallback is
 		// 512 MiB.
 		pixel_budget?: null | string
+
+		// Object-store client knobs for PMTiles raster sources. One
+		// adapter is
+		// shared across every PMTiles-backed raster collection in the
+		// process.
+		pmtiles_client?: #PmtilesClient
 
 		// CPU thread pool size for paint. Runs on a dedicated rayon pool
 		// so the

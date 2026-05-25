@@ -1126,7 +1126,7 @@ import "list"
 	// in `crates/adapters/`. The wire form is a lowercase string so
 	// YAML
 	// reads naturally (`backend: cog`).
-	#RasterBackend: matchN(1, ["xyz", "cog"])
+	#RasterBackend: matchN(1, ["xyz", "cog", "mbtiles", "pmtiles"])
 
 	// Raster layer body. Carries the tile source binding plus
 	// per-layer
@@ -1160,9 +1160,11 @@ import "list"
 		collection!: #SourceCollectionId
 
 		// Opaque backend locator. Format depends on `backend`:
-		// XYZ takes a slippy-map URL template (`{z}/{x}/{y}`); COG takes
-		// an
-		// object-store URI (`s3://`, `gs://`, `file://`, `https://`).
+		// XYZ takes a slippy-map URL template (`{z}/{x}/{y}`); COG and
+		// PMTiles
+		// take an object-store URI (`s3://`, `gs://`, `file://`,
+		// `https://`);
+		// MBTiles takes a `file://` URI to a local `.mbtiles` archive.
 		locator!: string
 
 		// Inclusive maximum zoom level the source publishes.

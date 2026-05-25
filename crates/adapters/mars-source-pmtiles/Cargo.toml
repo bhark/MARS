@@ -1,0 +1,29 @@
+[package]
+name        = "mars-source-pmtiles"
+version.workspace      = true
+edition.workspace      = true
+license.workspace      = true
+repository.workspace   = true
+authors.workspace      = true
+publish.workspace      = true
+rust-version.workspace = true
+description = "PMTiles v3 raster source adapter for mars-source. Range-reads tiles from any object_store backend (S3 / GCS / Azure / file / HTTP) via the pmtiles crate's async reader."
+
+[lints]
+workspace = true
+
+[dependencies]
+mars-source = { workspace = true }
+mars-types  = { workspace = true }
+
+async-trait  = { workspace = true }
+bytes        = { workspace = true }
+object_store = { workspace = true }
+pmtiles      = { workspace = true }
+thiserror    = { workspace = true }
+tokio        = { workspace = true }
+tracing      = { workspace = true }
+
+[dev-dependencies]
+tokio    = { workspace = true, features = ["macros", "rt-multi-thread"] }
+tempfile = { workspace = true }
