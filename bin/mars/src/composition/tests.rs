@@ -23,6 +23,7 @@ fn cfg_with_layers(layers: Vec<Layer>) -> Config {
                     kind: "pgoutput".into(),
                     publication: Some("pub".into()),
                     slot: Some("slot".into()),
+                    max_slot_wal_keep: None,
                     poll_interval: None,
                 }),
                 pool: Default::default(),

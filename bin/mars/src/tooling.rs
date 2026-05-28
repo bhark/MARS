@@ -185,6 +185,11 @@ pub(crate) async fn setup(config: &Path, admin_dsn: &str, runtime_password: Stri
             println!("{stmt}");
         }
         println!("{}", mars_source_postgres::bootstrap::render_slot_creation(&plan));
+        // wal retention guard; superuser-only ALTER SYSTEM, hence printed as a
+        // recommendation alongside the slot.
+        for stmt in mars_source_postgres::bootstrap::render_wal_keep_guard(&plan) {
+            println!("{stmt}");
+        }
         return Ok(());
     }
     tracing::info!(
@@ -268,12 +273,14 @@ fn build_bootstrap_plan(
         .slot
         .clone()
         .ok_or_else(|| anyhow!("sources[].change_feed.slot is required for bootstrap"))?;
+    let max_slot_wal_keep_bytes = cf.max_slot_wal_keep_bytes().context("change_feed.max_slot_wal_keep")?;
     Ok(mars_source_postgres::bootstrap::BootstrapPlan {
         role: bs.role.clone(),
         runtime_password,
         publication,
         slot,
         schemas: bs.schemas.clone(),
+        max_slot_wal_keep_bytes,
     })
 }
 

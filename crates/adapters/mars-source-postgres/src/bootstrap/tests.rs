@@ -9,6 +9,7 @@ fn plan() -> BootstrapPlan {
         publication: "mars_pub".into(),
         slot: "mars_slot".into(),
         schemas: vec!["public".into(), "geo".into()],
+        max_slot_wal_keep_bytes: 16 * 1024 * 1024 * 1024,
     }
 }
 
@@ -48,6 +49,21 @@ fn renders_slot_creation_separately() {
         render_slot_creation(&plan()),
         "SELECT pg_create_logical_replication_slot('mars_slot', 'pgoutput');"
     );
+}
+
+#[test]
+fn renders_wal_keep_guard_in_whole_mb() {
+    let g = render_wal_keep_guard(&plan());
+    assert_eq!(g[0], "ALTER SYSTEM SET max_slot_wal_keep_size = '16384MB';");
+    assert_eq!(g[1], "SELECT pg_reload_conf();");
+}
+
+#[test]
+fn wal_keep_guard_rounds_sub_mb_up() {
+    let mut p = plan();
+    p.max_slot_wal_keep_bytes = 1; // one byte still needs a 1MB floor
+    let g = render_wal_keep_guard(&p);
+    assert_eq!(g[0], "ALTER SYSTEM SET max_slot_wal_keep_size = '1MB';");
 }
 
 #[test]

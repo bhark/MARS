@@ -297,6 +297,41 @@ async fn delete_cascade_drops_postgres_state() -> Result<()> {
     Ok(())
 }
 
+/// Test E — finalizer install on first reconcile. The operator must attach
+/// `mars.forn.dk/cluster-teardown` to a live (non-terminating) cluster CR so
+/// deletion is always gated on postgres-side teardown. Regression guard for a
+/// production incident where the CR had empty `.metadata.finalizers` and
+/// vanished on delete with no Terminating phase. Unlike Test D this asserts on
+/// the steady-state object, not the brief teardown window, so it is not racy.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn finalizer_present_after_first_reconcile() -> Result<()> {
+    let _scenario = Scenario::up_bootstrap("bs-finalizer").await?;
+    let client = mars_e2e_kind::cluster::client().await?;
+    let api: Api<DynamicObject> = cluster_api(&client);
+
+    wait::until(
+        "cluster-teardown finalizer present on live cluster CR",
+        Duration::from_secs(120),
+        || async {
+            let cr = api.get(BOOTSTRAP_CLUSTER_NAME).await?;
+            // must be a live object: deletionTimestamp unset.
+            if cr.metadata.deletion_timestamp.is_some() {
+                return Ok(None);
+            }
+            let has = cr
+                .metadata
+                .finalizers
+                .as_ref()
+                .is_some_and(|f| f.iter().any(|x| x == "mars.forn.dk/cluster-teardown"));
+            Ok(has.then_some(()))
+        },
+    )
+    .await
+    .context("operator did not install cluster-teardown finalizer on first reconcile")?;
+
+    Ok(())
+}
+
 const ASSERT_TORN_DOWN_SQL: &str = r#"
 DO $$
 BEGIN

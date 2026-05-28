@@ -599,6 +599,7 @@ fn cfg_with_bootstrap(role: &str, schemas: &[&str]) -> crate::model::Config {
         kind: "pgoutput".into(),
         publication: Some("mars_pub".into()),
         slot: Some("mars_slot".into()),
+        max_slot_wal_keep: None,
         poll_interval: None,
     });
     pg.bootstrap = Some(Bootstrap {
@@ -637,6 +638,7 @@ fn rejects_bootstrap_with_polling_change_feed() {
         kind: "polling".into(),
         publication: None,
         slot: None,
+        max_slot_wal_keep: None,
         poll_interval: Some("5s".into()),
     });
     let err = validate(&mut cfg, Path::new(".")).unwrap_err();

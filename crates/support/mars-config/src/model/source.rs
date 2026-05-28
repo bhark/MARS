@@ -182,15 +182,35 @@ pub struct ChangeFeed {
     /// Logical replication slot name.
     #[serde(default)]
     pub slot: Option<String>,
+    /// Per-cluster WAL retention ceiling for the slot, as a byte-size literal
+    /// (e.g. `16GiB`). Maps to PostgreSQL's server-level `max_slot_wal_keep_size`
+    /// GUC (PG >= 13): once a lagging slot's retained WAL exceeds this bound,
+    /// PostgreSQL invalidates the slot instead of letting `pg_wal` grow
+    /// unbounded and filling the source disk. There is no per-slot equivalent,
+    /// so bootstrap sets this cluster-wide via `ALTER SYSTEM` when it has
+    /// superuser, and otherwise surfaces it as a `mars setup` recommendation.
+    /// Defaults to [`DEFAULT_MAX_SLOT_WAL_KEEP`] when unset.
+    #[serde(default)]
+    pub max_slot_wal_keep: Option<String>,
     /// Polling interval for the polling fallback.
     #[serde(default)]
     pub poll_interval: Option<String>,
 }
 
+/// Default WAL retention ceiling for a logical-replication slot. A lagging
+/// slot past this bound self-invalidates rather than filling the source disk.
+pub const DEFAULT_MAX_SLOT_WAL_KEEP: &str = "16GiB";
+
 impl ChangeFeed {
     /// Resolve `poll_interval` to a `Duration` if set.
     pub fn poll_interval_dur(&self) -> Result<Option<Duration>, ConfigError> {
         self.poll_interval.as_deref().map(units::parse_duration).transpose()
+    }
+
+    /// Resolve the slot WAL retention ceiling in bytes, falling back to
+    /// [`DEFAULT_MAX_SLOT_WAL_KEEP`] when unset.
+    pub fn max_slot_wal_keep_bytes(&self) -> Result<u64, ConfigError> {
+        units::parse_bytes(self.max_slot_wal_keep.as_deref().unwrap_or(DEFAULT_MAX_SLOT_WAL_KEEP))
     }
 }
 

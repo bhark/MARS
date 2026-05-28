@@ -122,6 +122,7 @@ fn plan(schemas: &[&str]) -> BootstrapPlan {
         publication: PUB.into(),
         slot: SLOT.into(),
         schemas: schemas.iter().map(|s| (*s).to_string()).collect(),
+        max_slot_wal_keep_bytes: 16 * 1024 * 1024 * 1024,
     }
 }
 

@@ -32,6 +32,12 @@ pub struct BootstrapPlan {
     pub publication: String,
     pub slot: String,
     pub schemas: Vec<String>,
+    /// WAL retention ceiling for the slot in bytes. Maps to the server-level
+    /// `max_slot_wal_keep_size` GUC (PG >= 13): a lagging slot past this bound
+    /// self-invalidates rather than filling the source disk. There is no
+    /// per-slot equivalent, so [`apply`] sets it cluster-wide via `ALTER
+    /// SYSTEM` when it has superuser, and otherwise emits a recommendation.
+    pub max_slot_wal_keep_bytes: u64,
 }
 
 /// Teardown inputs. Drop flags map 1:1 to the operator's `teardown_on_delete`
@@ -126,6 +132,19 @@ pub fn render_statements(plan: &BootstrapPlan) -> Result<Vec<String>, BootstrapE
 pub fn render_slot_creation(plan: &BootstrapPlan) -> String {
     let slot_lit = sql_literal(&plan.slot);
     format!("SELECT pg_create_logical_replication_slot({slot_lit}, 'pgoutput');")
+}
+
+/// WAL retention guard. `max_slot_wal_keep_size` is a server-level GUC, not a
+/// per-slot option, so it is applied cluster-wide. The base GUC unit is MB and
+/// fractional megabytes are rejected, so the ceiling is rendered in whole MB.
+/// Both statements are returned: the `ALTER SYSTEM` write and the reload that
+/// makes it live without a restart.
+pub fn render_wal_keep_guard(plan: &BootstrapPlan) -> [String; 2] {
+    let mb = plan.max_slot_wal_keep_bytes.div_ceil(1024 * 1024);
+    [
+        format!("ALTER SYSTEM SET max_slot_wal_keep_size = '{mb}MB';"),
+        "SELECT pg_reload_conf();".to_string(),
+    ]
 }
 
 /// Rendered teardown statements in drop-safe order: slot first (releases WAL
@@ -238,10 +257,42 @@ pub async fn apply(admin_dsn: &str, plan: &BootstrapPlan) -> Result<(), Bootstra
     // slot: separate statement; duplicate-slot is a no-op.
     let slot_stmt = render_slot_creation(plan);
     match client.batch_execute(&slot_stmt).await {
-        Ok(_) => Ok(()),
-        Err(e) if e.code() == Some(&SqlState::DUPLICATE_OBJECT) => Ok(()),
-        Err(e) => Err(BootstrapError::query(slot_stmt, e)),
+        Ok(_) => {}
+        Err(e) if e.code() == Some(&SqlState::DUPLICATE_OBJECT) => {}
+        Err(e) => return Err(BootstrapError::query(slot_stmt, e)),
     }
+
+    apply_wal_keep_guard(&client, plan).await;
+    Ok(())
+}
+
+/// Best-effort WAL retention guard. `ALTER SYSTEM` needs superuser; on a
+/// non-superuser admin connection PG raises `insufficient_privilege`, in which
+/// case we cannot enforce the ceiling and instead WARN with the exact GUC the
+/// operator must set so a lagging slot still self-invalidates. Any other error
+/// is also downgraded to a WARN: failing the whole bootstrap over an advisory
+/// hardening step would be worse than proceeding without it.
+async fn apply_wal_keep_guard(client: &tokio_postgres::Client, plan: &BootstrapPlan) {
+    let [alter, reload] = render_wal_keep_guard(plan);
+    if let Err(e) = client.batch_execute(&alter).await {
+        warn_wal_keep_unset(plan, &e);
+        return;
+    }
+    if let Err(e) = client.batch_execute(&reload).await {
+        tracing::warn!(error = %e, "max_slot_wal_keep_size set but pg_reload_conf failed; takes effect on next reload/restart");
+    }
+}
+
+fn warn_wal_keep_unset(plan: &BootstrapPlan, e: &tokio_postgres::Error) {
+    let [alter, reload] = render_wal_keep_guard(plan);
+    let denied = e.code() == Some(&SqlState::INSUFFICIENT_PRIVILEGE);
+    tracing::warn!(
+        slot = %plan.slot,
+        privilege_denied = denied,
+        error = %e,
+        "could not set max_slot_wal_keep_size; a lagging slot can grow pg_wal unbounded and fill the source disk. \
+         run as superuser on the source: {alter} {reload}"
+    );
 }
 
 /// Apply the teardown plan. Statements are executed in render order; missing

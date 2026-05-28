@@ -60,6 +60,15 @@ fn validate_postgis(id: &str, pg: &PostgisBackend) -> Result<(), ConfigError> {
             "sources[{id:?}].dsn must not be empty for postgis source"
         )));
     }
+    if let Some(cf) = pg.change_feed.as_ref()
+        && let Some(keep) = cf.max_slot_wal_keep.as_deref()
+    {
+        crate::units::parse_bytes(keep).map_err(|e| {
+            ConfigError::Invalid(format!(
+                "sources[{id:?}].change_feed.max_slot_wal_keep {keep:?} is not a valid byte size: {e}"
+            ))
+        })?;
+    }
     let Some(bs) = pg.bootstrap.as_ref() else {
         return Ok(());
     };

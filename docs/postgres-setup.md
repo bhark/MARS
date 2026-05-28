@@ -35,6 +35,10 @@ spec:
         type: pgoutput
         publication: mars_pub
         slot: mars_slot
+        # WAL retention ceiling for the slot (default 16GiB). Maps to the
+        # server-level max_slot_wal_keep_size GUC; a lagging slot past this
+        # bound self-invalidates instead of filling the source disk.
+        max_slot_wal_keep: 16GiB
       bootstrap:
         enabled: true
         adminSecretRef:
@@ -63,6 +67,18 @@ What `mars setup` does (run inside one transaction except for the slot, which po
 4. `ALTER DEFAULT PRIVILEGES` so future tables in those schemas inherit `SELECT`. This is the load-bearing piece for swap-and-rename pipelines.
 5. `CREATE PUBLICATION ... FOR TABLES IN SCHEMA ...` (or reconcile existing publication membership).
 6. `pg_create_logical_replication_slot(...)`.
+7. `ALTER SYSTEM SET max_slot_wal_keep_size = ...` + `pg_reload_conf()` to bound how much WAL a lagging slot may pin.
+
+### WAL retention ceiling
+
+`max_slot_wal_keep_size` is a **server-level** GUC (PostgreSQL >= 13), not a per-slot option — there is no `ALTER REPLICATION SLOT` equivalent. `change_feed.max_slot_wal_keep` (default `16GiB`) sets it cluster-wide so a stalled compiler or unreachable consumer can no longer let `pg_wal` grow without bound and fill the source disk: once a slot's retained WAL exceeds the ceiling PostgreSQL **invalidates** the slot instead. The compiler then surfaces `change feed gone; full snapshot required` and recovers via a fresh snapshot (see *Recovering from a lost slot* below) — a recoverable failure, versus a full source disk which is not.
+
+`mars setup` applies it via `ALTER SYSTEM`, which requires **superuser**. If the admin role is not superuser the statement is skipped with a WARN that prints the exact GUC to set by hand; provisioning still succeeds. Set it once on the source:
+
+```sql
+ALTER SYSTEM SET max_slot_wal_keep_size = '16384MB';
+SELECT pg_reload_conf();
+```
 
 The admin DSN is mounted only into the bootstrap Job pod via `MARS_ADMIN_DSN`; the compiler/runtime Deployments never see it. Job names embed a content hash of the bootstrap-relevant fields, so a spec change spawns a new Job and the previous outcome stays visible.
 
@@ -149,6 +165,19 @@ SELECT pg_create_logical_replication_slot('mars_slot', 'pgoutput');
 ```
 
 Bare-metal deployments of MARS (no operator) use the same `mars setup` CLI: provide the admin DSN via env or `--admin-dsn`, the runtime password via env or `--runtime-password`, and a config file with `sources[].bootstrap` set. `mars teardown --drop-slot --drop-publication` is the inverse.
+
+## Force teardown (unreachable source)
+
+When `teardownOnDelete` is set the operator gates `MarsServiceCluster` deletion on a teardown Job that connects to the source to drop the slot / publication / role, guarded by the `mars.forn.dk/cluster-teardown` finalizer. If the source is wedged (down, unreachable, credentials rotated) that Job can never succeed and the CR stays stuck `Terminating` forever.
+
+Escape hatch: annotate the cluster CR with `mars.forn.dk/force-teardown: "true"` and the operator skips the teardown Job, drops the finalizer directly, and logs a WARN that the slot / publication / role may remain on the source.
+
+```sh
+kubectl annotate marsservicecluster prod-eu mars.forn.dk/force-teardown=true
+kubectl delete marsservicecluster prod-eu
+```
+
+The postgres-side objects are NOT cleaned up — drop them by hand once the source is reachable (`mars teardown --drop-slot --drop-publication`, or the SQL in *Path B* in reverse).
 
 ## Day-2 diagnostics
 
