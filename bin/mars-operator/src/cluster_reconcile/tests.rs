@@ -10,6 +10,7 @@ use super::plan::{
     CatalogBootstrapPlan, cluster_bootstrap_job_name, cluster_teardown_job_name, plan_hash, plan_jobs,
     teardown_plan_hash,
 };
+use super::{CLUSTER_FINALIZER, needs_finalizer};
 use crate::crd::cluster::{MarsServiceCluster, MarsServiceClusterSpec, TeardownPolicy};
 use crate::owner::owner_reference;
 
@@ -251,6 +252,49 @@ fn owner_reference_carries_cluster_uid() {
     assert_eq!(owner.uid, "00000000-0000-0000-0000-000000000099");
     assert_eq!(owner.controller, Some(true));
     assert_eq!(owner.block_owner_deletion, Some(true));
+}
+
+fn meta_with(finalizers: Option<Vec<String>>, deleting: bool) -> ObjectMeta {
+    use k8s_openapi::apimachinery::pkg::apis::meta::v1::Time;
+    use k8s_openapi::jiff::Timestamp;
+    ObjectMeta {
+        finalizers,
+        deletion_timestamp: deleting.then(|| Time(Timestamp::UNIX_EPOCH)),
+        ..ObjectMeta::default()
+    }
+}
+
+#[test]
+fn needs_finalizer_when_absent_and_live() {
+    // brand-new CR: no finalizers at all.
+    assert!(needs_finalizer(&meta_with(None, false), CLUSTER_FINALIZER));
+    // upgrade path: pre-existing CR with an empty finalizers array.
+    assert!(needs_finalizer(&meta_with(Some(vec![]), false), CLUSTER_FINALIZER));
+    // upgrade path: pre-existing CR carrying only a foreign finalizer.
+    assert!(needs_finalizer(
+        &meta_with(Some(vec!["other.example/keep".into()]), false),
+        CLUSTER_FINALIZER
+    ));
+}
+
+#[test]
+fn needs_finalizer_skips_when_already_present() {
+    assert!(!needs_finalizer(
+        &meta_with(Some(vec![CLUSTER_FINALIZER.into()]), false),
+        CLUSTER_FINALIZER
+    ));
+    assert!(!needs_finalizer(
+        &meta_with(Some(vec!["other.example/keep".into(), CLUSTER_FINALIZER.into()]), false),
+        CLUSTER_FINALIZER
+    ));
+}
+
+#[test]
+fn needs_finalizer_skips_while_deleting() {
+    // once deletion is underway, re-adding would wedge the delete; the kube
+    // helper owns removal in that phase.
+    assert!(!needs_finalizer(&meta_with(None, true), CLUSTER_FINALIZER));
+    assert!(!needs_finalizer(&meta_with(Some(vec![]), true), CLUSTER_FINALIZER));
 }
 
 fn sample_plan() -> CatalogBootstrapPlan {

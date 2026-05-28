@@ -9,9 +9,11 @@ use std::time::{Duration, Instant};
 
 use k8s_openapi::api::batch::v1::Job;
 use k8s_openapi::api::core::v1::Secret;
-use kube::api::Api;
+use kube::api::{Api, Patch, PatchParams};
+use kube::core::ObjectMeta;
 use kube::runtime::controller::Action;
 use kube::runtime::finalizer::{Event as FinalizerEvent, finalizer};
+use serde_json::json;
 use tracing::{error, info, warn};
 
 use crate::apply;
@@ -70,6 +72,21 @@ pub(crate) async fn reconcile(
 ) -> std::result::Result<Action, OperatorError> {
     let start = Instant::now();
     let api: Api<MarsServiceCluster> = Api::all(ctx.client.clone());
+
+    // install the finalizer ourselves before delegating to the kube helper.
+    // the helper's add-path issues a json-patch `test /metadata/finalizers ==
+    // null` precondition that fails with 422 when the stored CR carries
+    // `finalizers: []` (a shape SSA / apiserver round-trips routinely),
+    // silently leaving the CR with no finalizer and no teardown gate. a merge
+    // patch is idempotent and tolerant of both `null` and `[]`, so it lands on
+    // first reconcile regardless. the helper still owns removal on cleanup.
+    if let Err(e) = ensure_finalizer(&api, &cr).await {
+        error!(error = %e, "cluster finalizer install failed");
+        ctx.metrics.record("cluster_error", start.elapsed());
+        ctx.metrics.record_error(e.kind());
+        return Err(e);
+    }
+
     let result = finalizer(&api, CLUSTER_FINALIZER, cr, |event| async {
         match event {
             FinalizerEvent::Apply(cr) => reconcile_apply(cr, ctx.clone()).await,
@@ -96,6 +113,42 @@ pub(crate) async fn reconcile(
 pub(crate) fn error_policy(_cr: Arc<MarsServiceCluster>, error: &OperatorError, _ctx: Arc<ClusterCtx>) -> Action {
     error!(error = %error, "cluster reconcile error_policy fired");
     Action::requeue(Duration::from_secs(15))
+}
+
+/// Idempotently ensure `CLUSTER_FINALIZER` is present on a live (non-deleting)
+/// CR via a merge patch. No-op once installed or when the CR is being deleted
+/// (the kube helper drives removal in that case). Robust to a stored
+/// `finalizers: []` that breaks the helper's own `test == null` add precondition.
+async fn ensure_finalizer(api: &Api<MarsServiceCluster>, cr: &MarsServiceCluster) -> Result<()> {
+    if !needs_finalizer(&cr.metadata, CLUSTER_FINALIZER) {
+        return Ok(());
+    }
+    let name = cr
+        .metadata
+        .name
+        .as_deref()
+        .ok_or_else(|| OperatorError::MissingField("metadata.name".into()))?;
+
+    let mut finalizers = cr.metadata.finalizers.clone().unwrap_or_default();
+    finalizers.push(CLUSTER_FINALIZER.to_string());
+    let body = json!({ "metadata": { "finalizers": finalizers } });
+    api.patch(name, &PatchParams::default(), &Patch::Merge(&body)).await?;
+    Ok(())
+}
+
+/// Pure decision: a finalizer must be installed only when it is absent and the
+/// object is not already being deleted. Once deletion has begun, finalizer
+/// removal is the kube helper's job; re-adding here would wedge the delete.
+fn needs_finalizer(meta: &ObjectMeta, finalizer_name: &str) -> bool {
+    if meta.deletion_timestamp.is_some() {
+        return false;
+    }
+    !meta
+        .finalizers
+        .as_deref()
+        .unwrap_or(&[])
+        .iter()
+        .any(|f| f == finalizer_name)
 }
 
 async fn reconcile_apply(cr: Arc<MarsServiceCluster>, ctx: Arc<ClusterCtx>) -> Result<Action> {
