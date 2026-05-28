@@ -221,6 +221,7 @@ fn raster_entry(layer: &str, collection: &str) -> RasterLayerEntry {
         tile_size: 256,
         max_level: 19,
         opacity: 1.0,
+        symbol: None,
     }
 }
 
@@ -338,6 +339,70 @@ async fn missing_manifest_entry_surfaces_invalid_manifest() {
         .await
         .expect_err("no manifest entry");
     assert!(matches!(err, RuntimeError::InvalidManifest { reason } if reason.contains("no manifest entry")));
+}
+
+// --- authored symbol threads into the Scalar decode path ------------
+
+#[derive(Debug)]
+struct ScalarRasterSource;
+
+#[async_trait]
+impl RasterSource for ScalarRasterSource {
+    async fn read_tile(&self, _b: &RasterBinding, _z: u32, _x: u32, _y: u32) -> Result<RasterTile, SourceError> {
+        // single-band tile whose value sits at the ramp's max stop.
+        Ok(RasterTile::Scalar {
+            width: 1,
+            height: 1,
+            bands: 1,
+            samples: mars_source::TileSamples::F32(vec![100.0]),
+            nodata: None,
+        })
+    }
+}
+
+#[tokio::test]
+async fn authored_symbol_colours_scalar_tile_via_color_map() {
+    use mars_style::{ColorMap, ColorMapMode, ColorMapStop, Colour, RasterSymbol};
+    let layer = LayerId::new("r");
+    let mut entry = raster_entry("r", "osm");
+    // ramp mapping the sample value 100 -> blue; without the symbol the
+    // fallback would emit a grayscale (single-pixel stretch -> black) pixel.
+    entry.symbol = Some(RasterSymbol {
+        color_map: Some(ColorMap {
+            mode: ColorMapMode::Ramp,
+            stops: vec![
+                ColorMapStop {
+                    value: 0.0,
+                    colour: Colour::rgba(255, 0, 0, 255),
+                    opacity: None,
+                    label: None,
+                },
+                ColorMapStop {
+                    value: 100.0,
+                    colour: Colour::rgba(0, 0, 255, 255),
+                    opacity: None,
+                    label: None,
+                },
+            ],
+        }),
+        ..Default::default()
+    });
+    let state = state_with_raster_entry(entry);
+    let plan = webmercator_plan();
+    let src: Arc<dyn RasterSource> = Arc::new(ScalarRasterSource);
+    let mut srcs = RasterSourceRegistry::new();
+    srcs.insert(SourceCollectionId::new("osm"), src);
+    let deps = fake_deps(srcs);
+
+    let (ops, _pages) = render_raster_layer(&state, &deps, &plan, &layer, 4).await.unwrap();
+    let DrawOp::Raster { tile, .. } = &ops[0] else {
+        panic!("expected DrawOp::Raster, got {:?}", ops[0]);
+    };
+    assert_eq!(
+        &tile.rgba[..4],
+        &[0, 0, 255, 255],
+        "value 100 must resolve to the ramp's max stop, not the grayscale fallback"
+    );
 }
 
 #[test]

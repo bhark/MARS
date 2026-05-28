@@ -76,6 +76,10 @@ fn manifest_roundtrip_with_image_artifact() {
 #[test]
 fn manifest_roundtrip_with_raster_layers() {
     let mut m = Manifest::empty(8, "demo");
+    let symbol = mars_style::RasterSymbol {
+        opacity: Some(0.5),
+        ..Default::default()
+    };
     m.raster_layers.push(RasterLayerEntry {
         layer_id: LayerId::new("osm"),
         collection: SourceCollectionId::new("osm"),
@@ -84,6 +88,7 @@ fn manifest_roundtrip_with_raster_layers() {
         tile_size: 256,
         max_level: 19,
         opacity: 1.0,
+        symbol: Some(symbol),
     });
     let s = serde_json::to_string(&m).unwrap();
     let back: Manifest = serde_json::from_str(&s).unwrap();

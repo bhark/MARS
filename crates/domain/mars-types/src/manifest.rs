@@ -143,6 +143,11 @@ pub struct RasterLayerEntry {
     pub max_level: u32,
     /// per-layer opacity multiplier in `[0,1]`. clamped at draw time.
     pub opacity: f32,
+    /// optional symbology for typed scalar tiles. the runtime samples this
+    /// colour ramp to fold non-`u8` samples into RGBA; absent = linear
+    /// stretch to grayscale.
+    #[serde(default)]
+    pub symbol: Option<mars_style::RasterSymbol>,
 }
 
 #[cfg(test)]

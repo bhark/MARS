@@ -1,3 +1,4 @@
+use mars_style::RasterSymbol;
 use mars_types::{CrsCode, SourceCollectionId};
 use serde::{Deserialize, Serialize};
 
@@ -12,6 +13,11 @@ pub struct RasterLayerSpec {
     /// Per-layer opacity multiplier in `[0.0, 1.0]`. Defaults to `1.0`.
     #[serde(default = "default_raster_opacity")]
     pub opacity: f32,
+    /// Optional symbology for typed (non-`u8`) scalar tiles: a colour ramp
+    /// the runtime samples to fold raw samples into RGBA. When absent the
+    /// runtime falls back to a min/max linear stretch to grayscale.
+    #[serde(default)]
+    pub symbol: Option<RasterSymbol>,
 }
 
 /// Tile source binding for a raster layer. Maps the layer's collection id

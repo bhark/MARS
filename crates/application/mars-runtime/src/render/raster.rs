@@ -63,6 +63,10 @@ pub(crate) async fn render_raster_layer(
             max_level: entry.max_level,
         };
 
+        // shared once across the fan-out so the colour ramp is not cloned per
+        // tile; None = linear-stretch grayscale fallback for typed tiles.
+        let symbol = Arc::new(entry.symbol.clone());
+
         let mut requests: Vec<(u32, u32)> = Vec::new();
         for y in y_min..=y_max {
             for x in x_min..=x_max {
@@ -74,19 +78,19 @@ pub(crate) async fn render_raster_layer(
         let fetches = requests.into_iter().map(|(x, y)| {
             let source = source.clone();
             let binding = binding.clone();
+            let symbol = symbol.clone();
             async move {
                 // TileAbsent is a normal sparse-coverage signal; drop the slot
                 // and continue. Any other source error is fatal for the page.
                 match source.read_tile(&binding, zoom, x, y).await {
                     Ok(tile) => {
-                        // symbol is sourced from the per-layer config (not
-                        // yet plumbed through `RasterLayerEntry`); the
-                        // runtime falls back to a linear stretch for
-                        // non-u8 scalar tiles when none is configured.
-                        let decoded =
-                            tile_to_decoded_image(&tile, None).map_err(|e| RuntimeError::InvalidManifest {
+                        // authored symbol drives the colour ramp for typed
+                        // scalar tiles; None falls back to a linear stretch.
+                        let decoded = tile_to_decoded_image(&tile, symbol.as_ref().as_ref()).map_err(|e| {
+                            RuntimeError::InvalidManifest {
                                 reason: format!("raster tile z={zoom} x={x} y={y} decode: {e}"),
-                            })?;
+                            }
+                        })?;
                         Ok::<_, RuntimeError>(Some((x, y, decoded)))
                     }
                     Err(SourceError::TileAbsent { .. }) => Ok(None),

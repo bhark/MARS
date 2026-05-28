@@ -408,6 +408,7 @@ fn raster_layer(name: &str) -> crate::model::Layer {
             max_level: 19,
         },
         opacity: 1.0,
+        symbol: None,
     });
     l
 }

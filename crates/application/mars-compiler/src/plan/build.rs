@@ -91,6 +91,7 @@ pub(crate) fn build_raster_layer_entries(cfg: &Config) -> Vec<RasterLayerEntry> 
                 tile_size: raster.source.tile_size,
                 max_level: raster.source.max_level,
                 opacity: raster.opacity,
+                symbol: raster.symbol.clone(),
             })
         })
         .collect()

@@ -13,6 +13,7 @@ description = "MARS core value types: Bbox, ContentHash, RequestId, identity new
 workspace = true
 
 [dependencies]
+mars-style = { workspace = true }
 serde = { workspace = true }
 thiserror = { workspace = true }
 uuid = { workspace = true }
@@ -21,7 +22,7 @@ schemars = { workspace = true, optional = true }
 [features]
 # json-schema emission for the wire-format DTOs reachable from mars-config.
 # off by default; mars-config's own `schema` feature pulls this in.
-schema = ["dep:schemars"]
+schema = ["dep:schemars", "mars-style/schema"]
 
 [dev-dependencies]
 serde_json = { workspace = true }

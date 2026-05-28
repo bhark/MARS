@@ -129,9 +129,22 @@ fn empty_config_yields_empty_plan() {
 #[test]
 fn raster_layer_is_skipped_from_bindings_and_emitted_as_manifest_entry() {
     use mars_config::{RasterBackend, RasterLayerSpec, RasterSourceBinding};
+    use mars_style::{ColorMap, ColorMapMode, ColorMapStop, Colour, RasterSymbol};
     let mut l = layer("r", vec![]);
     l.kind = "raster".into();
     l.classes = vec![];
+    let symbol = RasterSymbol {
+        color_map: Some(ColorMap {
+            mode: ColorMapMode::Ramp,
+            stops: vec![ColorMapStop {
+                value: 0.0,
+                colour: Colour::rgba(1, 2, 3, 255),
+                opacity: None,
+                label: None,
+            }],
+        }),
+        ..Default::default()
+    };
     l.raster = Some(RasterLayerSpec {
         source: RasterSourceBinding {
             collection: mars_types::SourceCollectionId::new("osm"),
@@ -142,6 +155,7 @@ fn raster_layer_is_skipped_from_bindings_and_emitted_as_manifest_entry() {
             max_level: 19,
         },
         opacity: 0.75,
+        symbol: Some(symbol.clone()),
     });
     let cfg = config_with(vec![l]);
     let plan = build_bootstrap_plan(&cfg).expect("raster-only config plans cleanly");
@@ -156,6 +170,7 @@ fn raster_layer_is_skipped_from_bindings_and_emitted_as_manifest_entry() {
     assert_eq!(entry.tile_size, 256);
     assert_eq!(entry.max_level, 19);
     assert!((entry.opacity - 0.75).abs() < f32::EPSILON);
+    assert_eq!(entry.symbol.as_ref(), Some(&symbol));
 }
 
 #[test]
