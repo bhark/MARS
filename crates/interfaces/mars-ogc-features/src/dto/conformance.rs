@@ -15,6 +15,7 @@ pub const CONFORMANCE_URIS_CORE: &[&str] = &[
     "http://www.opengis.net/spec/ogcapi-features-1/1.0/conf/oas30",
     "http://www.opengis.net/spec/ogcapi-features-1/1.0/conf/geojson",
     "http://www.opengis.net/spec/ogcapi-features-1/1.0/conf/gmlsf2",
+    "http://www.opengis.net/spec/ogcapi-features-1/1.0/conf/sortby",
     // OGC API - Features 1.0 Part 2: CRS
     "http://www.opengis.net/spec/ogcapi-features-2/1.0/conf/crs",
     // OGC API - Features 1.0 Part 3: Filtering / Queryables

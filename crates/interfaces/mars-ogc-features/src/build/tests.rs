@@ -134,6 +134,18 @@ fn conformance_emits_core_uris() {
 }
 
 #[test]
+fn conformance_declares_sortby_class() {
+    let v = build_conformance_json(&OgcFeaturesConfig::default());
+    let strs: Vec<&str> = v["conformsTo"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert!(strs.contains(&"http://www.opengis.net/spec/ogcapi-features-1/1.0/conf/sortby"));
+}
+
+#[test]
 fn conformance_suppresses_html_when_off() {
     let ogc = OgcFeaturesConfig {
         html: false,

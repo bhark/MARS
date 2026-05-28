@@ -163,7 +163,7 @@ pub fn parse_items_query(query: &str) -> Result<ParsedItemsQuery, OgcFeaturesErr
                 .map_err(|e| OgcFeaturesError::FilterParseError { reason: e.to_string() })?,
         ),
     };
-    let sortby = parse_sortby(&kvp);
+    let sortby = parse_sortby(&kvp)?;
     let properties = kvp
         .get("properties")
         .filter(|s| !s.is_empty())
@@ -275,31 +275,34 @@ fn parse_filter_lang(kvp: &Kvp) -> Result<ParsedFilterLang, OgcFeaturesError> {
     }
 }
 
-fn parse_sortby(kvp: &Kvp) -> Vec<ParsedSortDirective> {
+fn parse_sortby(kvp: &Kvp) -> Result<Vec<ParsedSortDirective>, OgcFeaturesError> {
     let Some(raw) = kvp.get("sortby").filter(|s| !s.is_empty()) else {
-        return Vec::new();
+        return Ok(Vec::new());
     };
-    raw.split(',')
-        .filter_map(|part| {
-            let trimmed = part.trim();
-            if trimmed.is_empty() {
-                return None;
-            }
-            // ogc form: `[+|-]<property>`. unsigned -> ascending.
-            let (descending, name) = match trimmed.as_bytes().first() {
-                Some(b'-') => (true, &trimmed[1..]),
-                Some(b'+') => (false, &trimmed[1..]),
-                _ => (false, trimmed),
-            };
-            if name.is_empty() {
-                return None;
-            }
-            Some(ParsedSortDirective {
-                property: name.to_owned(),
-                descending,
-            })
-        })
-        .collect()
+    let mut out = Vec::new();
+    for part in raw.split(',') {
+        let trimmed = part.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        // ogc form: `[+|-]<property>`. unsigned -> ascending.
+        let (descending, name) = match trimmed.as_bytes().first() {
+            Some(b'-') => (true, &trimmed[1..]),
+            Some(b'+') => (false, &trimmed[1..]),
+            _ => (false, trimmed),
+        };
+        if name.is_empty() {
+            return Err(OgcFeaturesError::InvalidParam {
+                name: "sortby",
+                reason: format!("malformed sort term `{trimmed}`"),
+            });
+        }
+        out.push(ParsedSortDirective {
+            property: name.to_owned(),
+            descending,
+        });
+    }
+    Ok(out)
 }
 
 fn parse_eq_props(kvp: &Kvp) -> Vec<(String, Literal)> {

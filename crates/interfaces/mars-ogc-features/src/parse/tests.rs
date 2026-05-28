@@ -1,5 +1,6 @@
 #![allow(clippy::unwrap_used)]
 
+use crate::OgcFeaturesError;
 use crate::parse::{
     FeaturesOutputFormat, ParsedDatetime, ParsedFilterLang, parse_item_path, parse_items_path, parse_items_query,
 };
@@ -110,6 +111,19 @@ fn sortby_handles_plus_minus_and_bare() {
     let q = parse_items_query("sortby=+name,-created,kind").unwrap();
     let names: Vec<(&str, bool)> = q.sortby.iter().map(|s| (s.property.as_str(), s.descending)).collect();
     assert_eq!(names, vec![("name", false), ("created", true), ("kind", false)]);
+}
+
+#[test]
+fn sortby_bare_sign_is_rejected() {
+    let err = parse_items_query("sortby=-").unwrap_err();
+    assert!(matches!(err, OgcFeaturesError::InvalidParam { name: "sortby", .. }));
+}
+
+#[test]
+fn sortby_skips_empty_segments() {
+    let q = parse_items_query("sortby=name,,kind").unwrap();
+    let names: Vec<&str> = q.sortby.iter().map(|s| s.property.as_str()).collect();
+    assert_eq!(names, vec!["name", "kind"]);
 }
 
 #[test]

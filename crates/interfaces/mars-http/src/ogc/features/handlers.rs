@@ -19,8 +19,8 @@ use tracing::Instrument;
 use crate::middleware::{ResolvedPublicUrl, request_id};
 use crate::ogc::features::cache::{apply_validators, body_etag, if_none_match_hits, not_modified_response};
 use crate::ogc::features::errors::{
-    ogc_features_collection_not_found, ogc_features_error_response, ogc_features_feature_not_found,
-    ogc_features_service_unavailable,
+    feature_error_response, ogc_features_collection_not_found, ogc_features_error_response,
+    ogc_features_feature_not_found, ogc_features_service_unavailable,
 };
 use crate::state::AppState;
 use crate::wfs::handlers::{reproject_rows, resolve_port_binding};
@@ -262,12 +262,7 @@ pub async fn handle_ogc_features_items(
             Ok(p) => p,
             Err(e) => {
                 tracing::error!(error = %e, "ogc_features query_items failed");
-                return ogc_features_error_response(
-                    &state.metrics,
-                    &ogc::OgcFeaturesError::NotImplemented {
-                        what: format!("feature backend: {e}"),
-                    },
-                );
+                return feature_error_response(&state.metrics, &e);
             }
         };
         let _query_duration = started.elapsed();
@@ -378,12 +373,7 @@ pub async fn handle_ogc_features_item(
             Ok(None) => return ogc_features_feature_not_found(&collection_id, &feature_id),
             Err(e) => {
                 tracing::error!(error = %e, "ogc_features get_item failed");
-                return ogc_features_error_response(
-                    &state.metrics,
-                    &ogc::OgcFeaturesError::NotImplemented {
-                        what: format!("feature backend: {e}"),
-                    },
-                );
+                return feature_error_response(&state.metrics, &e);
             }
         };
 

@@ -5,6 +5,7 @@
 
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use mars_features::FeatureError;
 use mars_observability::Metrics;
 use mars_ogc_features::OgcFeaturesError;
 use serde::Serialize;
@@ -62,6 +63,35 @@ pub(crate) fn ogc_features_error_response(metrics: &Metrics, err: &OgcFeaturesEr
         | OgcFeaturesError::FeatureNotFound { .. } => (StatusCode::NOT_FOUND, "Not found"),
     };
     problem_response(status, err.type_uri(), title, err.to_string())
+}
+
+/// Map a backend [`FeatureError`] to a `problem+json` response. Request-shape
+/// faults (unknown sort/filter ident, bad binding, unsupported crs, oversized
+/// limit) are client errors and surface as 400 via `InvalidParam`; transport
+/// and unimplemented faults retain their server-error semantics.
+pub(crate) fn feature_error_response(metrics: &Metrics, err: &FeatureError) -> Response {
+    let mapped = match err {
+        FeatureError::UnknownIdent { name } => OgcFeaturesError::InvalidParam {
+            name: "sortby",
+            reason: format!("unknown property `{name}`"),
+        },
+        FeatureError::InvalidBinding(msg) => OgcFeaturesError::InvalidParam {
+            name: "collection",
+            reason: msg.clone(),
+        },
+        FeatureError::UnsupportedCrs { crs } => OgcFeaturesError::InvalidParam {
+            name: "crs",
+            reason: format!("unsupported crs `{crs}`"),
+        },
+        FeatureError::LimitTooLarge { requested, cap } => OgcFeaturesError::InvalidParam {
+            name: "limit",
+            reason: format!("limit {requested} exceeds adapter cap {cap}"),
+        },
+        FeatureError::Backend { .. } | FeatureError::NotImplemented { .. } => OgcFeaturesError::NotImplemented {
+            what: format!("feature backend: {err}"),
+        },
+    };
+    ogc_features_error_response(metrics, &mapped)
 }
 
 /// 404 for "collection not found" without leaking the underlying reason.
