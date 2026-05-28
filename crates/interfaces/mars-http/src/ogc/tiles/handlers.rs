@@ -224,6 +224,48 @@ pub async fn handle_ogc_tiles_collection(
 
 #[utoipa::path(
     get,
+    path = "/ogc/tiles/collections/{collectionId}/queryables",
+    tag = "tiles",
+    params(
+        ("collectionId" = String, Path, description = "Collection identifier (layer name)"),
+    ),
+    responses(
+        (status = 200, description = "Queryable attributes (JSON Schema)", body = mars_ogc_tiles::dto::queryables::Queryables),
+        (status = 404, description = "Collection not found", body = crate::ogc::tiles::errors::ProblemDetails),
+        (status = 503, description = "Service not ready", body = crate::ogc::tiles::errors::ProblemDetails),
+    ),
+)]
+pub async fn handle_ogc_tiles_queryables(
+    State(state): State<AppState>,
+    Extension(public): Extension<ResolvedPublicUrl>,
+    Path(collection_id): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    let req_id = request_id(&state, &headers);
+    let span = tracing::info_span!("ogc_tiles_queryables", req_id = %req_id);
+    async move {
+        if let Some(r) = disabled_response(&state) {
+            return r;
+        }
+        let Some(rs) = state.runtime.current_state() else {
+            return ogc_tiles_runtime_error_response(&RuntimeError::NotReady);
+        };
+        let cfg = match rs.config_or_err() {
+            Ok(c) => c,
+            Err(e) => return ogc_tiles_runtime_error_response(&e),
+        };
+        let base = public.url.join("/ogc/tiles");
+        match ogc::build_queryables_json(cfg, &rs.manifest, &base, &collection_id) {
+            Some(body) => metadata_json_response(&state, &headers, body),
+            None => ogc_tiles_collection_not_found(&collection_id),
+        }
+    }
+    .instrument(span)
+    .await
+}
+
+#[utoipa::path(
+    get,
     path = "/ogc/tiles/collections/{collectionId}/map/tiles",
     tag = "tiles",
     params(

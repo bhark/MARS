@@ -6,8 +6,8 @@ use mars_config::{Config, Layer};
 use mars_types::Manifest;
 use serde_json::{Value, json};
 
-use crate::build::queryables::collect_attribute_typing;
-use crate::build::schema_type::json_schema_for;
+use mars_ogc_common::build::queryables::{collect_attribute_typing, json_schema_for};
+
 use crate::dto::queryables::QUERYABLES_DIALECT_URI;
 use crate::dto::schema::FeatureSchema;
 

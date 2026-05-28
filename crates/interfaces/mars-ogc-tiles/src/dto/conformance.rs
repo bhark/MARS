@@ -19,6 +19,9 @@ pub const CONFORMANCE_URIS: &[&str] = &[
     "http://www.opengis.net/spec/ogcapi-tiles-1/1.0/conf/tileset",
     "http://www.opengis.net/spec/ogcapi-tiles-1/1.0/conf/tilesets-list",
     "http://www.opengis.net/spec/ogcapi-tiles-1/1.0/conf/geodata-tilesets",
+    // queryables conformance class (OGC API - Features Part 3), shared by the
+    // Tiles queryables endpoint so clients introspect filterable attributes
+    "http://www.opengis.net/spec/ogcapi-features-3/1.0/conf/queryables",
     // TMS 2.0
     "http://www.opengis.net/spec/tms/2.0/conf/tilematrixset",
     "http://www.opengis.net/spec/tms/2.0/conf/json-tilematrixset",

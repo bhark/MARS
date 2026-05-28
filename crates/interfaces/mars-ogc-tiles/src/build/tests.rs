@@ -4,10 +4,13 @@ use mars_types::Manifest;
 use serde_json::Value;
 
 use crate::build::{
-    build_collection_json, build_collections_json, build_conformance_json, build_landing_json,
+    build_collection_json, build_collections_json, build_conformance_json, build_landing_json, build_queryables_json,
     build_tilematrixset_json, build_tilematrixsets_json, build_tileset_json, build_tilesets_json,
 };
 use crate::dto::conformance::CONFORMANCE_URIS;
+
+const QUERYABLES_CONFORMANCE_URI: &str = "http://www.opengis.net/spec/ogcapi-features-3/1.0/conf/queryables";
+const REL_QUERYABLES: &str = "http://www.opengis.net/def/rel/ogc/1.0/queryables";
 
 fn cfg(title: &str, abstract_: &str) -> mars_config::Config {
     let yaml = format!(
@@ -888,4 +891,79 @@ fn collections_paged_next_link_carries_query_params() {
     let href = next["href"].as_str().unwrap();
     assert!(href.contains("limit=10"), "href: {href}");
     assert!(href.contains("offset=10"), "href: {href}");
+}
+
+// --- queryables on /collections/{id} -------------------------------------
+
+fn cfg_queryable_layer() -> mars_config::Config {
+    let yaml = r#"
+service: { name: t, title: "T", abstract: "", contact_email: ops@x }
+sources:
+  - { id: default, type: postgis, dsn: "postgres://x", native_crs: EPSG:25832 }
+artifacts:
+  store: { type: fs, path: /tmp }
+  cache: { path: /tmp/c, max_size: 1GiB }
+scales:
+  bands: [{ name: hi, max_denom_exclusive: 25000 }]
+interfaces: {}
+reprojection:
+  allowlist: [EPSG:25832]
+layers:
+  - name: roads
+    title: "Roads"
+    type: line
+    sources:
+      - { kind: postgis_table, from: roads, geometry_column: g, attributes: [name, kind] }
+"#;
+    serde_yaml_ng::from_str(yaml).unwrap()
+}
+
+#[test]
+fn queryables_emits_schema_document_for_vector_collection() {
+    let c = cfg_queryable_layer();
+    let v = build_queryables_json(&c, &empty_manifest(), "https://x/ogc/tiles", "roads").unwrap();
+    assert_eq!(v["$schema"], "https://json-schema.org/draft/2019-09/schema");
+    assert_eq!(v["$id"], "https://x/ogc/tiles/collections/roads/queryables");
+    assert_eq!(v["type"], "object");
+    assert_eq!(v["title"], "Queryables for roads");
+    let props = v["properties"].as_object().unwrap();
+    assert!(props.contains_key("name"));
+    assert!(props.contains_key("kind"));
+    // canonical geometry queryable always advertised
+    assert_eq!(props["geometry"]["$ref"], "https://geojson.org/schema/Geometry.json");
+}
+
+#[test]
+fn collection_emits_queryables_link_for_vector_layer() {
+    let c = cfg_queryable_layer();
+    let v = build_collection_json(&c, &empty_manifest(), "https://x/ogc/tiles", "roads").unwrap();
+    let link = v["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["rel"] == REL_QUERYABLES)
+        .expect("queryables link present");
+    assert_eq!(link["href"], "https://x/ogc/tiles/collections/roads/queryables");
+}
+
+#[test]
+fn queryables_none_for_denied_layer() {
+    let c = cfg_two_layers();
+    assert!(build_queryables_json(&c, &empty_manifest(), "https://x/ogc/tiles", "a").is_none());
+}
+
+#[test]
+fn queryables_none_for_unknown_layer() {
+    let c = cfg_queryable_layer();
+    assert!(build_queryables_json(&c, &empty_manifest(), "https://x/ogc/tiles", "ghost").is_none());
+}
+
+#[test]
+fn conformance_declares_queryables_class() {
+    let v = build_conformance_json();
+    let arr = v["conformsTo"].as_array().unwrap();
+    assert!(
+        arr.iter().any(|s| s == QUERYABLES_CONFORMANCE_URI),
+        "missing queryables conformance class"
+    );
 }

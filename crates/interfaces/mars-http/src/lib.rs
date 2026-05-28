@@ -11,6 +11,7 @@
 //! /ogc/tiles/api                                           OpenAPI 3.0 document
 //! /ogc/tiles/collections                                   collections list
 //! /ogc/tiles/collections/{id}                              collection metadata
+//! /ogc/tiles/collections/{id}/queryables                   queryable attributes
 //! /ogc/tiles/collections/{id}/map/tiles                    tilesets list
 //! /ogc/tiles/collections/{id}/map/tiles/{tms}              tileset metadata
 //! /ogc/tiles/collections/{id}/map/tiles/{tms}/{z}/{r}/{c}  rendered tile
@@ -178,6 +179,10 @@ pub fn router(
         .route(
             "/ogc/tiles/collections/{collection_id}",
             get(handle_ogc_tiles_collection),
+        )
+        .route(
+            "/ogc/tiles/collections/{collection_id}/queryables",
+            get(handle_ogc_tiles_queryables),
         )
         .route(
             "/ogc/tiles/collections/{collection_id}/map/tiles",

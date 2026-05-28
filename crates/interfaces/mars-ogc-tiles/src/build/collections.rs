@@ -15,7 +15,9 @@ use mars_types::{Bbox, LayerId, Manifest};
 use serde_json::Value;
 
 use crate::dto::collections::{Collection, Collections, Extent, SpatialExtent};
-use crate::dto::links::{Link, MEDIA_JSON, REL_ALTERNATE, REL_MAP, REL_SELF, REL_STYLESHEET, REL_TILESETS_MAP};
+use crate::dto::links::{
+    Link, MEDIA_JSON, REL_ALTERNATE, REL_MAP, REL_QUERYABLES, REL_SELF, REL_STYLESHEET, REL_TILESETS_MAP,
+};
 
 const MIME_PNG: &str = "image/png";
 const NATIVE_STYLE_MIME: &str = "application/vnd.mars.style+json";
@@ -128,6 +130,15 @@ fn build_collection_dto(
             .with_type(MEDIA_JSON)
             .with_title("Map tilesets"),
     ];
+    // queryables only exist for vector collections; raster has no filterable
+    // attribute surface (mirrors the builder returning None for raster).
+    if is_vector_layer(layer) {
+        links.push(
+            Link::new(format!("{base_url}/collections/{id}/queryables"), REL_QUERYABLES)
+                .with_type(MEDIA_JSON)
+                .with_title("Queryable attributes"),
+        );
+    }
     // cross-protocol links, gated on the target endpoint being enabled
     let root = sibling_root(base_url);
     if cfg.interfaces.ogc_maps.as_ref().is_some_and(|c| c.enabled) {
@@ -207,4 +218,8 @@ fn derive_layer_bboxes(cfg: &Config, _manifest: &Manifest) -> std::collections::
 /// sibling endpoints under the same public root.
 fn sibling_root(base_url: &str) -> &str {
     base_url.strip_suffix("/ogc/tiles").unwrap_or(base_url)
+}
+
+fn is_vector_layer(layer: &Layer) -> bool {
+    !layer.sources.is_empty() && layer.raster.is_none()
 }

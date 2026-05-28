@@ -6,8 +6,8 @@
 pub use mars_ogc_common::dto::links::Link;
 pub use mars_ogc_common::media::{MEDIA_JSON, MEDIA_OPENAPI_JSON, MEDIA_PROBLEM_JSON};
 pub use mars_ogc_common::rels::{
-    REL_ALTERNATE, REL_CONFORMANCE, REL_DATA, REL_ITEM, REL_MAP, REL_SELF, REL_SERVICE_DESC, REL_SERVICE_DOC,
-    REL_STYLESHEET,
+    REL_ALTERNATE, REL_CONFORMANCE, REL_DATA, REL_ITEM, REL_MAP, REL_QUERYABLES, REL_SELF, REL_SERVICE_DESC,
+    REL_SERVICE_DOC, REL_STYLESHEET,
 };
 
 /// TileMatrixSet 2.0 JSON encoding. Identical bytes to `MEDIA_JSON`; kept

@@ -7,6 +7,7 @@
 pub mod extents;
 pub mod links;
 pub mod pagination;
+pub mod queryables;
 pub mod styles;
 
 pub use extents::{

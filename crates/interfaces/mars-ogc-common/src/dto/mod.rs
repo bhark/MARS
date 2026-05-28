@@ -6,6 +6,7 @@ pub mod collections;
 pub mod conformance;
 pub mod landing;
 pub mod links;
+pub mod queryables;
 
 #[cfg(test)]
 mod tests;

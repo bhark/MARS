@@ -8,7 +8,8 @@ use mars_types::{
 };
 use serde_json::Value;
 
-use crate::build::schema_type::json_schema_for;
+use mars_ogc_common::build::queryables::json_schema_for;
+
 use crate::build::{
     build_collection_json, build_collections_json, build_conformance_json, build_landing_json, build_queryables_json,
     build_schema_json,
