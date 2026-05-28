@@ -2666,6 +2666,7 @@ dependencies = [
 name = "mars-types"
 version = "0.0.0-dev"
 dependencies = [
+ "mars-style",
  "serde",
  "thiserror 2.0.18",
  "uuid",
