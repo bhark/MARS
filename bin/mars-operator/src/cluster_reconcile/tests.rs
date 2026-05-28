@@ -221,6 +221,28 @@ fn synthesise_config_validates() {
 }
 
 #[test]
+fn force_teardown_requested_reads_annotation() {
+    use super::{FORCE_TEARDOWN_ANNOTATION, force_teardown_requested};
+
+    let mut cr = cluster("prod-eu", vec![]);
+    assert!(!force_teardown_requested(&cr), "no annotations means no force");
+
+    cr.metadata.annotations = Some([(FORCE_TEARDOWN_ANNOTATION.to_string(), "false".to_string())].into());
+    assert!(!force_teardown_requested(&cr));
+
+    cr.metadata.annotations = Some([(FORCE_TEARDOWN_ANNOTATION.to_string(), "true".to_string())].into());
+    assert!(force_teardown_requested(&cr));
+
+    // case-insensitive truthiness
+    cr.metadata.annotations = Some([(FORCE_TEARDOWN_ANNOTATION.to_string(), "TRUE".to_string())].into());
+    assert!(force_teardown_requested(&cr));
+
+    // an unrelated annotation does not trip it
+    cr.metadata.annotations = Some([("other".to_string(), "true".to_string())].into());
+    assert!(!force_teardown_requested(&cr));
+}
+
+#[test]
 fn owner_reference_carries_cluster_uid() {
     let cr = cluster("prod-eu", vec![]);
     let owner = owner_reference(&cr).expect("owner ok");

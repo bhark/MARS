@@ -33,6 +33,22 @@ use plan::plan_jobs;
 /// successful postgres-side teardown of every provisioned source.
 pub(crate) const CLUSTER_FINALIZER: &str = "mars.forn.dk/cluster-teardown";
 
+/// Escape hatch: set `mars.forn.dk/force-teardown: "true"` on a
+/// `MarsServiceCluster` to skip the postgres-side teardown Job and release the
+/// finalizer immediately. Used when the source is unreachable and the
+/// teardown Job can never succeed, which would otherwise wedge the CR in
+/// `Terminating` forever. The slot / publication / role may be left behind on
+/// the source.
+pub(crate) const FORCE_TEARDOWN_ANNOTATION: &str = "mars.forn.dk/force-teardown";
+
+fn force_teardown_requested(cr: &MarsServiceCluster) -> bool {
+    cr.metadata
+        .annotations
+        .as_ref()
+        .and_then(|a| a.get(FORCE_TEARDOWN_ANNOTATION))
+        .is_some_and(|v| v.eq_ignore_ascii_case("true"))
+}
+
 /// Shared state for the cluster reconciler. Distinct from
 /// `reconcile::Ctx` so cluster reconciles cannot accidentally reach for
 /// MarsService-only fields (`poller`).
@@ -192,6 +208,20 @@ async fn reconcile_cleanup(cr: Arc<MarsServiceCluster>, ctx: Arc<ClusterCtx>) ->
         .clone()
         .ok_or_else(|| OperatorError::MissingField("metadata.name".into()))?;
     info!(cluster = %cluster_name, "tearing down MarsServiceCluster");
+
+    // escape hatch for a wedged source: skip the teardown Job entirely and let
+    // the finalizer helper drop the finalizer so the CR can be GC'd. the
+    // postgres-side slot/publication/role may remain and must be cleaned up by
+    // hand.
+    if force_teardown_requested(&cr) {
+        warn!(
+            cluster = %cluster_name,
+            annotation = FORCE_TEARDOWN_ANNOTATION,
+            "force-teardown requested; skipping source teardown Job and releasing finalizer. \
+             replication slot / publication / role may remain on the source and must be dropped manually"
+        );
+        return Ok(Action::await_change());
+    }
 
     let owner = owner_reference(cr.as_ref())?;
     let ns = ctx.operator_namespace.as_str();
