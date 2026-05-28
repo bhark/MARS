@@ -43,7 +43,12 @@ pub fn capabilities_xml(
 /// INFO_FORMAT MIME strings advertised in the GetFeatureInfo capability
 /// block. Mirrors the set [`crate::feature_info::info_format_mime`] accepts
 /// on the request path so capabilities and runtime stay in agreement.
-pub(super) const INFO_FORMATS: &[&str] = &["text/plain", "text/html", "application/json"];
+pub(super) const INFO_FORMATS: &[&str] = &[
+    "text/plain",
+    "text/html",
+    "application/json",
+    "application/vnd.ogc.gml/3.1.1",
+];
 
 /// Per-layer bbox derived from config. Manifest-side cell unions return
 /// once the v3 page entries surface per-binding bboxes the wms builder

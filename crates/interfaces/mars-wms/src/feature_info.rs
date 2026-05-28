@@ -1,8 +1,9 @@
 //! WMS GetFeatureInfo response formatters.
 //!
-//! Three formats: `text/plain`, `text/html`, `application/json`. GML is
-//! intentionally absent for now; clients that need it advertise alternative
-//! info-formats and most desktop GIS clients accept HTML or JSON.
+//! Four formats: `text/plain`, `text/html`, `application/json`, and GML
+//! 3.1.1 (`application/vnd.ogc.gml/3.1.1`). GML carries raw attributes only
+//! (templates are text-oriented) and is what QGIS / desktop GIS identify
+//! tools negotiate by default.
 //!
 //! Output shape was chosen to mirror MapServer / GeoServer closely enough
 //! that QGIS' identify tool renders results without any layer-specific
@@ -42,6 +43,10 @@ pub(crate) fn info_format_mime(raw: &str) -> Option<InfoFormat> {
         Some(InfoFormat::TextHtml)
     } else if trimmed.eq_ignore_ascii_case("application/json") || trimmed.eq_ignore_ascii_case("application/geo+json") {
         Some(InfoFormat::ApplicationJson)
+    } else if trimmed.eq_ignore_ascii_case("application/vnd.ogc.gml/3.1.1")
+        || trimmed.eq_ignore_ascii_case("application/vnd.ogc.gml")
+    {
+        Some(InfoFormat::Gml)
     } else {
         None
     }
@@ -94,6 +99,8 @@ pub fn format_feature_info(hits: &[LayerFeatureInfo], info_format: InfoFormat, t
         InfoFormat::TextPlain => format_text_plain(hits, templates),
         InfoFormat::TextHtml => format_text_html(hits, templates),
         InfoFormat::ApplicationJson => format_json(hits, templates),
+        // gml is attribute-oriented; text templates don't apply.
+        InfoFormat::Gml => format_gml(hits),
     }
 }
 
@@ -204,6 +211,65 @@ fn format_json(hits: &[LayerFeatureInfo], templates: &GfiTemplates) -> String {
     serde_json::to_string(&envelope).unwrap_or_else(|_| r#"{"features":[]}"#.to_owned())
 }
 
+/// GML 3.1.1 `FeatureCollection`, one `featureMember` per hit. Attributes
+/// become child elements under a per-layer feature type; geometry is not
+/// carried on [`LayerFeatureInfo`] so members are attribute-only. Templates
+/// are deliberately ignored - they are text-oriented and GML consumers want
+/// raw attributes for desktop-GIS identify.
+fn format_gml(hits: &[LayerFeatureInfo]) -> String {
+    let mut out = String::from(r#"<?xml version="1.0" encoding="UTF-8"?>"#);
+    out.push_str(
+        "<wfs:FeatureCollection \
+         xmlns:wfs=\"http://www.opengis.net/wfs\" \
+         xmlns:gml=\"http://www.opengis.net/gml\" \
+         xmlns:ms=\"http://mapserver.gis.umn.edu/mapserver\">",
+    );
+    for h in hits {
+        let type_name = ncname(h.layer.as_str());
+        out.push_str("<gml:featureMember>");
+        out.push_str("<ms:");
+        out.push_str(&type_name);
+        out.push_str(" gml:id=\"");
+        out.push_str(&xml_escape(&h.user_id.to_string()));
+        out.push_str("\">");
+        for (k, v) in &h.attrs {
+            let elem = ncname(k);
+            out.push_str("<ms:");
+            out.push_str(&elem);
+            out.push('>');
+            out.push_str(&xml_escape(&attr_value_to_string(v)));
+            out.push_str("</ms:");
+            out.push_str(&elem);
+            out.push('>');
+        }
+        out.push_str("</ms:");
+        out.push_str(&type_name);
+        out.push('>');
+        out.push_str("</gml:featureMember>");
+    }
+    out.push_str("</wfs:FeatureCollection>");
+    out
+}
+
+/// Coerce an arbitrary attribute/layer name into a valid XML NCName: a
+/// leading letter or `_`, then letters/digits/`_`/`-`/`.`. Illegal chars
+/// collapse to `_`; an empty or digit-leading result is prefixed with `_`.
+fn ncname(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        if c.is_ascii_alphanumeric() || c == '_' || c == '-' || c == '.' {
+            out.push(c);
+        } else {
+            out.push('_');
+        }
+    }
+    let needs_prefix = out.chars().next().is_none_or(|c| !c.is_ascii_alphabetic() && c != '_');
+    if needs_prefix {
+        out.insert(0, '_');
+    }
+    out
+}
+
 fn group_by_layer(hits: &[LayerFeatureInfo]) -> BTreeMap<&mars_types::LayerId, Vec<&LayerFeatureInfo>> {
     let mut out: BTreeMap<&mars_types::LayerId, Vec<&LayerFeatureInfo>> = BTreeMap::new();
     for h in hits {
@@ -295,6 +361,13 @@ fn attr_value_to_json(v: &AttrValue) -> Value {
         AttrValue::Float(f) => serde_json::Number::from_f64(*f).map_or(Value::Null, Value::Number),
         AttrValue::String(s) => Value::String(s.clone()),
     }
+}
+
+/// XML text/attribute escaping. The five predefined entities cover both
+/// element content and double-quoted attribute values, so this shares the
+/// html-escape table.
+fn xml_escape(s: &str) -> String {
+    html_escape(s)
 }
 
 fn html_escape(s: &str) -> String {

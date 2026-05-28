@@ -82,7 +82,7 @@ fn gfi_pixel_out_of_viewport_per_version() {
 fn gfi_unsupported_info_format_rejected() {
     let q = "request=GetFeatureInfo&version=1.3.0&layers=a&styles=&crs=EPSG:25832&\
                  bbox=0,0,100,100&width=10&height=10&format=image/png&\
-                 query_layers=a&info_format=application/vnd.ogc.gml&i=0&j=0";
+                 query_layers=a&info_format=application/x-unsupported&i=0&j=0";
     let err = parse_request(q, &cfg()).unwrap_err();
     assert!(matches!(
         err,

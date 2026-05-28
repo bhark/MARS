@@ -28,7 +28,9 @@ fn mime_lookup() {
         info_format_mime("application/geo+json"),
         Some(InfoFormat::ApplicationJson)
     );
-    assert_eq!(info_format_mime("application/vnd.ogc.gml"), None);
+    assert_eq!(info_format_mime("application/vnd.ogc.gml/3.1.1"), Some(InfoFormat::Gml));
+    assert_eq!(info_format_mime("application/vnd.ogc.gml"), Some(InfoFormat::Gml));
+    assert_eq!(info_format_mime("application/x-unsupported"), None);
 }
 
 #[test]
@@ -183,4 +185,66 @@ layers:
     let t = GfiTemplates::from_config(&cfg);
     assert!(t.get(&LayerId::new("a")).is_none());
     assert!(t.get(&LayerId::new("b")).is_some());
+}
+
+#[test]
+fn gml_emits_feature_member_per_hit_with_attribute_elements() {
+    let hits = vec![
+        hit(
+            "roads",
+            42,
+            vec![("name", AttrValue::String("A1".into())), ("lanes", AttrValue::Int(4))],
+        ),
+        hit("parks", 7, vec![("area_m2", AttrValue::Float(1234.5))]),
+    ];
+    let s = format_feature_info(&hits, InfoFormat::Gml, &GfiTemplates::default());
+    let expected = concat!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>"#,
+        "<wfs:FeatureCollection ",
+        "xmlns:wfs=\"http://www.opengis.net/wfs\" ",
+        "xmlns:gml=\"http://www.opengis.net/gml\" ",
+        "xmlns:ms=\"http://mapserver.gis.umn.edu/mapserver\">",
+        "<gml:featureMember><ms:roads gml:id=\"42\">",
+        "<ms:name>A1</ms:name><ms:lanes>4</ms:lanes>",
+        "</ms:roads></gml:featureMember>",
+        "<gml:featureMember><ms:parks gml:id=\"7\">",
+        "<ms:area_m2>1234.5</ms:area_m2>",
+        "</ms:parks></gml:featureMember>",
+        "</wfs:FeatureCollection>",
+    );
+    assert_eq!(s, expected);
+}
+
+#[test]
+fn gml_escapes_attribute_values() {
+    let hits = vec![hit("roads", 1, vec![("notes", AttrValue::String("a & b <c>".into()))])];
+    let s = format_feature_info(&hits, InfoFormat::Gml, &GfiTemplates::default());
+    assert!(s.contains("<ms:notes>a &amp; b &lt;c&gt;</ms:notes>"));
+    assert!(!s.contains("a & b <c>"));
+}
+
+#[test]
+fn gml_sanitizes_illegal_element_names() {
+    let hits = vec![hit("layer:weird", 1, vec![("3d height", AttrValue::Int(5))])];
+    let s = format_feature_info(&hits, InfoFormat::Gml, &GfiTemplates::default());
+    // ':' and ' ' become '_', a digit-leading name gets an '_' prefix.
+    assert!(s.contains("<ms:layer_weird"));
+    assert!(s.contains("<ms:_3d_height>5</ms:_3d_height>"));
+}
+
+#[test]
+fn gml_empty_hits_is_well_formed_empty_collection() {
+    let s = format_feature_info(&[], InfoFormat::Gml, &GfiTemplates::default());
+    assert!(s.starts_with(r#"<?xml version="1.0" encoding="UTF-8"?>"#));
+    assert!(s.ends_with("</wfs:FeatureCollection>"));
+    assert!(!s.contains("featureMember"));
+}
+
+#[test]
+fn gml_ignores_templates() {
+    let hits = vec![hit("roads", 1, vec![("name", AttrValue::String("A1".into()))])];
+    let t = templates(&[("roads", "rendered {name}")]);
+    let s = format_feature_info(&hits, InfoFormat::Gml, &t);
+    assert!(s.contains("<ms:name>A1</ms:name>"));
+    assert!(!s.contains("rendered"));
 }

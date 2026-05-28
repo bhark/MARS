@@ -271,6 +271,9 @@ pub enum InfoFormat {
     TextHtml,
     /// `application/json`. `{ "features": [{ "layer", "id", "attrs" }] }`.
     ApplicationJson,
+    /// `application/vnd.ogc.gml/3.1.1`. GML 3.1.1 FeatureCollection, one
+    /// member per hit. Required for QGIS / desktop-GIS identify parity.
+    Gml,
 }
 
 impl InfoFormat {
@@ -281,6 +284,7 @@ impl InfoFormat {
             Self::TextPlain => "text/plain; charset=utf-8",
             Self::TextHtml => "text/html; charset=utf-8",
             Self::ApplicationJson => "application/json",
+            Self::Gml => "application/vnd.ogc.gml/3.1.1; charset=utf-8",
         }
     }
 }
