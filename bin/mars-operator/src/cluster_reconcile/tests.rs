@@ -259,7 +259,7 @@ fn meta_with(finalizers: Option<Vec<String>>, deleting: bool) -> ObjectMeta {
     use k8s_openapi::jiff::Timestamp;
     ObjectMeta {
         finalizers,
-        deletion_timestamp: deleting.then(|| Time(Timestamp::UNIX_EPOCH)),
+        deletion_timestamp: deleting.then_some(Time(Timestamp::UNIX_EPOCH)),
         ..ObjectMeta::default()
     }
 }
