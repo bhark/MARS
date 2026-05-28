@@ -107,7 +107,7 @@ fn pixel_out_of_viewport_rejected() {
 
 #[test]
 fn unsupported_info_format_rejected() {
-    let p = parsed(vec!["a"], 0, 0, "application/vnd.ogc.gml", None);
+    let p = parsed(vec!["a"], 0, 0, "application/x-unsupported", None);
     let err = resolve_get_feature_info(p, &cfg(), WmsVersion::V130).unwrap_err();
     assert!(matches!(
         err,
