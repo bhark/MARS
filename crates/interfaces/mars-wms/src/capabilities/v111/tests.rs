@@ -145,6 +145,7 @@ fn queryable_layer_emits_queryable_attribute_111() {
     assert!(xml.contains("<GetFeatureInfo>"));
     assert!(xml.contains("text/plain"));
     assert!(xml.contains("application/json"));
+    assert!(xml.contains("application/vnd.ogc.fg+json"));
     assert!(xml.contains("application/vnd.ogc.gml/3.1.1"));
 }
 

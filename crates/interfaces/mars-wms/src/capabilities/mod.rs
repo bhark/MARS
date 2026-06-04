@@ -55,6 +55,7 @@ pub(super) const INFO_FORMATS: &[&str] = &[
     "text/plain",
     "text/html",
     "application/json",
+    "application/vnd.ogc.fg+json",
     "application/vnd.ogc.gml/3.1.1",
 ];
 

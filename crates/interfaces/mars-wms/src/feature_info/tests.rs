@@ -30,6 +30,14 @@ fn mime_lookup() {
     );
     assert_eq!(info_format_mime("application/vnd.ogc.gml/3.1.1"), Some(InfoFormat::Gml));
     assert_eq!(info_format_mime("application/vnd.ogc.gml"), Some(InfoFormat::Gml));
+    assert_eq!(
+        info_format_mime("application/vnd.ogc.fg+json"),
+        Some(InfoFormat::JsonFg)
+    );
+    assert_eq!(
+        info_format_mime("Application/VND.OGC.FG+JSON"),
+        Some(InfoFormat::JsonFg)
+    );
     assert_eq!(info_format_mime("application/x-unsupported"), None);
 }
 
@@ -247,4 +255,63 @@ fn gml_ignores_templates() {
     let s = format_feature_info(&hits, InfoFormat::Gml, &t);
     assert!(s.contains("<ms:name>A1</ms:name>"));
     assert!(!s.contains("rendered"));
+}
+
+#[test]
+fn json_fg_emits_feature_collection_with_profile_members() {
+    let hits = vec![hit(
+        "roads",
+        42,
+        vec![
+            ("name", AttrValue::String("A1".into())),
+            ("lanes", AttrValue::Int(4)),
+            ("active", AttrValue::Bool(true)),
+            ("missing", AttrValue::Null),
+        ],
+    )];
+    let s = format_feature_info(&hits, InfoFormat::JsonFg, &GfiTemplates::default());
+    let v: Value = serde_json::from_str(&s).unwrap();
+    assert_eq!(v["type"], "FeatureCollection");
+    assert_eq!(
+        v["conformsTo"][0],
+        "http://www.opengis.net/spec/json-fg-1/1.0/conf/core"
+    );
+    let f = &v["features"][0];
+    assert_eq!(f["type"], "Feature");
+    assert_eq!(f["featureType"], "roads");
+    assert_eq!(f["place"], Value::Null);
+    assert_eq!(f["geometry"], Value::Null);
+    // attrs renamed to the geojson `properties` member, no `attrs` key left.
+    assert!(f.get("attrs").is_none());
+    assert_eq!(f["properties"]["name"], "A1");
+    assert_eq!(f["properties"]["lanes"], 4);
+    assert_eq!(f["properties"]["active"], true);
+    assert_eq!(f["properties"]["missing"], Value::Null);
+}
+
+#[test]
+fn json_fg_carries_rendered_template_in_feature() {
+    let hits = vec![hit(
+        "roads",
+        42,
+        vec![("name", AttrValue::String("A1".into())), ("lanes", AttrValue::Int(4))],
+    )];
+    let t = templates(&[("roads", "{name}/{lanes}")]);
+    let s = format_feature_info(&hits, InfoFormat::JsonFg, &t);
+    let v: Value = serde_json::from_str(&s).unwrap();
+    let f = &v["features"][0];
+    assert_eq!(f["rendered"], "A1/4");
+    assert_eq!(f["properties"]["name"], "A1");
+}
+
+#[test]
+fn json_fg_empty_hits_is_well_formed_empty_collection() {
+    let s = format_feature_info(&[], InfoFormat::JsonFg, &GfiTemplates::default());
+    let v: Value = serde_json::from_str(&s).unwrap();
+    assert_eq!(v["type"], "FeatureCollection");
+    assert_eq!(
+        v["conformsTo"][0],
+        "http://www.opengis.net/spec/json-fg-1/1.0/conf/core"
+    );
+    assert_eq!(v["features"].as_array().unwrap().len(), 0);
 }

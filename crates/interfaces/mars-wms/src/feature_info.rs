@@ -1,7 +1,8 @@
 //! WMS GetFeatureInfo response formatters.
 //!
-//! Four formats: `text/plain`, `text/html`, `application/json`, and GML
-//! 3.1.1 (`application/vnd.ogc.gml/3.1.1`). GML carries raw attributes only
+//! Five formats: `text/plain`, `text/html`, `application/json`, JSON-FG
+//! (`application/vnd.ogc.fg+json`), and GML 3.1.1
+//! (`application/vnd.ogc.gml/3.1.1`). GML carries raw attributes only
 //! (templates are text-oriented) and is what QGIS / desktop GIS identify
 //! tools negotiate by default.
 //!
@@ -43,6 +44,8 @@ pub(crate) fn info_format_mime(raw: &str) -> Option<InfoFormat> {
         Some(InfoFormat::TextHtml)
     } else if trimmed.eq_ignore_ascii_case("application/json") || trimmed.eq_ignore_ascii_case("application/geo+json") {
         Some(InfoFormat::ApplicationJson)
+    } else if trimmed.eq_ignore_ascii_case("application/vnd.ogc.fg+json") {
+        Some(InfoFormat::JsonFg)
     } else if trimmed.eq_ignore_ascii_case("application/vnd.ogc.gml/3.1.1")
         || trimmed.eq_ignore_ascii_case("application/vnd.ogc.gml")
     {
@@ -99,6 +102,7 @@ pub fn format_feature_info(hits: &[LayerFeatureInfo], info_format: InfoFormat, t
         InfoFormat::TextPlain => format_text_plain(hits, templates),
         InfoFormat::TextHtml => format_text_html(hits, templates),
         InfoFormat::ApplicationJson => format_json(hits, templates),
+        InfoFormat::JsonFg => format_json_fg(hits, templates),
         // gml is attribute-oriented; text templates don't apply.
         InfoFormat::Gml => format_gml(hits),
     }
@@ -184,31 +188,66 @@ fn format_json(hits: &[LayerFeatureInfo], templates: &GfiTemplates) -> String {
     // tagged-enum envelope around every primitive. when a per-layer template
     // is set, an extra `"rendered"` string field carries the template output;
     // `"attrs"` is preserved so consumers can ignore the rendered string.
-    let features: Vec<Value> = hits
-        .iter()
-        .map(|h| {
-            let mut attrs = Map::new();
-            for (k, v) in &h.attrs {
-                attrs.insert(k.clone(), attr_value_to_json(v));
-            }
-            let mut feature = json!({
-                "layer": h.layer.as_str(),
-                "id": h.user_id,
-                "attrs": Value::Object(attrs),
-            });
-            if let Some(t) = templates.get(&h.layer)
-                && let Some(obj) = feature.as_object_mut()
-            {
-                obj.insert("rendered".to_owned(), Value::String(render_template(t, h)));
-            }
-            feature
-        })
-        .collect();
+    let features: Vec<Value> = hits.iter().map(|h| json_feature(h, templates)).collect();
     let envelope = json!({ "features": features });
     // serde_json on Vec<u8> is infallible for plain values; if it did fail
     // somehow, fall back to an empty envelope so the response is still
     // well-formed JSON.
     serde_json::to_string(&envelope).unwrap_or_else(|_| r#"{"features":[]}"#.to_owned())
+}
+
+const JSON_FG_CONFORMS_TO: &str = "http://www.opengis.net/spec/json-fg-1/1.0/conf/core";
+
+/// OGC JSON-FG FeatureCollection. JSON-FG is a GeoJSON profile, so each member
+/// reuses [`json_feature`] and is upgraded in place: `attrs` is renamed to the
+/// GeoJSON `properties`, null `place`/`geometry` are added (hit-test results
+/// carry no geometry), and the per-feature `featureType` plus collection-level
+/// `conformsTo` declare the JSON-FG profile.
+fn format_json_fg(hits: &[LayerFeatureInfo], templates: &GfiTemplates) -> String {
+    let features: Vec<Value> = hits
+        .iter()
+        .map(|h| {
+            let mut feature = json_feature(h, templates);
+            if let Some(obj) = feature.as_object_mut() {
+                let properties = obj.remove("attrs").unwrap_or(Value::Null);
+                obj.insert("type".to_owned(), Value::String("Feature".to_owned()));
+                obj.insert("featureType".to_owned(), Value::String(h.layer.as_str().to_owned()));
+                obj.insert("place".to_owned(), Value::Null);
+                obj.insert("geometry".to_owned(), Value::Null);
+                obj.insert("properties".to_owned(), properties);
+            }
+            feature
+        })
+        .collect();
+    let envelope = json!({
+        "type": "FeatureCollection",
+        "conformsTo": [JSON_FG_CONFORMS_TO],
+        "features": features,
+    });
+    serde_json::to_string(&envelope).unwrap_or_else(|_| {
+        format!(r#"{{"type":"FeatureCollection","conformsTo":["{JSON_FG_CONFORMS_TO}"],"features":[]}}"#)
+    })
+}
+
+/// One GeoJSON-style feature object: `{ "layer", "id", "attrs" }` plus an
+/// optional `"rendered"` template string. Shared by the plain JSON and JSON-FG
+/// formatters so attribute marshalling lives in one place.
+fn json_feature(h: &LayerFeatureInfo, templates: &GfiTemplates) -> Value {
+    let mut attrs = Map::new();
+    for (k, v) in &h.attrs {
+        attrs.insert(k.clone(), attr_value_to_json(v));
+    }
+    let mut feature = json!({
+        "layer": h.layer.as_str(),
+        "id": h.user_id,
+        "attrs": Value::Object(attrs),
+    });
+    if let Some(t) = templates.get(&h.layer)
+        && let Some(obj) = feature.as_object_mut()
+    {
+        obj.insert("rendered".to_owned(), Value::String(render_template(t, h)));
+    }
+    feature
 }
 
 /// GML 3.1.1 `FeatureCollection`, one `featureMember` per hit. Attributes
