@@ -514,6 +514,91 @@ pub async fn handle_ogc_tiles_get_tile(
     .await
 }
 
+#[utoipa::path(
+    get,
+    path = "/ogc/tiles/collections/{collectionId}/map/tiles/{tileMatrixSetId}/{tileMatrix}/{tileRow}/{tileCol}/info",
+    tag = "tiles",
+    params(
+        ("collectionId" = String, Path, description = "Collection identifier"),
+        ("tileMatrixSetId" = String, Path, description = "TileMatrixSet identifier"),
+        ("tileMatrix" = String, Path, description = "TileMatrix (zoom level) identifier"),
+        ("tileRow" = u32, Path, description = "Tile row index"),
+        ("tileCol" = u32, Path, description = "Tile column index"),
+        ("i" = u32, Query, description = "Query point x within the tile (pixels, origin top-left)"),
+        ("j" = u32, Query, description = "Query point y within the tile (pixels, origin top-left)"),
+        ("f" = Option<String>, Query, description = "Info output format: json (default), html, text, or full MIME"),
+        ("featureCount" = Option<u32>, Query, description = "Maximum feature hits to return (default 1)"),
+    ),
+    responses(
+        (status = 200, description = "Feature info for the query point", content_type = "application/json"),
+        (status = 400, description = "Invalid parameter", body = crate::ogc::tiles::errors::ProblemDetails),
+        (status = 404, description = "Collection or TMS not found", body = crate::ogc::tiles::errors::ProblemDetails),
+        (status = 406, description = "Unsupported info format", body = crate::ogc::tiles::errors::ProblemDetails),
+        (status = 503, description = "Service not ready", body = crate::ogc::tiles::errors::ProblemDetails),
+    ),
+)]
+pub async fn handle_ogc_tiles_get_feature_info(
+    State(state): State<AppState>,
+    Path((collection_id, tms_id, z, row, col)): Path<(String, String, String, String, String)>,
+    RawQuery(raw_query): RawQuery,
+    headers: HeaderMap,
+) -> Response {
+    let req_id = request_id(&state, &headers);
+    let span = tracing::info_span!("ogc_tiles_get_feature_info", req_id = %req_id);
+    async move {
+        if let Some(r) = disabled_response(&state) {
+            return r;
+        }
+        let kvp = parse_kvp(raw_query.as_deref().unwrap_or(""));
+        let parsed = match ogc::parse_get_feature_info_path(&collection_id, &tms_id, &z, &row, &col, &kvp) {
+            Ok(p) => p,
+            Err(e) => return ogc_tiles_error_response(&state.metrics, &e),
+        };
+        let resolved = match ogc::resolve_get_feature_info(parsed, &state.ogc_tiles_cfg) {
+            Ok(r) => r,
+            Err(e) => return ogc_tiles_error_response(&state.metrics, &e),
+        };
+        let mime = resolved.info_format.mime();
+        match state
+            .runtime
+            .get_feature_info(&resolved.plan, (resolved.i, resolved.j))
+            .await
+        {
+            Ok(hits) => {
+                let trimmed: Vec<_> = hits.into_iter().take(resolved.feature_count as usize).collect();
+                let body = mars_wms::format_feature_info(
+                    &trimmed,
+                    info_format_to_wms(resolved.info_format),
+                    &state.gfi_templates,
+                );
+                let mut h = HeaderMap::new();
+                match HeaderValue::from_str(mime) {
+                    Ok(v) => {
+                        h.insert(header::CONTENT_TYPE, v);
+                    }
+                    Err(_) => return (StatusCode::INTERNAL_SERVER_ERROR, "bad mime").into_response(),
+                }
+                (StatusCode::OK, h, body).into_response()
+            }
+            Err(e) => ogc_tiles_runtime_error_response(&e),
+        }
+    }
+    .instrument(span)
+    .await
+}
+
+// the gfi response formatter is WMS-owned (`format_feature_info` + the
+// per-layer template index); the tiles info sub-resource shares its output
+// shape, so we cross to the WMS info-format enum here rather than duplicating
+// template handling. `ogc::InfoFormat` is re-exported from `mars-wmts`.
+fn info_format_to_wms(fmt: ogc::InfoFormat) -> mars_wms::InfoFormat {
+    match fmt {
+        ogc::InfoFormat::TextPlain => mars_wms::InfoFormat::TextPlain,
+        ogc::InfoFormat::TextHtml => mars_wms::InfoFormat::TextHtml,
+        ogc::InfoFormat::ApplicationJson => mars_wms::InfoFormat::ApplicationJson,
+    }
+}
+
 /// Wrap a JSON metadata body in a 200 response with `application/json`,
 /// strong ETag (hash of the body), and the metadata Cache-Control max-age
 /// from cfg. Short-circuits to 304 when `If-None-Match` matches.

@@ -196,6 +196,10 @@ pub fn router(
             "/ogc/tiles/collections/{collection_id}/map/tiles/{tms}/{z}/{row}/{col}",
             get(handle_ogc_tiles_get_tile),
         )
+        .route(
+            "/ogc/tiles/collections/{collection_id}/map/tiles/{tms}/{z}/{row}/{col}/info",
+            get(handle_ogc_tiles_get_feature_info),
+        )
         .route("/ogc/tiles/tileMatrixSets", get(handle_ogc_tiles_tilematrixsets))
         .route(
             "/ogc/tiles/tileMatrixSets/{tms_id}",

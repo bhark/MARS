@@ -19,6 +19,7 @@ mars-render-plan = { workspace = true }
 mars-config      = { workspace = true }
 mars-ows-common = { workspace = true }
 mars-ogc-common = { workspace = true }
+mars-wmts       = { workspace = true }
 thiserror       = { workspace = true }
 serde           = { workspace = true, features = ["derive"] }
 serde_json      = { workspace = true }

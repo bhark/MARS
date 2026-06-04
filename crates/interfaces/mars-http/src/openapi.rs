@@ -28,9 +28,9 @@ use crate::ogc::styles::handlers::{
 use crate::ogc::tiles::errors::ProblemDetails;
 use crate::ogc::tiles::handlers::{
     __path_handle_ogc_tiles_collection, __path_handle_ogc_tiles_collections, __path_handle_ogc_tiles_conformance,
-    __path_handle_ogc_tiles_get_tile, __path_handle_ogc_tiles_landing, __path_handle_ogc_tiles_openapi,
-    __path_handle_ogc_tiles_queryables, __path_handle_ogc_tiles_tilematrixset, __path_handle_ogc_tiles_tilematrixsets,
-    __path_handle_ogc_tiles_tileset, __path_handle_ogc_tiles_tilesets,
+    __path_handle_ogc_tiles_get_feature_info, __path_handle_ogc_tiles_get_tile, __path_handle_ogc_tiles_landing,
+    __path_handle_ogc_tiles_openapi, __path_handle_ogc_tiles_queryables, __path_handle_ogc_tiles_tilematrixset,
+    __path_handle_ogc_tiles_tilematrixsets, __path_handle_ogc_tiles_tileset, __path_handle_ogc_tiles_tilesets,
 };
 
 #[derive(OpenApi)]
@@ -52,6 +52,7 @@ use crate::ogc::tiles::handlers::{
         handle_ogc_tiles_tilematrixsets,
         handle_ogc_tiles_tilematrixset,
         handle_ogc_tiles_get_tile,
+        handle_ogc_tiles_get_feature_info,
     ),
     components(schemas(
         LandingPage,

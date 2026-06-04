@@ -20,8 +20,12 @@ pub use build::{
     build_tilesets_json,
 };
 pub use error::OgcTilesError;
-pub use parse::parse_get_tile_path;
-pub use prepare::{ParsedGetTile, ResolvedGetTile, resolve_get_tile};
+pub use mars_wmts::{InfoFormat, MAX_FEATURE_COUNT};
+pub use parse::{parse_get_feature_info_path, parse_get_tile_path};
+pub use prepare::{
+    ParsedGetFeatureInfo, ParsedGetTile, ResolvedGetFeatureInfo, ResolvedGetTile, resolve_get_feature_info,
+    resolve_get_tile,
+};
 
 /// hard upper bound on absolute bbox coordinates to prevent infinite cell
 /// enumeration from astronomical computed values. mirrors the wmts guard.
@@ -63,6 +67,7 @@ pub struct OgcTilesConfig {
 pub struct OgcTilesLayerPolicy {
     pub get_tile: bool,
     pub get_collection: bool,
+    pub get_feature_info: bool,
 }
 
 impl OgcTilesConfig {
@@ -96,6 +101,7 @@ impl OgcTilesConfig {
                     OgcTilesLayerPolicy {
                         get_tile: l.permits_op(ServiceOp::OgcTilesGetTile),
                         get_collection: l.permits_op(ServiceOp::OgcTilesGetCollection),
+                        get_feature_info: l.permits_op(ServiceOp::OgcTilesGetFeatureInfo),
                     },
                 )
             })
@@ -132,6 +138,7 @@ impl OgcTilesConfig {
         match op {
             ServiceOp::OgcTilesGetTile => p.get_tile,
             ServiceOp::OgcTilesGetCollection => p.get_collection,
+            ServiceOp::OgcTilesGetFeatureInfo => p.get_feature_info,
             _ => true,
         }
     }

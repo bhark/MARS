@@ -3630,6 +3630,7 @@ dependencies = [
  "mars-render-plan",
  "mars-runtime",
  "mars-types",
+ "mars-wmts",
  "serde",
  "serde_json",
  "serde_yaml_ng",

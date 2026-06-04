@@ -1146,6 +1146,7 @@ import "list"
 			ogc_styles_get_style_metadata?: bool
 			ogc_styles_get_styles?:         bool
 			ogc_tiles_get_collection?:      bool
+			ogc_tiles_get_feature_info?:    bool
 			ogc_tiles_get_tile?:            bool
 			wfs_describe_feature_type?:     bool
 			wfs_describe_stored_queries?:   bool

@@ -27,6 +27,39 @@ pub fn parse_get_tile_path(
     tile_col: &str,
     kvp: &Kvp,
 ) -> Result<ParsedGetTile, OgcTilesError> {
+    // `f` selects the image format here; the info sub-resource reuses
+    // `parse_tile_segments` directly with its own reserved set so its `f`
+    // (info-format) never reaches the image-format parser.
+    let format = match kvp.get("f").map(String::as_str) {
+        None | Some("") => None,
+        Some(raw) => Some(parse_format(raw)?),
+    };
+    parse_tile_segments(
+        collection,
+        tms,
+        tile_matrix,
+        tile_row,
+        tile_col,
+        kvp,
+        format,
+        RESERVED_QUERY_KEYS,
+    )
+}
+
+/// Shared tile-coordinate + dimension parse used by GetTile and the `info`
+/// sub-resource. `format` is the pre-resolved image format (always `None` on
+/// the info path); `reserved` lists query keys excluded from dimension
+/// collection.
+pub(crate) fn parse_tile_segments(
+    collection: &str,
+    tms: &str,
+    tile_matrix: &str,
+    tile_row: &str,
+    tile_col: &str,
+    kvp: &Kvp,
+    format: Option<ImageFormat>,
+    reserved: &[&str],
+) -> Result<ParsedGetTile, OgcTilesError> {
     if collection.is_empty() {
         return Err(OgcTilesError::MissingParam("collectionId"));
     }
@@ -45,10 +78,6 @@ pub fn parse_get_tile_path(
             name: "tileCol",
             reason: e.to_string(),
         })?;
-    let format = match kvp.get("f").map(String::as_str) {
-        None | Some("") => None,
-        Some(raw) => Some(parse_format(raw)?),
-    };
     // reject interval / range form `start/end` on datetime up front: ogc api
     // tiles requires a single instant, and the shared scalar parser would
     // surface this as an opaque ISO 8601 parse failure otherwise.
@@ -60,7 +89,7 @@ pub fn parse_get_tile_path(
             reason: "interval/range form `start/end` is not supported; provide a single ISO 8601 instant".into(),
         });
     }
-    let dimensions = parse_ogc_dimensions::<DimensionParseError>(kvp, RESERVED_QUERY_KEYS).map_err(map_dim_error)?;
+    let dimensions = parse_ogc_dimensions::<DimensionParseError>(kvp, reserved).map_err(map_dim_error)?;
     Ok(ParsedGetTile {
         collection: collection.to_owned(),
         tilematrixset: tms.to_owned(),

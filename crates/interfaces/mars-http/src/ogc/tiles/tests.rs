@@ -293,6 +293,7 @@ async fn tile_gating_denial_returns_404_problem_json() {
         OgcTilesLayerPolicy {
             get_tile: false,
             get_collection: true,
+            get_feature_info: true,
         },
     );
     let cfg = test_config(vec![vector_layer(
@@ -348,5 +349,110 @@ async fn openapi_doc_is_parseable_and_lists_collections_path() {
     assert!(
         paths.contains_key("/ogc/tiles/collections"),
         "/ogc/tiles/collections path missing from openapi doc",
+    );
+}
+
+// --- 15. tile feature-info: no-hit -> 200 + empty json envelope ----------
+
+#[tokio::test]
+async fn tile_info_no_hit_returns_empty_features_json() {
+    // the noop runtime carries an empty manifest, so the hit-test resolves no
+    // pages and returns an empty list; the formatter still emits a well-formed
+    // json envelope and the response negotiates application/json by default.
+    let app = router_default_loaded();
+    let resp = app
+        .oneshot(get("/ogc/tiles/collections/demo/map/tiles/dk_25832/0/0/0/info?i=8&j=8"))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(resp.headers().get(header::CONTENT_TYPE).unwrap(), "application/json");
+    let body = body_json(resp).await;
+    let features = body.get("features").and_then(Value::as_array).unwrap();
+    assert!(features.is_empty(), "expected no features, got: {body}");
+}
+
+// --- 16. tile feature-info: explicit text format negotiated -------------
+
+#[tokio::test]
+async fn tile_info_text_plain_format_negotiated() {
+    let app = router_default_loaded();
+    let resp = app
+        .oneshot(get(
+            "/ogc/tiles/collections/demo/map/tiles/dk_25832/0/0/0/info?i=8&j=8&f=text",
+        ))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let ct = resp.headers().get(header::CONTENT_TYPE).cloned().unwrap();
+    assert_eq!(ct, "text/plain; charset=utf-8");
+}
+
+// --- 17. tile feature-info: missing i -> 400 problem+json ---------------
+
+#[tokio::test]
+async fn tile_info_missing_point_returns_400() {
+    let app = router_default_loaded();
+    let resp = app
+        .oneshot(get("/ogc/tiles/collections/demo/map/tiles/dk_25832/0/0/0/info?j=8"))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(
+        resp.headers().get(header::CONTENT_TYPE).cloned().unwrap(),
+        "application/problem+json",
+    );
+}
+
+// --- 18. tile feature-info: denied layer -> neutral 404 -----------------
+
+#[tokio::test]
+async fn tile_info_denied_layer_returns_404_not_403() {
+    // layer permits tile + collection but denies feature-info; the info
+    // sub-resource must collapse to a neutral 404 like a denied tile fetch.
+    let ogc_cfg = with_layer_policy(
+        test_ogc_tiles_cfg_enabled(),
+        "geo",
+        OgcTilesLayerPolicy {
+            get_tile: true,
+            get_collection: true,
+            get_feature_info: false,
+        },
+    );
+    let cfg = test_config(vec![vector_layer(
+        "geo",
+        BTreeMap::from([(ServiceOp::OgcTilesGetFeatureInfo, false)]),
+    )]);
+    let app = router_loaded(ogc_cfg, cfg);
+    let resp = app
+        .oneshot(get("/ogc/tiles/collections/geo/map/tiles/dk_25832/0/0/0/info?i=8&j=8"))
+        .await
+        .unwrap();
+    assert_eq!(
+        resp.status(),
+        StatusCode::NOT_FOUND,
+        "denied feature-info op must not leak existence via 403",
+    );
+    let body = body_json(resp).await;
+    assert_eq!(body.get("title").and_then(Value::as_str), Some("Collection not found"));
+}
+
+// --- 19. conformance advertises the tiles info class --------------------
+
+#[tokio::test]
+async fn conformance_advertises_tiles_info_uri() {
+    let app = router_default_loaded();
+    let resp = app.oneshot(get("/ogc/tiles/conformance")).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = body_json(resp).await;
+    let uris: Vec<&str> = body
+        .get("conformsTo")
+        .and_then(Value::as_array)
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert!(
+        uris.contains(&"http://www.opengis.net/spec/ogcapi-tiles-1/1.0/conf/info"),
+        "missing tiles/info conformance class: {uris:?}",
     );
 }
