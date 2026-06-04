@@ -394,6 +394,7 @@ fn split(cfg: mars_config::Config) -> (RenderDefinition, Deployment) {
         render: cfg.render,
         compiler: cfg.compiler,
         reprojection: cfg.reprojection,
+        tile_export: cfg.tile_export,
     };
     (def, dep)
 }

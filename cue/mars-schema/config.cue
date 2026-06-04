@@ -15,6 +15,7 @@ package mars_schema
 	observability?: #Observability
 	render?:        #Render
 	compiler?:      #Compiler
+	tile_export?: [...#TileExport]
 }
 
 // portable "what to render" half. authors edit this to publish layers;
@@ -40,4 +41,5 @@ package mars_schema
 	render?:        #Render
 	compiler?:      #Compiler
 	reprojection?:  #Reprojection
+	tile_export?: [...#TileExport]
 }

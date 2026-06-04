@@ -17,6 +17,7 @@ mod scales;
 mod service;
 mod source;
 mod style;
+mod tile_export;
 mod tile_matrix;
 mod wms;
 
@@ -33,6 +34,7 @@ pub use scales::*;
 pub use service::*;
 pub use source::*;
 pub use style::*;
+pub use tile_export::*;
 pub use tile_matrix::*;
 pub use wms::*;
 

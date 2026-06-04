@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::ConfigError;
 use crate::model::{
     Artifacts, Compiler, Interfaces, Layer, Observability, Render, Reprojection, Scales, ServiceMeta, Source,
-    StyleEntry, TileMatrixSet,
+    StyleEntry, TileExport, TileMatrixSet,
 };
 
 /// Top-level service configuration. Wire-format target for `Config::load`
@@ -50,6 +50,11 @@ pub struct Config {
     /// Compiler settings (incremental window, etc).
     #[serde(default)]
     pub compiler: Compiler,
+    /// Post-compile tile-export jobs. Empty (the default) leaves behaviour
+    /// unchanged; each entry pre-renders a layer's pyramid into a single-file
+    /// sink (MBTiles / PMTiles).
+    #[serde(default)]
+    pub tile_export: Vec<TileExport>,
 }
 
 /// Portable, env-agnostic "what to render" half of the service definition.
@@ -109,6 +114,9 @@ pub struct Deployment {
     /// [`RenderDefinition::reprojection`] at [`compose`] time via intersection.
     #[serde(default)]
     pub reprojection: Reprojection,
+    /// Post-compile tile-export jobs (output paths are deployment-shaped).
+    #[serde(default)]
+    pub tile_export: Vec<TileExport>,
 }
 
 /// Compose a runnable [`Config`] from a render definition and a deployment.
@@ -131,6 +139,7 @@ pub fn compose(def: RenderDefinition, dep: Deployment) -> Config {
         observability: dep.observability,
         render: dep.render,
         compiler: dep.compiler,
+        tile_export: dep.tile_export,
     }
 }
 

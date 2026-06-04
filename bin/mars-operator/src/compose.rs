@@ -103,6 +103,7 @@ pub(crate) fn compose_config(
         render,
         compiler,
         reprojection: cluster_reprojection,
+        tile_export: vec![],
     };
 
     Ok(compose(def, deployment))

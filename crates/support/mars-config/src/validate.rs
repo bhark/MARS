@@ -17,6 +17,7 @@ mod reprojection;
 mod service;
 mod source;
 mod style;
+mod tile_export;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -59,6 +60,7 @@ pub fn validate(config: &mut Config, config_dir: &Path) -> Result<(), ConfigErro
     // cross-cutting: needs both halves
     binding::validate_binding_source_refs(&config.layers, &config.sources)?;
     reprojection::validate_reprojection_coherence(&config.reprojection, &config.tile_matrix_sets, &config.sources)?;
+    tile_export::validate_tile_export(&config.tile_export, &config.layers, &config.tile_matrix_sets)?;
 
     // resolution (mutates layers)
     band::resolve_band_routing(&config.scales, &mut config.layers)?;
