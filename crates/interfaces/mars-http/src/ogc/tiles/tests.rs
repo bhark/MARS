@@ -9,9 +9,12 @@ use std::sync::Arc;
 
 use axum::Router;
 use axum::http::{StatusCode, header};
-use mars_config::{Config, Layer, ServiceOp};
+use mars_config::{Config, Layer, ServiceOp, StyleEntry};
 use mars_observability::Metrics;
+use mars_ogc_styles::OgcStylesConfig;
+use mars_ogc_tiles::dto::links::{REL_STYLES, REL_TILESET};
 use mars_ogc_tiles::{OgcTilesConfig, OgcTilesLayerPolicy};
+use mars_style::Style;
 use mars_types::{ImageFormat, LayerId};
 use serde_json::Value;
 use tower::ServiceExt;
@@ -58,6 +61,30 @@ fn router_default_loaded() -> Router {
         vector_layer("secret", BTreeMap::from([(ServiceOp::OgcTilesGetCollection, false)])),
     ]);
     router_loaded(test_ogc_tiles_cfg_enabled(), cfg)
+}
+
+/// like [`router_loaded`] but lets the caller seed the Styles allowlist so the
+/// styled-tileset exposure gate can be exercised.
+fn router_loaded_with_styles(ogc_cfg: OgcTilesConfig, styles_cfg: OgcStylesConfig, cfg: Config) -> Router {
+    let metrics = Metrics::new().unwrap();
+    let runtime = empty_runtime(&metrics);
+    runtime.swap_state(Arc::new(loaded_state(cfg)));
+    let mut cfgs = InterfaceCfgs::all_disabled();
+    cfgs.wmts = test_wmts_cfg_with(TMS_ID);
+    cfgs.ogc_tiles = ogc_cfg;
+    cfgs.ogc_styles = styles_cfg;
+    router_from(runtime, cfgs)
+}
+
+/// router carrying a "demo" layer and a single declared "road" style, with
+/// `ogc_styles` exposure left permissive (empty allowlist = expose all).
+fn router_styled_loaded() -> Router {
+    let mut cfg = test_config(vec![vector_layer("demo", BTreeMap::new())]);
+    cfg.styles
+        .insert("road".to_owned(), StyleEntry::Polygon(Style::default()));
+    let mut styles_cfg = test_ogc_styles_cfg_disabled();
+    styles_cfg.enabled = true;
+    router_loaded_with_styles(test_ogc_tiles_cfg_enabled(), styles_cfg, cfg)
 }
 
 // --- 1. landing page ----------------------------------------------------
@@ -455,5 +482,165 @@ async fn conformance_omits_unpublished_tiles_info_uri() {
     assert!(
         !uris.contains(&"http://www.opengis.net/spec/ogcapi-tiles-1/1.0/conf/info"),
         "unpublished tiles/info conformance class should not be advertised: {uris:?}",
+    );
+}
+
+// --- 20. styled tilesets list -> 200 + self link on the styled path -----
+
+#[tokio::test]
+async fn styled_tilesets_list_returns_self_under_style_path() {
+    let app = router_styled_loaded();
+    let resp = app
+        .oneshot(get("/ogc/tiles/collections/demo/styles/road/map/tiles"))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(resp.headers().get(header::CONTENT_TYPE).unwrap(), "application/json");
+    let body = body_json(resp).await;
+    let self_href = body
+        .get("links")
+        .and_then(Value::as_array)
+        .unwrap()
+        .iter()
+        .find(|l| l.get("rel").and_then(Value::as_str) == Some("self"))
+        .and_then(|l| l.get("href").and_then(Value::as_str))
+        .unwrap();
+    assert!(
+        self_href.ends_with("/collections/demo/styles/road/map/tiles"),
+        "self link must carry the styled path: {self_href}",
+    );
+    // each summary tileset href is rooted under the styled path too.
+    let tileset_href = body
+        .get("tilesets")
+        .and_then(Value::as_array)
+        .unwrap()
+        .first()
+        .and_then(|t| t.get("links").and_then(Value::as_array))
+        .unwrap()
+        .iter()
+        .find(|l| l.get("rel").and_then(Value::as_str) == Some(REL_TILESET))
+        .and_then(|l| l.get("href").and_then(Value::as_str))
+        .unwrap();
+    assert!(
+        tileset_href.contains("/styles/road/map/tiles/"),
+        "tileset summary href must carry the styled path: {tileset_href}",
+    );
+}
+
+// --- 21. styled single tileset -> 200 + reciprocal styles back-link ------
+
+#[tokio::test]
+async fn styled_tileset_metadata_links_back_to_style() {
+    let app = router_styled_loaded();
+    let resp = app
+        .oneshot(get("/ogc/tiles/collections/demo/styles/road/map/tiles/dk_25832"))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = body_json(resp).await;
+    let links = body.get("links").and_then(Value::as_array).unwrap();
+    let style_link = links
+        .iter()
+        .find(|l| l.get("rel").and_then(Value::as_str) == Some(REL_STYLES))
+        .and_then(|l| l.get("href").and_then(Value::as_str))
+        .expect("missing reciprocal styles back-link");
+    assert!(
+        style_link.ends_with("/ogc/styles/styles/road"),
+        "styles back-link must target the owning style doc: {style_link}",
+    );
+    let self_href = links
+        .iter()
+        .find(|l| l.get("rel").and_then(Value::as_str) == Some("self"))
+        .and_then(|l| l.get("href").and_then(Value::as_str))
+        .unwrap();
+    assert!(self_href.ends_with("/collections/demo/styles/road/map/tiles/dk_25832"));
+}
+
+// --- 22. unexposed style on styled path -> neutral 404 ------------------
+
+#[tokio::test]
+async fn styled_tileset_unknown_style_returns_404() {
+    let app = router_styled_loaded();
+    let resp = app
+        .oneshot(get("/ogc/tiles/collections/demo/styles/ghost/map/tiles"))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+    let ct = resp.headers().get(header::CONTENT_TYPE).cloned().unwrap();
+    assert_eq!(ct, "application/problem+json");
+    let body = body_json(resp).await;
+    assert_eq!(body.get("title").and_then(Value::as_str), Some("Style not found"));
+}
+
+// --- 23. allowlist hides an unexposed style on styled path -> 404 -------
+
+#[tokio::test]
+async fn styled_tileset_allowlist_hides_unexposed_style() {
+    let mut cfg = test_config(vec![vector_layer("demo", BTreeMap::new())]);
+    cfg.styles
+        .insert("road".to_owned(), StyleEntry::Polygon(Style::default()));
+    cfg.styles
+        .insert("rail".to_owned(), StyleEntry::Polygon(Style::default()));
+    let mut styles_cfg = test_ogc_styles_cfg_disabled();
+    styles_cfg.enabled = true;
+    styles_cfg.exposed_styles.insert("rail".to_owned());
+    let app = router_loaded_with_styles(test_ogc_tiles_cfg_enabled(), styles_cfg, cfg);
+    // "road" is declared but not in the allowlist, so it must 404 like an absent style.
+    let resp = app
+        .oneshot(get("/ogc/tiles/collections/demo/styles/road/map/tiles"))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+    let body = body_json(resp).await;
+    assert_eq!(body.get("title").and_then(Value::as_str), Some("Style not found"));
+}
+
+// --- 24. styled tileset on absent collection -> collection 404 ----------
+
+#[tokio::test]
+async fn styled_tileset_absent_collection_returns_collection_404() {
+    let app = router_styled_loaded();
+    let resp = app
+        .oneshot(get("/ogc/tiles/collections/nope/styles/road/map/tiles/dk_25832"))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+    let body = body_json(resp).await;
+    assert_eq!(body.get("title").and_then(Value::as_str), Some("Collection not found"));
+}
+
+// --- 25. styled tileset unknown TMS on visible style -> TMS 404 ---------
+
+#[tokio::test]
+async fn styled_tileset_unknown_tms_returns_tms_404() {
+    let app = router_styled_loaded();
+    let resp = app
+        .oneshot(get("/ogc/tiles/collections/demo/styles/road/map/tiles/nope"))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+    let body = body_json(resp).await;
+    assert_eq!(
+        body.get("title").and_then(Value::as_str),
+        Some("Tile matrix set not found"),
+    );
+}
+
+// --- 26. openapi doc advertises the styled tileset paths ----------------
+
+#[tokio::test]
+async fn openapi_doc_lists_styled_tileset_paths() {
+    let app = router_styled_loaded();
+    let resp = app.oneshot(get("/ogc/tiles/api")).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let json: Value = serde_json::from_str(&body_str(resp).await).unwrap();
+    let paths = json.get("paths").and_then(Value::as_object).unwrap();
+    assert!(
+        paths.contains_key("/ogc/tiles/collections/{collectionId}/styles/{styleId}/map/tiles"),
+        "styled tilesets-list path missing from openapi doc",
+    );
+    assert!(
+        paths.contains_key("/ogc/tiles/collections/{collectionId}/styles/{styleId}/map/tiles/{tileMatrixSetId}"),
+        "styled tileset path missing from openapi doc",
     );
 }

@@ -529,8 +529,34 @@ fn styles_list_emits_per_layer_cross_links_when_targets_enabled() {
         .iter()
         .filter(|r| **r == "http://www.opengis.net/def/rel/ogc/1.0/map")
         .count();
+    let n_styled_tilesets = rels
+        .iter()
+        .filter(|r| **r == "http://www.opengis.net/def/rel/ogc/1.0/tilesets-map")
+        .count();
     assert_eq!(n_data, 2);
     assert_eq!(n_map, 2);
+    assert_eq!(n_styled_tilesets, 2);
+}
+
+#[test]
+fn styles_list_styled_tileset_link_targets_per_style_tileset_path() {
+    let c = cfg_two_layers_with_interfaces(true, false);
+    let v = build_styles_list_json(&c, &open_ogc_cfg(), "https://x/ogc/styles");
+    let style = v["styles"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["id"] == "road_red")
+        .unwrap();
+    let hrefs: Vec<&str> = style["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|l| l["rel"] == "http://www.opengis.net/def/rel/ogc/1.0/tilesets-map")
+        .filter_map(|l| l["href"].as_str())
+        .collect();
+    assert!(hrefs.contains(&"https://x/ogc/tiles/collections/alpha/styles/road_red/map/tiles"));
+    assert!(hrefs.contains(&"https://x/ogc/tiles/collections/bravo/styles/road_red/map/tiles"));
 }
 
 #[test]

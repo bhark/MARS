@@ -27,6 +27,10 @@ pub const REL_STYLESHEET: &str = "stylesheet";
 /// here so non-Maps crates can cross-link to a Maps endpoint without taking
 /// a dep on `mars-ogc-maps`.
 pub const REL_MAP: &str = "http://www.opengis.net/def/rel/ogc/1.0/map";
+/// OGC: link from a resource to its map tilesets list. Mirrored here so
+/// non-Tiles crates (e.g. Styles) can cross-link to a styled-tileset list
+/// without taking a dep on `mars-ogc-tiles`.
+pub const REL_TILESETS_MAP: &str = "http://www.opengis.net/def/rel/ogc/1.0/tilesets-map";
 
 /// OGC: link from a collection to its OGC API - Features endpoint.
 pub const REL_FEATURES: &str = "http://www.opengis.net/def/rel/ogc/1.0/features";

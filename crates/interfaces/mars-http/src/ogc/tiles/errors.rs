@@ -20,6 +20,7 @@ const PROBLEM_JSON: &str = "application/problem+json";
 // do not leak existence via the `type` field.
 const TYPE_URI_TILES_COLLECTION_NOT_FOUND: &str = "https://mars.example/errors/ogc-tiles/collection-not-found";
 const TYPE_URI_TILES_TMS_NOT_FOUND: &str = "https://mars.example/errors/ogc-tiles/tile-matrix-set-not-found";
+const TYPE_URI_TILES_STYLE_NOT_FOUND: &str = "https://mars.example/errors/ogc-tiles/style-not-found";
 // runtime-side responses are not produced by OgcTilesError variants, so they
 // need their own URI family.
 const TYPE_URI_RUNTIME_SERVICE_UNAVAILABLE: &str = "https://mars.example/errors/ogc-tiles/runtime-service-unavailable";
@@ -105,6 +106,17 @@ pub(crate) fn ogc_tiles_tms_not_found(tms_id: &str) -> Response {
         TYPE_URI_TILES_TMS_NOT_FOUND,
         "Tile matrix set not found",
         format!("tile matrix set not found: {tms_id}"),
+    )
+}
+
+/// 404 for an absent or unexposed style on the styled-tileset paths. Absent
+/// and allowlist-denied collapse to the same shape so exposure cannot leak.
+pub(crate) fn ogc_tiles_style_not_found(style_id: &str) -> Response {
+    problem_response(
+        StatusCode::NOT_FOUND,
+        TYPE_URI_TILES_STYLE_NOT_FOUND,
+        "Style not found",
+        format!("style not found: {style_id}"),
     )
 }
 

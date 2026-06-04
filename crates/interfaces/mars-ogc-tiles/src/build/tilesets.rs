@@ -1,36 +1,52 @@
-//! Build `/collections/{id}/map/tiles` (tilesets list) and
-//! `/collections/{id}/map/tiles/{tms}` (single tileset). One tileset per
-//! exposed TileMatrixSet for the resolved layer.
+//! Build the tilesets list (`.../map/tiles`) and single tileset
+//! (`.../map/tiles/{tms}`) documents. The same shape serves the
+//! collection-rooted path and the per-style variant
+//! (`.../styles/{styleId}/map/tiles`); only the URL prefix differs, plus a
+//! reciprocal `styles` back-link on the styled tileset.
 
 use mars_config::{Config, ServiceOp, TileMatrixSet};
+use mars_ogc_common::ProtocolBase;
 use mars_ogc_common::build::TRS_ISO8601_GREGORIAN_UTC;
 use mars_types::{DimensionName, DimensionValue, LayerDimensionMetadata, Manifest};
 use serde_json::Value;
 
-use crate::dto::links::{Link, MEDIA_JSON, REL_GEODATA, REL_ITEM, REL_SELF, REL_TILESET, REL_TILING_SCHEME};
+use crate::dto::links::{
+    Link, MEDIA_JSON, REL_GEODATA, REL_ITEM, REL_SELF, REL_STYLES, REL_TILESET, REL_TILING_SCHEME,
+};
 use crate::dto::tilesets::{TileMatrixLimits, Tileset, TilesetDimension, TilesetSummary, TilesetsList};
+
+/// Where a tileset is rooted: the bare collection or its per-style variant.
+/// Holds the optional style segment so link assembly stays shared between the
+/// styled and non-styled builders.
+struct TilesetScope<'a> {
+    collection_id: &'a str,
+    style_id: Option<&'a str>,
+}
+
+impl TilesetScope<'_> {
+    /// Absolute prefix up to the tileset root: `{base}/collections/{id}` or
+    /// `{base}/collections/{id}/styles/{styleId}`.
+    fn prefix(&self, base_url: &str) -> String {
+        match self.style_id {
+            Some(style) => format!("{base_url}/collections/{}/styles/{style}", self.collection_id),
+            None => format!("{base_url}/collections/{}", self.collection_id),
+        }
+    }
+}
 
 /// Build the tilesets list for `collection_id`. Returns `None` when the
 /// collection is absent or denied (handlers turn that into 404).
 #[must_use]
 pub fn build_tilesets_json(cfg: &Config, base_url: &str, collection_id: &str) -> Option<Value> {
-    let layer = cfg.layers.iter().find(|l| l.name.as_str() == collection_id)?;
-    if !layer.permits_op(ServiceOp::OgcTilesGetCollection) {
-        return None;
-    }
-    let tilesets = exposed_tile_matrix_sets(cfg)
-        .into_iter()
-        .map(|(name, tms)| build_tileset_summary(base_url, collection_id, &name, &tms))
-        .collect();
-    let body = TilesetsList {
-        tilesets,
-        links: vec![
-            Link::new(format!("{base_url}/collections/{collection_id}/map/tiles"), REL_SELF)
-                .with_type(MEDIA_JSON)
-                .with_title("Tilesets"),
-        ],
-    };
-    Some(serde_json::to_value(body).unwrap_or(Value::Null))
+    build_tilesets_scoped(cfg, base_url, &scope(collection_id, None))
+}
+
+/// Per-style tilesets list at `.../styles/{styleId}/map/tiles`. Style
+/// existence / exposure is gated at the HTTP edge; this builder only shapes
+/// the styled URLs.
+#[must_use]
+pub fn build_styled_tilesets_json(cfg: &Config, base_url: &str, collection_id: &str, style_id: &str) -> Option<Value> {
+    build_tilesets_scoped(cfg, base_url, &scope(collection_id, Some(style_id)))
 }
 
 /// Build the single tileset document for `(collection_id, tms_id)`. Returns
@@ -45,20 +61,71 @@ pub fn build_tileset_json(
     collection_id: &str,
     tms_id: &str,
 ) -> Option<Value> {
-    let layer = cfg.layers.iter().find(|l| l.name.as_str() == collection_id)?;
+    build_tileset_scoped(cfg, manifest, base_url, &scope(collection_id, None), tms_id)
+}
+
+/// Per-style single tileset at `.../styles/{styleId}/map/tiles/{tms}`. Adds a
+/// reciprocal `styles` back-link to the owning style document.
+#[must_use]
+pub fn build_styled_tileset_json(
+    cfg: &Config,
+    manifest: &Manifest,
+    base_url: &str,
+    collection_id: &str,
+    style_id: &str,
+    tms_id: &str,
+) -> Option<Value> {
+    build_tileset_scoped(cfg, manifest, base_url, &scope(collection_id, Some(style_id)), tms_id)
+}
+
+fn scope<'a>(collection_id: &'a str, style_id: Option<&'a str>) -> TilesetScope<'a> {
+    TilesetScope {
+        collection_id,
+        style_id,
+    }
+}
+
+fn build_tilesets_scoped(cfg: &Config, base_url: &str, scope: &TilesetScope) -> Option<Value> {
+    let layer = cfg.layers.iter().find(|l| l.name.as_str() == scope.collection_id)?;
+    if !layer.permits_op(ServiceOp::OgcTilesGetCollection) {
+        return None;
+    }
+    let prefix = scope.prefix(base_url);
+    let tilesets = exposed_tile_matrix_sets(cfg)
+        .into_iter()
+        .map(|(name, tms)| build_tileset_summary(base_url, &prefix, scope.collection_id, &name, &tms))
+        .collect();
+    let body = TilesetsList {
+        tilesets,
+        links: vec![
+            Link::new(format!("{prefix}/map/tiles"), REL_SELF)
+                .with_type(MEDIA_JSON)
+                .with_title("Tilesets"),
+        ],
+    };
+    Some(serde_json::to_value(body).unwrap_or(Value::Null))
+}
+
+fn build_tileset_scoped(
+    cfg: &Config,
+    manifest: &Manifest,
+    base_url: &str,
+    scope: &TilesetScope,
+    tms_id: &str,
+) -> Option<Value> {
+    let layer = cfg.layers.iter().find(|l| l.name.as_str() == scope.collection_id)?;
     if !layer.permits_op(ServiceOp::OgcTilesGetCollection) {
         return None;
     }
     let exposed = exposed_tile_matrix_sets(cfg);
     let (name, tms) = exposed.iter().find(|(n, _)| n == tms_id)?;
 
-    let links = vec![
-        Link::new(
-            format!("{base_url}/collections/{collection_id}/map/tiles/{name}"),
-            REL_SELF,
-        )
-        .with_type(MEDIA_JSON)
-        .with_title("Tileset"),
+    let prefix = scope.prefix(base_url);
+    let collection_id = scope.collection_id;
+    let mut links = vec![
+        Link::new(format!("{prefix}/map/tiles/{name}"), REL_SELF)
+            .with_type(MEDIA_JSON)
+            .with_title("Tileset"),
         Link::new(format!("{base_url}/tileMatrixSets/{name}"), REL_TILING_SCHEME)
             .with_type(MEDIA_JSON)
             .with_title("Tiling scheme"),
@@ -70,11 +137,19 @@ pub fn build_tileset_json(
             .with_title("Owning collection"),
         // url template per OGC API - Tiles. clients substitute the placeholders.
         Link::new(
-            format!("{base_url}/collections/{collection_id}/map/tiles/{name}/{{tileMatrix}}/{{tileRow}}/{{tileCol}}"),
+            format!("{prefix}/map/tiles/{name}/{{tileMatrix}}/{{tileRow}}/{{tileCol}}"),
             REL_ITEM,
         )
         .with_title("Map tile template"),
     ];
+    if let Some(style) = scope.style_id {
+        let styles_root = ProtocolBase::new(base_url, "/ogc/tiles").styles();
+        links.push(
+            Link::new(format!("{styles_root}/styles/{style}"), REL_STYLES)
+                .with_type(MEDIA_JSON)
+                .with_title("Owning style"),
+        );
+    }
 
     let dimensions = manifest
         .dimension_metadata
@@ -94,19 +169,22 @@ pub fn build_tileset_json(
     Some(serde_json::to_value(body).unwrap_or(Value::Null))
 }
 
-fn build_tileset_summary(base_url: &str, collection_id: &str, name: &str, tms: &TileMatrixSet) -> TilesetSummary {
+fn build_tileset_summary(
+    base_url: &str,
+    prefix: &str,
+    collection_id: &str,
+    name: &str,
+    tms: &TileMatrixSet,
+) -> TilesetSummary {
     TilesetSummary {
         title: format!("{collection_id} tiles in {name}"),
         tile_matrix_set_uri: format!("{base_url}/tileMatrixSets/{name}"),
         crs: tms.crs.as_str().to_owned(),
         data_type: "map".into(),
         links: vec![
-            Link::new(
-                format!("{base_url}/collections/{collection_id}/map/tiles/{name}"),
-                REL_TILESET,
-            )
-            .with_type(MEDIA_JSON)
-            .with_title("Tileset"),
+            Link::new(format!("{prefix}/map/tiles/{name}"), REL_TILESET)
+                .with_type(MEDIA_JSON)
+                .with_title("Tileset"),
             Link::new(format!("{base_url}/tileMatrixSets/{name}"), REL_TILING_SCHEME)
                 .with_type(MEDIA_JSON)
                 .with_title("Tiling scheme"),

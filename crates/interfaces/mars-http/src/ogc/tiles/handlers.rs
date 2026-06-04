@@ -16,7 +16,8 @@ use tracing::Instrument;
 use crate::middleware::{ResolvedPublicUrl, request_id};
 use crate::ogc::tiles::cache::{apply_validators, if_none_match_hits, metadata_etag, not_modified_response, tile_etag};
 use crate::ogc::tiles::errors::{
-    ogc_tiles_collection_not_found, ogc_tiles_error_response, ogc_tiles_runtime_error_response, ogc_tiles_tms_not_found,
+    ogc_tiles_collection_not_found, ogc_tiles_error_response, ogc_tiles_runtime_error_response,
+    ogc_tiles_style_not_found, ogc_tiles_tms_not_found,
 };
 use crate::state::AppState;
 
@@ -343,13 +344,7 @@ pub async fn handle_ogc_tiles_tileset(
         // missing layer => 404 collection (existence-leak protection); the
         // tms-not-found branch only triggers when the collection itself is
         // visible but the requested tms is not exposed.
-        if cfg
-            .layers
-            .iter()
-            .find(|l| l.name.as_str() == collection_id)
-            .filter(|l| l.permits_op(mars_config::ServiceOp::OgcTilesGetCollection))
-            .is_none()
-        {
+        if !collection_visible(cfg, &collection_id) {
             return ogc_tiles_collection_not_found(&collection_id);
         }
         match ogc::build_tileset_json(cfg, &rs.manifest, &base, &collection_id, &tms_id) {
@@ -359,6 +354,126 @@ pub async fn handle_ogc_tiles_tileset(
     }
     .instrument(span)
     .await
+}
+
+#[utoipa::path(
+    get,
+    path = "/ogc/tiles/collections/{collectionId}/styles/{styleId}/map/tiles",
+    tag = "tiles",
+    params(
+        ("collectionId" = String, Path, description = "Collection identifier"),
+        ("styleId" = String, Path, description = "Style identifier"),
+    ),
+    responses(
+        (status = 200, description = "Styled tilesets list", body = mars_ogc_tiles::dto::tilesets::TilesetsList),
+        (status = 404, description = "Collection or style not found", body = crate::ogc::tiles::errors::ProblemDetails),
+        (status = 503, description = "Service not ready", body = crate::ogc::tiles::errors::ProblemDetails),
+    ),
+)]
+pub async fn handle_ogc_tiles_styled_tilesets(
+    State(state): State<AppState>,
+    Extension(public): Extension<ResolvedPublicUrl>,
+    Path((collection_id, style_id)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Response {
+    let req_id = request_id(&state, &headers);
+    let span = tracing::info_span!("ogc_tiles_styled_tilesets", req_id = %req_id);
+    async move {
+        if let Some(r) = disabled_response(&state) {
+            return r;
+        }
+        let Some(rs) = state.runtime.current_state() else {
+            return ogc_tiles_runtime_error_response(&RuntimeError::NotReady);
+        };
+        let cfg = match rs.config_or_err() {
+            Ok(c) => c,
+            Err(e) => return ogc_tiles_runtime_error_response(&e),
+        };
+        // collection existence before style, so each missing resource maps to
+        // its own neutral 404 without leaking the other.
+        if !collection_visible(cfg, &collection_id) {
+            return ogc_tiles_collection_not_found(&collection_id);
+        }
+        if !style_visible(&state, cfg, &style_id) {
+            return ogc_tiles_style_not_found(&style_id);
+        }
+        let base = public.url.join("/ogc/tiles");
+        match ogc::build_styled_tilesets_json(cfg, &base, &collection_id, &style_id) {
+            Some(body) => metadata_json_response(&state, &headers, body),
+            None => ogc_tiles_collection_not_found(&collection_id),
+        }
+    }
+    .instrument(span)
+    .await
+}
+
+#[utoipa::path(
+    get,
+    path = "/ogc/tiles/collections/{collectionId}/styles/{styleId}/map/tiles/{tileMatrixSetId}",
+    tag = "tiles",
+    params(
+        ("collectionId" = String, Path, description = "Collection identifier"),
+        ("styleId" = String, Path, description = "Style identifier"),
+        ("tileMatrixSetId" = String, Path, description = "TileMatrixSet identifier"),
+    ),
+    responses(
+        (status = 200, description = "Styled tileset metadata", body = mars_ogc_tiles::dto::tilesets::Tileset),
+        (status = 404, description = "Collection, style, or TMS not found", body = crate::ogc::tiles::errors::ProblemDetails),
+        (status = 503, description = "Service not ready", body = crate::ogc::tiles::errors::ProblemDetails),
+    ),
+)]
+pub async fn handle_ogc_tiles_styled_tileset(
+    State(state): State<AppState>,
+    Extension(public): Extension<ResolvedPublicUrl>,
+    Path((collection_id, style_id, tms_id)): Path<(String, String, String)>,
+    headers: HeaderMap,
+) -> Response {
+    let req_id = request_id(&state, &headers);
+    let span = tracing::info_span!("ogc_tiles_styled_tileset", req_id = %req_id);
+    async move {
+        if let Some(r) = disabled_response(&state) {
+            return r;
+        }
+        let Some(rs) = state.runtime.current_state() else {
+            return ogc_tiles_runtime_error_response(&RuntimeError::NotReady);
+        };
+        let cfg = match rs.config_or_err() {
+            Ok(c) => c,
+            Err(e) => return ogc_tiles_runtime_error_response(&e),
+        };
+        // collection existence first, then style, then tms - each missing
+        // resource collapses to its own neutral 404 without leaking the others.
+        if !collection_visible(cfg, &collection_id) {
+            return ogc_tiles_collection_not_found(&collection_id);
+        }
+        if !style_visible(&state, cfg, &style_id) {
+            return ogc_tiles_style_not_found(&style_id);
+        }
+        let base = public.url.join("/ogc/tiles");
+        match ogc::build_styled_tileset_json(cfg, &rs.manifest, &base, &collection_id, &style_id, &tms_id) {
+            Some(body) => metadata_json_response(&state, &headers, body),
+            None => ogc_tiles_tms_not_found(&tms_id),
+        }
+    }
+    .instrument(span)
+    .await
+}
+
+/// A collection is reachable when its layer exists and permits the tiles
+/// get-collection op. Absent and denied collapse to `false` so the 404 cannot
+/// leak existence.
+fn collection_visible(cfg: &mars_config::Config, collection_id: &str) -> bool {
+    cfg.layers
+        .iter()
+        .find(|l| l.name.as_str() == collection_id)
+        .is_some_and(|l| l.permits_op(mars_config::ServiceOp::OgcTilesGetCollection))
+}
+
+/// A style is reachable on the tiles surface only when it is declared in
+/// config and exposed by the Styles allowlist. Absent and denied collapse to
+/// the same `false` so the styled-tileset 404 cannot leak exposure.
+fn style_visible(state: &AppState, cfg: &mars_config::Config, style_id: &str) -> bool {
+    cfg.styles.contains_key(style_id) && state.ogc_styles_cfg.is_exposed(style_id)
 }
 
 #[utoipa::path(

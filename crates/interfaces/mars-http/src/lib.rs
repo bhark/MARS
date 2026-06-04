@@ -200,6 +200,14 @@ pub fn router(
             get(handle_ogc_tiles_tileset),
         )
         .route(
+            "/ogc/tiles/collections/{collection_id}/styles/{style_id}/map/tiles",
+            get(handle_ogc_tiles_styled_tilesets),
+        )
+        .route(
+            "/ogc/tiles/collections/{collection_id}/styles/{style_id}/map/tiles/{tms}",
+            get(handle_ogc_tiles_styled_tileset),
+        )
+        .route(
             "/ogc/tiles/collections/{collection_id}/map/tiles/{tms}/{z}/{row}/{col}",
             get(handle_ogc_tiles_get_tile),
         )

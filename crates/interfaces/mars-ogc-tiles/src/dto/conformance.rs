@@ -19,6 +19,7 @@ pub const CONFORMANCE_URIS: &[&str] = &[
     "http://www.opengis.net/spec/ogcapi-tiles-1/1.0/conf/tileset",
     "http://www.opengis.net/spec/ogcapi-tiles-1/1.0/conf/tilesets-list",
     "http://www.opengis.net/spec/ogcapi-tiles-1/1.0/conf/geodata-tilesets",
+    // styled tilesets are a path variant of geodata-tilesets, not a distinct part-1 class
     // tile feature-info is not a published tiles part-1 conformance class
 
     // queryables conformance class (OGC API - Features Part 3), shared by the

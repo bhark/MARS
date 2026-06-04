@@ -3,7 +3,7 @@
 use serde_json::Value;
 
 use super::conformance::CONFORMANCE_URIS;
-use super::links::{Link, MEDIA_TMS_JSON, REL_TILESET, REL_TILESETS_MAP, REL_TILING_SCHEME};
+use super::links::{Link, MEDIA_TMS_JSON, REL_STYLES, REL_TILESET, REL_TILESETS_MAP, REL_TILING_SCHEME};
 use super::tilematrixsets::{TileMatrixDoc, TileMatrixSetDoc};
 use super::tilesets::{TileMatrixLimits, Tileset, TilesetSummary, TilesetsList};
 
@@ -127,5 +127,6 @@ fn tiles_specific_rel_constants_match_ogc_strings() {
     assert!(REL_TILESETS_MAP.ends_with("tilesets-map"));
     assert!(REL_TILESET.ends_with("tileset"));
     assert!(REL_TILING_SCHEME.ends_with("tiling-scheme"));
+    assert_eq!(REL_STYLES, "http://www.opengis.net/def/rel/ogc/1.0/styles");
     assert_eq!(MEDIA_TMS_JSON, "application/json");
 }

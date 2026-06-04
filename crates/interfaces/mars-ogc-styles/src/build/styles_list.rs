@@ -6,7 +6,7 @@ use mars_config::Config;
 use mars_ogc_common::ProtocolBase;
 use mars_ogc_common::dto::links::Link;
 use mars_ogc_common::media::{MEDIA_GEOJSON, MEDIA_GML32, MEDIA_JSON};
-use mars_ogc_common::rels::{REL_ALTERNATE, REL_DATA, REL_ITEMS, REL_MAP, REL_SELF, REL_STYLESHEET};
+use mars_ogc_common::rels::{REL_ALTERNATE, REL_DATA, REL_ITEMS, REL_MAP, REL_SELF, REL_STYLESHEET, REL_TILESETS_MAP};
 use serde_json::Value;
 
 use crate::OgcStylesConfig;
@@ -47,6 +47,14 @@ pub fn build_styles_list_json(cfg: &Config, ogc_cfg: &OgcStylesConfig, base_url:
                         Link::new(format!("{}/collections/{layer}", base.tiles()), REL_DATA)
                             .with_type(MEDIA_JSON)
                             .with_title(format!("Tiled layer using this style: {layer}")),
+                    );
+                    links.push(
+                        Link::new(
+                            format!("{}/collections/{layer}/styles/{id}/map/tiles", base.tiles()),
+                            REL_TILESETS_MAP,
+                        )
+                        .with_type(MEDIA_JSON)
+                        .with_title(format!("Styled tileset list for layer: {layer}")),
                     );
                 }
                 if maps_enabled {

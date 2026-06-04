@@ -16,8 +16,8 @@ use mars_types::{ImageFormat, LayerId};
 
 pub use build::{
     build_collection_json, build_collections_json, build_collections_json_paged, build_conformance_json,
-    build_landing_json, build_queryables_json, build_tilematrixset_json, build_tilematrixsets_json, build_tileset_json,
-    build_tilesets_json,
+    build_landing_json, build_queryables_json, build_styled_tileset_json, build_styled_tilesets_json,
+    build_tilematrixset_json, build_tilematrixsets_json, build_tileset_json, build_tilesets_json,
 };
 pub use error::OgcTilesError;
 pub use mars_wmts::{InfoFormat, MAX_FEATURE_COUNT};

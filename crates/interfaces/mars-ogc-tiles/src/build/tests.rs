@@ -5,7 +5,8 @@ use serde_json::Value;
 
 use crate::build::{
     build_collection_json, build_collections_json, build_conformance_json, build_landing_json, build_queryables_json,
-    build_tilematrixset_json, build_tilematrixsets_json, build_tileset_json, build_tilesets_json,
+    build_styled_tileset_json, build_styled_tilesets_json, build_tilematrixset_json, build_tilematrixsets_json,
+    build_tileset_json, build_tilesets_json,
 };
 use crate::dto::conformance::CONFORMANCE_URIS;
 
@@ -446,6 +447,63 @@ fn tileset_returns_doc_with_item_template_link() {
 fn tileset_none_for_unknown_tms() {
     let c = cfg_with_tms();
     assert!(build_tileset_json(&c, &empty_manifest(), "https://x/ogc/tiles", "roads", "ghost").is_none());
+}
+
+#[test]
+fn styled_tilesets_list_roots_links_under_style_path() {
+    let c = cfg_with_tms();
+    let v = build_styled_tilesets_json(&c, "https://x/ogc/tiles", "roads", "road").unwrap();
+    let self_href = v["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["rel"] == "self")
+        .and_then(|l| l["href"].as_str())
+        .unwrap();
+    assert!(self_href.ends_with("/collections/roads/styles/road/map/tiles"));
+    let tileset_href = v["tilesets"][0]["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["rel"].as_str().is_some_and(|r| r.ends_with("/tileset")))
+        .and_then(|l| l["href"].as_str())
+        .unwrap();
+    assert!(tileset_href.contains("/styles/road/map/tiles/"));
+}
+
+#[test]
+fn styled_tileset_carries_reciprocal_styles_backlink() {
+    let c = cfg_with_tms();
+    let v = build_styled_tileset_json(
+        &c,
+        &empty_manifest(),
+        "https://x/ogc/tiles",
+        "roads",
+        "road",
+        "WebMercatorQuad",
+    )
+    .unwrap();
+    let style_href = v["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["rel"].as_str().is_some_and(|r| r.ends_with("/styles")))
+        .and_then(|l| l["href"].as_str())
+        .expect("missing styles back-link");
+    assert_eq!(style_href, "https://x/ogc/styles/styles/road");
+    // the item template still routes through the styled path.
+    let item = v["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["rel"] == "item")
+        .unwrap();
+    assert!(
+        item["href"]
+            .as_str()
+            .unwrap()
+            .contains("/styles/road/map/tiles/WebMercatorQuad/{tileMatrix}/")
+    );
 }
 
 #[test]
