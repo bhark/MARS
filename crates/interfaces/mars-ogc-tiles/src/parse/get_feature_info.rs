@@ -9,7 +9,7 @@
 use mars_ows_common::parse::Kvp;
 
 use crate::OgcTilesError;
-use crate::parse::get_tile::parse_tile_segments;
+use crate::parse::get_tile::{TileSegments, parse_tile_segments};
 use crate::prepare::{ParsedGetFeatureInfo, ParsedGetTile};
 
 /// query keys carrying info-request semantics rather than dimension axes.
@@ -26,11 +26,13 @@ pub fn parse_get_feature_info_path(
     kvp: &Kvp,
 ) -> Result<ParsedGetFeatureInfo, OgcTilesError> {
     let tile: ParsedGetTile = parse_tile_segments(
-        collection,
-        tms,
-        tile_matrix,
-        tile_row,
-        tile_col,
+        TileSegments {
+            collection,
+            tms,
+            tile_matrix,
+            tile_row,
+            tile_col,
+        },
         kvp,
         None,
         RESERVED_QUERY_KEYS,

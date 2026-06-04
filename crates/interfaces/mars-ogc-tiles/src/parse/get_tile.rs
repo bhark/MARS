@@ -15,6 +15,15 @@ use crate::prepare::ParsedGetTile;
 /// `parse_ogc_dimensions`.
 const RESERVED_QUERY_KEYS: &[&str] = &["f"];
 
+/// Captured URL path segments shared by GetTile and the `info` sub-resource.
+pub(crate) struct TileSegments<'a> {
+    pub collection: &'a str,
+    pub tms: &'a str,
+    pub tile_matrix: &'a str,
+    pub tile_row: &'a str,
+    pub tile_col: &'a str,
+}
+
 /// Parse a GetTile resource-path request. The router strips the prefix and
 /// hands the captured segments. `kvp` carries the full query string: `f` is
 /// the optional format selector; every other entry is collected as a
@@ -35,11 +44,13 @@ pub fn parse_get_tile_path(
         Some(raw) => Some(parse_format(raw)?),
     };
     parse_tile_segments(
-        collection,
-        tms,
-        tile_matrix,
-        tile_row,
-        tile_col,
+        TileSegments {
+            collection,
+            tms,
+            tile_matrix,
+            tile_row,
+            tile_col,
+        },
         kvp,
         format,
         RESERVED_QUERY_KEYS,
@@ -51,15 +62,18 @@ pub fn parse_get_tile_path(
 /// the info path); `reserved` lists query keys excluded from dimension
 /// collection.
 pub(crate) fn parse_tile_segments(
-    collection: &str,
-    tms: &str,
-    tile_matrix: &str,
-    tile_row: &str,
-    tile_col: &str,
+    seg: TileSegments<'_>,
     kvp: &Kvp,
     format: Option<ImageFormat>,
     reserved: &[&str],
 ) -> Result<ParsedGetTile, OgcTilesError> {
+    let TileSegments {
+        collection,
+        tms,
+        tile_matrix,
+        tile_row,
+        tile_col,
+    } = seg;
     if collection.is_empty() {
         return Err(OgcTilesError::MissingParam("collectionId"));
     }
