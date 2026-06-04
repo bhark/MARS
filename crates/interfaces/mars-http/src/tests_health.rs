@@ -79,6 +79,7 @@ async fn readyz_200_after_swap_state() {
             ogc_features: test_ogc_features_cfg_disabled(),
             wfs: test_wfs_cfg_disabled(),
             feature_source: None,
+            feature_write_source: None,
             cors: None,
             rate_limit: None,
             gfi_templates: GfiTemplates::default(),

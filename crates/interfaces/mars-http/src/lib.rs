@@ -142,6 +142,7 @@ pub fn router(
         rate_limit,
         gfi_templates,
         feature_source,
+        feature_write_source,
         resolver,
     } = interfaces;
     // a wfs endpoint without a backing source is a misconfiguration; the
@@ -165,6 +166,7 @@ pub fn router(
         wfs_cfg: Arc::new(wfs_cfg),
         gfi_templates: Arc::new(gfi_templates),
         feature_source,
+        feature_write_source,
         metrics,
         request_counter: Arc::new(AtomicU64::new(0)),
     };
@@ -265,11 +267,14 @@ pub fn router(
         )
         .route(
             "/ogc/features/collections/{collection_id}/items",
-            get(handle_ogc_features_items),
+            get(handle_ogc_features_items).post(handle_ogc_features_create_item),
         )
         .route(
             "/ogc/features/collections/{collection_id}/items/{feature_id}",
-            get(handle_ogc_features_item),
+            get(handle_ogc_features_item)
+                .put(handle_ogc_features_replace_item)
+                .patch(handle_ogc_features_update_item)
+                .delete(handle_ogc_features_delete_item),
         );
     let mut router = router
         .with_state(state.clone())

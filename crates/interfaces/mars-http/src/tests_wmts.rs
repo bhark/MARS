@@ -132,6 +132,7 @@ async fn wmts_capabilities_etag_changes_with_manifest_body() {
             ogc_features: test_ogc_features_cfg_disabled(),
             wfs: test_wfs_cfg_disabled(),
             feature_source: None,
+            feature_write_source: None,
             cors: None,
             rate_limit: None,
             gfi_templates: GfiTemplates::default(),

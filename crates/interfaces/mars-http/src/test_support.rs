@@ -18,7 +18,7 @@ use mars_config::{
     LayerOws, LayerWms, Observability, PostgisBackend, Render, Scales, ServiceMeta, ServiceOp, Source, SourceBackend,
     SourceBinding, SourceId, TileMatrixLevel, TileMatrixSet,
 };
-use mars_features::FeatureSource;
+use mars_features::{FeatureSource, FeatureWriteSource};
 use mars_observability::Metrics;
 use mars_ogc_features::OgcFeaturesConfig;
 use mars_ogc_maps::OgcMapsConfig;
@@ -421,6 +421,7 @@ pub(crate) struct InterfaceCfgs {
     pub ogc_features: OgcFeaturesConfig,
     pub wfs: WfsConfig,
     pub feature_source: Option<Arc<dyn FeatureSource>>,
+    pub feature_write_source: Option<Arc<dyn FeatureWriteSource>>,
 }
 
 impl InterfaceCfgs {
@@ -435,6 +436,7 @@ impl InterfaceCfgs {
             ogc_features: test_ogc_features_cfg_disabled(),
             wfs: test_wfs_cfg_disabled(),
             feature_source: None,
+            feature_write_source: None,
         }
     }
 }
@@ -472,6 +474,7 @@ pub(crate) fn router_from_with_caps(
             ogc_features: cfgs.ogc_features,
             wfs: cfgs.wfs,
             feature_source: cfgs.feature_source,
+            feature_write_source: cfgs.feature_write_source,
             cors: None,
             rate_limit: None,
             gfi_templates: GfiTemplates::default(),
@@ -550,6 +553,7 @@ pub(crate) fn router_with_cors(cors: Option<CorsConfig>) -> Router {
             ogc_features: test_ogc_features_cfg_disabled(),
             wfs: test_wfs_cfg_disabled(),
             feature_source: None,
+            feature_write_source: None,
             cors,
             rate_limit: None,
             gfi_templates: GfiTemplates::default(),
@@ -580,6 +584,7 @@ pub(crate) fn router_with_wms_cfg(wms_cfg: WmsConfig) -> Router {
             ogc_features: test_ogc_features_cfg_disabled(),
             wfs: test_wfs_cfg_disabled(),
             feature_source: None,
+            feature_write_source: None,
             cors: None,
             rate_limit: None,
             gfi_templates: GfiTemplates::default(),
@@ -610,6 +615,7 @@ pub(crate) fn router_with_wmts_cfg(wmts_cfg: WmtsConfig) -> Router {
             ogc_features: test_ogc_features_cfg_disabled(),
             wfs: test_wfs_cfg_disabled(),
             feature_source: None,
+            feature_write_source: None,
             cors: None,
             rate_limit: None,
             gfi_templates: GfiTemplates::default(),

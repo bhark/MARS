@@ -146,7 +146,11 @@ package mars_schema
 	"wms_describe_layer" |
 	"wmts_get_tile" |
 	"wmts_get_capabilities" |
-	"wmts_get_feature_info"
+	"wmts_get_feature_info" |
+	"ogc_features_create_item" |
+	"ogc_features_replace_item" |
+	"ogc_features_update_item" |
+	"ogc_features_delete_item"
 
 // per-layer ows metadata + cross-protocol request gating.
 #LayerOws: {

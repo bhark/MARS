@@ -1,4 +1,4 @@
-//! Sibling tests for `build_feature_source`. The interesting property is
+//! Sibling tests for `build_feature_handles`. The interesting property is
 //! that the helper does not open a Postgres pool when both WFS and OGC API
 //! Features are disabled. Connecting unconditionally would pin runtime pods
 //! to a live database they will never query.
@@ -7,7 +7,7 @@
 
 use std::path::PathBuf;
 
-use mars_bin_shared::{build_feature_source, load_config_from_disk};
+use mars_bin_shared::{build_feature_handles, load_config_from_disk};
 
 fn workspace_fixtures() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -28,7 +28,7 @@ async fn returns_none_when_both_protocols_disabled() {
         return;
     }
     // the committed fixture leaves wfs / ogc_features unset; both default
-    // to disabled. build_feature_source MUST short-circuit before touching
+    // to disabled. build_feature_handles MUST short-circuit before touching
     // the pg adapter so a no-feature deployment never opens a pool.
     let path = workspace_fixtures().join("minimal.cue");
     let cfg = load_config_from_disk(&path).expect("load minimal fixture");
@@ -37,8 +37,15 @@ async fn returns_none_when_both_protocols_disabled() {
         !cfg.interfaces.ogc_features.enabled,
         "fixture should leave ogc_features disabled"
     );
-    let fs = build_feature_source(&cfg).await.expect("build_feature_source");
-    assert!(fs.is_none(), "expected None feature source when both flags off");
+    let handles = build_feature_handles(&cfg).await.expect("build_feature_handles");
+    assert!(
+        handles.read.is_none(),
+        "expected None feature source when both flags off"
+    );
+    assert!(
+        handles.write.is_none(),
+        "expected None write source when both flags off"
+    );
 }
 
 #[tokio::test]
@@ -58,6 +65,15 @@ async fn errors_when_features_enabled_with_unreachable_dsn() {
     cfg.interfaces.ogc_features.enabled = true;
     // the pool builder validates the dsn but does not connect; we should
     // get Some(_) without docker present.
-    let fs = build_feature_source(&cfg).await.expect("build_feature_source");
-    assert!(fs.is_some(), "expected Some feature source when ogc_features enabled");
+    let handles = build_feature_handles(&cfg).await.expect("build_feature_handles");
+    assert!(
+        handles.read.is_some(),
+        "expected Some feature source when ogc_features enabled"
+    );
+    // no layer opts into a write op, so the write handle stays None even with
+    // the read endpoint enabled.
+    assert!(
+        handles.write.is_none(),
+        "expected None write source when no collection permits writes"
+    );
 }

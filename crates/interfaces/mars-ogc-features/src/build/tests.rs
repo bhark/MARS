@@ -71,6 +71,31 @@ layers:
     serde_yaml_ng::from_str(yaml).unwrap()
 }
 
+fn cfg_one_writable_layer() -> mars_config::Config {
+    let yaml = r#"
+service: { name: t, title: "T", abstract: "A", contact_email: ops@x }
+sources:
+  - { id: default, type: postgis, dsn: "postgres://x", native_crs: EPSG:25832 }
+artifacts:
+  store: { type: fs, path: /tmp }
+  cache: { path: /tmp/c, max_size: 1GiB }
+scales:
+  bands: [{ name: hi, max_denom_exclusive: 25000 }]
+interfaces: {}
+reprojection:
+  allowlist: [EPSG:25832]
+layers:
+  - name: roads
+    title: "Roads"
+    type: line
+    sources:
+      - { kind: postgis_table, from: roads, geometry_column: g, attributes: [name] }
+    ows:
+      request_gating: { ogc_features_create_item: true, ogc_features_delete_item: true }
+"#;
+    serde_yaml_ng::from_str(yaml).unwrap()
+}
+
 fn empty_manifest() -> Manifest {
     Manifest::empty(0, "t")
 }
@@ -123,8 +148,9 @@ fn landing_html_alternate_present_only_when_html_on() {
 
 #[test]
 fn conformance_emits_core_uris() {
+    let c = cfg_one_vector();
     let ogc = OgcFeaturesConfig::default();
-    let v = build_conformance_json(&ogc);
+    let v = build_conformance_json(&c, &ogc);
     let list = v["conformsTo"].as_array().unwrap();
     let strs: Vec<&str> = list.iter().filter_map(Value::as_str).collect();
     for needle in CONFORMANCE_URIS_CORE {
@@ -135,7 +161,8 @@ fn conformance_emits_core_uris() {
 
 #[test]
 fn conformance_declares_sortby_class() {
-    let v = build_conformance_json(&OgcFeaturesConfig::default());
+    let c = cfg_one_vector();
+    let v = build_conformance_json(&c, &OgcFeaturesConfig::default());
     let strs: Vec<&str> = v["conformsTo"]
         .as_array()
         .unwrap()
@@ -147,14 +174,43 @@ fn conformance_declares_sortby_class() {
 
 #[test]
 fn conformance_suppresses_html_when_off() {
+    let c = cfg_one_vector();
     let ogc = OgcFeaturesConfig {
         html: false,
         ..Default::default()
     };
-    let v = build_conformance_json(&ogc);
+    let v = build_conformance_json(&c, &ogc);
     let list = v["conformsTo"].as_array().unwrap();
     let strs: Vec<&str> = list.iter().filter_map(Value::as_str).collect();
     assert!(!strs.iter().any(|s| s.ends_with("/conf/html")));
+}
+
+#[test]
+fn conformance_omits_transactions_when_read_only() {
+    let c = cfg_one_vector();
+    let v = build_conformance_json(&c, &OgcFeaturesConfig::default());
+    let strs: Vec<&str> = v["conformsTo"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert!(!strs.iter().any(|s| s.contains("ogcapi-features-4")));
+}
+
+#[test]
+fn conformance_declares_transactions_when_writable() {
+    let c = cfg_one_writable_layer();
+    let v = build_conformance_json(&c, &OgcFeaturesConfig::default());
+    let strs: Vec<&str> = v["conformsTo"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    for needle in crate::dto::conformance::CONFORMANCE_URIS_TRANSACTIONS {
+        assert!(strs.contains(needle), "missing {needle}");
+    }
 }
 
 #[test]

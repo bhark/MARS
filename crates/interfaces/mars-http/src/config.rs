@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use mars_config::{CorsConfig, RateLimitConfig};
-use mars_features::FeatureSource;
+use mars_features::{FeatureSource, FeatureWriteSource};
 use mars_ogc_features::OgcFeaturesConfig;
 use mars_ogc_maps::OgcMapsConfig;
 use mars_ogc_styles::OgcStylesConfig;
@@ -55,6 +55,11 @@ pub struct InterfacesConfig {
     /// `None` disables both protocols regardless of their `enabled` flags so
     /// the bin never wires a feature endpoint without a backing source.
     pub feature_source: Option<Arc<dyn FeatureSource>>,
+    /// Optional write adapter for OGC API - Features Part 4 transactions.
+    /// `None` leaves the collection read-only - the write routes mount but
+    /// reject with a typed error. Writes target the source DB and are not
+    /// visible in rendered output until the next compile.
+    pub feature_write_source: Option<Arc<dyn FeatureWriteSource>>,
     /// Trust policy + optional public-url override for the forwarded-headers
     /// resolver middleware.
     pub resolver: ResolverState,

@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
 
-use mars_features::FeatureSource;
+use mars_features::{FeatureSource, FeatureWriteSource};
 use mars_observability::Metrics;
 use mars_ogc_features::OgcFeaturesConfig;
 use mars_ogc_maps::OgcMapsConfig;
@@ -64,6 +64,9 @@ pub struct AppState {
     /// when neither protocol is enabled; the router does not mount the
     /// matching routes in that case.
     pub(crate) feature_source: Option<Arc<dyn FeatureSource>>,
+    /// Optional Part 4 write adapter. `None` keeps every collection read-only;
+    /// the write routes still mount but answer with a typed error.
+    pub(crate) feature_write_source: Option<Arc<dyn FeatureWriteSource>>,
     pub(crate) metrics: Metrics,
     pub(crate) request_counter: Arc<AtomicU64>,
 }

@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow};
 use futures_util::StreamExt;
-use mars_bin_shared::{build_feature_source, build_store_and_publisher, build_stylesheet, load_fonts};
+use mars_bin_shared::{build_feature_handles, build_store_and_publisher, build_stylesheet, load_fonts};
 use mars_config::{Compression as ConfigCompression, Config};
 use mars_ows_common::PublicUrl;
 use mars_render::{Compression as RenderCompression, TinySkiaEncoder, TinySkiaRenderer};
@@ -41,7 +41,7 @@ pub(crate) async fn run(cfg: Arc<Config>, shutdown: CancellationToken) -> Result
     let ogc_styles_cfg = mars_ogc_styles::OgcStylesConfig::from_config(&cfg);
     let ogc_features_cfg = mars_ogc_features::OgcFeaturesConfig::from_config(&cfg);
     let wfs_cfg = mars_wfs::WfsConfig::from_config(&cfg);
-    let feature_source = build_feature_source(&cfg).await?;
+    let feature_handles = build_feature_handles(&cfg).await?;
     let pixel_budget = mars_runtime::resolve_pixel_budget(&cfg.render).context("resolve render.pixel_budget")?;
     let images = Arc::new(mars_runtime::images::MutableImageRegistry::new());
     let raster_sources = composition::build_raster_sources(&cfg).context("build raster source registry")?;
@@ -163,7 +163,8 @@ pub(crate) async fn run(cfg: Arc<Config>, shutdown: CancellationToken) -> Result
             cors: cfg.interfaces.cors.clone(),
             rate_limit: cfg.interfaces.rate_limit.clone(),
             gfi_templates: mars_wms::GfiTemplates::from_config(&cfg),
-            feature_source,
+            feature_source: feature_handles.read,
+            feature_write_source: feature_handles.write,
             resolver,
         },
         metrics,

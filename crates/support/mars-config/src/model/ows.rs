@@ -79,6 +79,10 @@ pub enum ServiceOp {
     OgcFeaturesGetItem,
     OgcFeaturesGetQueryables,
     OgcFeaturesGetSchema,
+    OgcFeaturesCreateItem,
+    OgcFeaturesReplaceItem,
+    OgcFeaturesUpdateItem,
+    OgcFeaturesDeleteItem,
 }
 
 impl ServiceOp {
@@ -116,7 +120,25 @@ impl ServiceOp {
             Self::OgcFeaturesGetItem => "ogc_features_get_item",
             Self::OgcFeaturesGetQueryables => "ogc_features_get_queryables",
             Self::OgcFeaturesGetSchema => "ogc_features_get_schema",
+            Self::OgcFeaturesCreateItem => "ogc_features_create_item",
+            Self::OgcFeaturesReplaceItem => "ogc_features_replace_item",
+            Self::OgcFeaturesUpdateItem => "ogc_features_update_item",
+            Self::OgcFeaturesDeleteItem => "ogc_features_delete_item",
         }
+    }
+
+    /// `true` for the Part 4 transaction operations (POST/PUT/PATCH/DELETE on
+    /// items). These default to *deny*: a layer surfaces no write capability
+    /// unless its `request_gating` explicitly opts in. See [`Self::write_default`].
+    #[must_use]
+    pub const fn is_features_write(self) -> bool {
+        matches!(
+            self,
+            Self::OgcFeaturesCreateItem
+                | Self::OgcFeaturesReplaceItem
+                | Self::OgcFeaturesUpdateItem
+                | Self::OgcFeaturesDeleteItem
+        )
     }
 }
 

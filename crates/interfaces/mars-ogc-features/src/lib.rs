@@ -25,4 +25,7 @@ pub use parse::{
     ParsedItemPath, ParsedItemsPath, ParsedItemsQuery, parse_feature_id, parse_item_path, parse_items_path,
     parse_items_query,
 };
-pub use prepare::{ResolvedItem, ResolvedItems, resolve_item, resolve_items};
+pub use prepare::{
+    ResolvedItem, ResolvedItems, ResolvedWrite, WriteOp, any_collection_writable, decode_feature_write, resolve_item,
+    resolve_items, resolve_write,
+};

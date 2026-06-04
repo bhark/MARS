@@ -26,6 +26,7 @@ use tokio_postgres::NoTls;
 pub mod bootstrap;
 mod compile_session;
 mod features;
+mod features_write;
 mod fetch;
 mod leader;
 #[doc(hidden)]

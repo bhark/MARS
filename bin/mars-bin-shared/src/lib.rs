@@ -17,7 +17,7 @@ mod sources;
 mod stores;
 mod stylesheet;
 
-pub use feeds::build_feature_source;
+pub use feeds::{FeatureHandles, build_feature_handles};
 pub use fonts::load_fonts;
 pub use load::load_config_from_disk;
 pub use sources::{build_pg_source, build_sources, unique_postgis_source};

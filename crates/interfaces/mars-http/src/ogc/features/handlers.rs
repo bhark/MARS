@@ -3,15 +3,23 @@
 //! the right MIME (GeoJSON, GML 3.2, HTML, problem+json) and applies
 //! ETag + Cache-Control validators.
 //!
-//! Items + Item are the only paths that touch the live `FeatureSource`;
-//! metadata endpoints render straight from `Config` + `Manifest`.
+//! Items + Item are the read paths that touch the live `FeatureSource`;
+//! the POST/PUT/PATCH/DELETE handlers drive the Part 4 `FeatureWriteSource`.
+//! Metadata endpoints render straight from `Config` + `Manifest`.
+//!
+//! Freshness: a Part 4 write lands in the source DB and is durable on a 2xx,
+//! but it is NOT reflected in rendered tiles/maps - or even in the read items
+//! responses above - until the next compiler pass materialises a fresh
+//! artifact. See [`mars_features::FeatureWriteSource`] for the contract.
 
+use axum::body::Bytes;
 use axum::extract::{Extension, Path, RawQuery, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Redirect, Response};
 use mars_config::{BindingKind, Config};
 use mars_features::RowBytes;
 use mars_ogc_features as ogc;
+use mars_ogc_features::WriteOp;
 use mars_runtime::RuntimeError;
 use mars_types::{CrsCode, FeatureIdKind, LayerId, Manifest};
 use tracing::Instrument;
@@ -68,7 +76,14 @@ pub async fn handle_ogc_features_conformance(State(state): State<AppState>, head
         if let Some(r) = disabled_response(&state) {
             return r;
         }
-        let body = ogc::build_conformance_json(&state.ogc_features_cfg);
+        let Some(rs) = state.runtime.current_state() else {
+            return ogc_features_service_unavailable("service not ready");
+        };
+        let cfg = match rs.config_or_err() {
+            Ok(c) => c,
+            Err(_) => return ogc_features_service_unavailable("service not ready"),
+        };
+        let body = ogc::build_conformance_json(cfg, &state.ogc_features_cfg);
         metadata_json_response(
             &state,
             &headers,
@@ -412,6 +427,254 @@ pub async fn handle_ogc_features_item(
     }
     .instrument(span)
     .await
+}
+
+// ----- Part 4 write handlers -----
+
+/// `POST /collections/{id}/items` - create a feature. 201 + `Location` on
+/// success. The created feature lands in the source DB and is not visible in
+/// rendered output until the next compile.
+pub async fn handle_ogc_features_create_item(
+    State(state): State<AppState>,
+    Extension(public): Extension<ResolvedPublicUrl>,
+    Path(collection_id): Path<String>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let req_id = request_id(&state, &headers);
+    let span = tracing::info_span!("ogc_features_create_item", req_id = %req_id);
+    async move {
+        let prepared = match prepare_write(&state, &collection_id, WriteOp::Create) {
+            Ok(p) => p,
+            Err(r) => return r,
+        };
+        let WritePrep {
+            write_source, binding, ..
+        } = prepared;
+
+        let allowed = allowed_props(&binding);
+        let (write, _id) = match ogc::decode_feature_write(&body, &allowed, true) {
+            Ok(w) => w,
+            Err(e) => return ogc_features_error_response(&state.metrics, &e),
+        };
+
+        match write_source.create_feature(&binding, &write).await {
+            Ok(new_id) => {
+                let location = public
+                    .url
+                    .join(&format!("/ogc/features/collections/{collection_id}/items/{new_id}"));
+                created_response(location.as_str(), &new_id.to_string())
+            }
+            Err(e) => {
+                tracing::error!(error = %e, "ogc_features create_feature failed");
+                feature_error_response(&state.metrics, &e)
+            }
+        }
+    }
+    .instrument(span)
+    .await
+}
+
+/// `PUT /collections/{id}/items/{featureId}` - full replacement. 204 on
+/// success, 404 when the feature is absent.
+pub async fn handle_ogc_features_replace_item(
+    State(state): State<AppState>,
+    Path((collection_id, feature_id)): Path<(String, String)>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let req_id = request_id(&state, &headers);
+    let span = tracing::info_span!("ogc_features_replace_item", req_id = %req_id);
+    async move {
+        let prepared = match prepare_write(&state, &collection_id, WriteOp::Replace) {
+            Ok(p) => p,
+            Err(r) => return r,
+        };
+        let fid = match parse_path_feature_id(&state, &prepared, &collection_id, &feature_id) {
+            Ok(f) => f,
+            Err(r) => return r,
+        };
+        let allowed = allowed_props(&prepared.binding);
+        let (write, _id) = match ogc::decode_feature_write(&body, &allowed, true) {
+            Ok(w) => w,
+            Err(e) => return ogc_features_error_response(&state.metrics, &e),
+        };
+
+        match prepared
+            .write_source
+            .replace_feature(&prepared.binding, &fid, &write)
+            .await
+        {
+            Ok(true) => StatusCode::NO_CONTENT.into_response(),
+            Ok(false) => ogc_features_feature_not_found(&collection_id, &feature_id),
+            Err(e) => {
+                tracing::error!(error = %e, "ogc_features replace_feature failed");
+                feature_error_response(&state.metrics, &e)
+            }
+        }
+    }
+    .instrument(span)
+    .await
+}
+
+/// `PATCH /collections/{id}/items/{featureId}` - partial update. 204 on
+/// success, 404 when the feature is absent.
+pub async fn handle_ogc_features_update_item(
+    State(state): State<AppState>,
+    Path((collection_id, feature_id)): Path<(String, String)>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let req_id = request_id(&state, &headers);
+    let span = tracing::info_span!("ogc_features_update_item", req_id = %req_id);
+    async move {
+        let prepared = match prepare_write(&state, &collection_id, WriteOp::Update) {
+            Ok(p) => p,
+            Err(r) => return r,
+        };
+        let fid = match parse_path_feature_id(&state, &prepared, &collection_id, &feature_id) {
+            Ok(f) => f,
+            Err(r) => return r,
+        };
+        let allowed = allowed_props(&prepared.binding);
+        // PATCH: geometry optional.
+        let (write, _id) = match ogc::decode_feature_write(&body, &allowed, false) {
+            Ok(w) => w,
+            Err(e) => return ogc_features_error_response(&state.metrics, &e),
+        };
+
+        match prepared
+            .write_source
+            .update_feature(&prepared.binding, &fid, &write)
+            .await
+        {
+            Ok(true) => StatusCode::NO_CONTENT.into_response(),
+            Ok(false) => ogc_features_feature_not_found(&collection_id, &feature_id),
+            Err(e) => {
+                tracing::error!(error = %e, "ogc_features update_feature failed");
+                feature_error_response(&state.metrics, &e)
+            }
+        }
+    }
+    .instrument(span)
+    .await
+}
+
+/// `DELETE /collections/{id}/items/{featureId}`. 204 on success, 404 when
+/// the feature is absent.
+pub async fn handle_ogc_features_delete_item(
+    State(state): State<AppState>,
+    Path((collection_id, feature_id)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Response {
+    let req_id = request_id(&state, &headers);
+    let span = tracing::info_span!("ogc_features_delete_item", req_id = %req_id);
+    async move {
+        let prepared = match prepare_write(&state, &collection_id, WriteOp::Delete) {
+            Ok(p) => p,
+            Err(r) => return r,
+        };
+        let fid = match parse_path_feature_id(&state, &prepared, &collection_id, &feature_id) {
+            Ok(f) => f,
+            Err(r) => return r,
+        };
+
+        match prepared.write_source.delete_feature(&prepared.binding, &fid).await {
+            Ok(true) => StatusCode::NO_CONTENT.into_response(),
+            Ok(false) => ogc_features_feature_not_found(&collection_id, &feature_id),
+            Err(e) => {
+                tracing::error!(error = %e, "ogc_features delete_feature failed");
+                feature_error_response(&state.metrics, &e)
+            }
+        }
+    }
+    .instrument(span)
+    .await
+}
+
+/// Shared per-request write context: the resolved binding + native CRS, the
+/// write adapter, and the layer id. Built by [`prepare_write`].
+struct WritePrep {
+    write_source: std::sync::Arc<dyn mars_features::FeatureWriteSource>,
+    binding: mars_features::SourceBinding,
+    layer: LayerId,
+}
+
+/// Boot + gate + resolve the common write prefix shared by all four handlers:
+/// disabled short-circuit, runtime readiness, op gating (default deny),
+/// presence of a write adapter, and binding construction. On any failure the
+/// matching `Response` is returned in `Err`.
+fn prepare_write(state: &AppState, collection_id: &str, op: WriteOp) -> Result<WritePrep, Response> {
+    if let Some(r) = disabled_response(state) {
+        return Err(r);
+    }
+    let Some(rs) = state.runtime.current_state() else {
+        return Err(ogc_features_service_unavailable("service not ready"));
+    };
+    let cfg = match rs.config_or_err() {
+        Ok(c) => c,
+        Err(_) => return Err(ogc_features_service_unavailable("service not ready")),
+    };
+    let resolved =
+        ogc::resolve_write(collection_id, op, cfg).map_err(|e| ogc_features_error_response(&state.metrics, &e))?;
+
+    // a writable, gated collection still needs a wired write adapter. absent
+    // one, the collection is read-only - surface a typed error, never a panic.
+    let Some(write_source) = state.feature_write_source.clone() else {
+        return Err(ogc_features_error_response(
+            &state.metrics,
+            &ogc::OgcFeaturesError::NotImplemented {
+                what: "feature write backend not configured".into(),
+            },
+        ));
+    };
+
+    let (binding, _native_crs) =
+        resolve_port_binding(cfg, &resolved.layer).map_err(|_| ogc_features_collection_not_found(collection_id))?;
+    Ok(WritePrep {
+        write_source,
+        binding,
+        layer: resolved.layer,
+    })
+}
+
+/// Parse the path feature-id against the layer's advertised id kind, reusing
+/// the same resolver the read item handler uses so kinds stay consistent.
+fn parse_path_feature_id(
+    state: &AppState,
+    prepared: &WritePrep,
+    collection_id: &str,
+    feature_id: &str,
+) -> Result<mars_features::FeatureId, Response> {
+    let Some(rs) = state.runtime.current_state() else {
+        return Err(ogc_features_service_unavailable("service not ready"));
+    };
+    let cfg = match rs.config_or_err() {
+        Ok(c) => c,
+        Err(_) => return Err(ogc_features_service_unavailable("service not ready")),
+    };
+    let kind = layer_feature_id_kind(cfg, &rs.manifest, &prepared.layer);
+    ogc::parse_feature_id(feature_id, kind, collection_id).map_err(|e| ogc_features_error_response(&state.metrics, &e))
+}
+
+/// Allowlist of writable property names = the binding's projected attributes.
+/// The id field is set on create/replace via the path or body id, not as a
+/// property, so it is intentionally excluded here.
+fn allowed_props(binding: &mars_features::SourceBinding) -> Vec<String> {
+    binding.attribute_names().map(str::to_owned).collect()
+}
+
+/// 201 Created with `Location` and a tiny JSON echo of the new id.
+fn created_response(location: &str, new_id: &str) -> Response {
+    let body = serde_json::json!({ "id": new_id });
+    let bytes = serde_json::to_vec(&body).unwrap_or_else(|_| b"{}".to_vec());
+    let mut resp = (StatusCode::CREATED, bytes).into_response();
+    let h = resp.headers_mut();
+    h.insert(header::CONTENT_TYPE, HeaderValue::from_static("application/json"));
+    if let Ok(v) = HeaderValue::from_str(location) {
+        h.insert(header::LOCATION, v);
+    }
+    resp
 }
 
 // ----- emit helpers -----

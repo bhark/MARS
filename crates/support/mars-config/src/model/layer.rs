@@ -90,9 +90,10 @@ pub struct Layer {
 impl Layer {
     /// Resolved gating decision for any OWS-family operation. The explicit
     /// `ows.request_gating` map wins. When it is silent, every op default-
-    /// allows except `WmsGetFeatureInfo`, which falls back to the legacy
-    /// [`LayerWms::enable_get_feature_info`] opt-in (GFI's spec-default is
-    /// deny).
+    /// allows except `WmsGetFeatureInfo` (falls back to the legacy
+    /// [`LayerWms::enable_get_feature_info`] opt-in) and the Features Part 4
+    /// write ops, which default to *deny* - a collection is read-only until
+    /// the operator explicitly opts a write op in.
     #[must_use]
     pub fn permits_op(&self, op: ServiceOp) -> bool {
         if let Some(b) = self.ows.request_gating.get(&op).copied() {
@@ -100,8 +101,24 @@ impl Layer {
         }
         match op {
             ServiceOp::WmsGetFeatureInfo => self.wms.enable_get_feature_info,
+            op if op.is_features_write() => false,
             _ => true,
         }
+    }
+
+    /// `true` when this layer permits at least one Features Part 4 write op.
+    /// Drives conditional advertisement of the transactions conformance
+    /// classes so a read-only deployment never claims Part 4.
+    #[must_use]
+    pub fn permits_any_features_write(&self) -> bool {
+        [
+            ServiceOp::OgcFeaturesCreateItem,
+            ServiceOp::OgcFeaturesReplaceItem,
+            ServiceOp::OgcFeaturesUpdateItem,
+            ServiceOp::OgcFeaturesDeleteItem,
+        ]
+        .into_iter()
+        .any(|op| self.permits_op(op))
     }
 }
 

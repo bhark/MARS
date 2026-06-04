@@ -134,6 +134,27 @@ import "list"
 		...
 	}])
 
+	// Channel selection: source-raster band -> rasteriser channel.
+	//
+	// SLD names bands by string; we keep the authored name and let
+	// the source
+	// adapter resolve it. For RGB sources `Rgb` selects three bands;
+	// for
+	// single-band sources `Gray` picks one (typically interpreted via
+	// a
+	// `ColorMap`).
+	#ChannelSelection: matchN(1, [{
+		kind!:   "gray"
+		source!: string
+		...
+	}, {
+		blue!:  string
+		green!: string
+		kind!:  "rgb"
+		red!:   string
+		...
+	}])
+
 	// Layer class.
 	#Class: {
 		// "Else" branch: fires only when no prior class (in source order)
@@ -201,6 +222,40 @@ import "list"
 		...
 	}])
 
+	// Colour ramp: ordered stops over a scalar pixel value. The
+	// renderer reads
+	// the source pixel value (after `ChannelSelection` +
+	// `ContrastEnhancement`),
+	// finds the bracketing stops, and produces the output colour
+	// according to
+	// `mode`.
+	//
+	// `stops` is kept in author-supplied order; the renderer expects
+	// ascending
+	// `value` and treats out-of-order or duplicate stops as authoring
+	// errors.
+	#ColorMap: {
+		mode!: #ColorMapMode
+		stops!: [...#ColorMapStop]
+		...
+	}
+
+	// How values between two stops are coloured.
+	#ColorMapMode: matchN(1, ["ramp", "intervals", "values"])
+
+	// One stop on a [`ColorMap`]. `opacity` defaults to `1.0`; when
+	// authored
+	// it overrides the stop colour's own alpha so SLD's per-entry
+	// opacity
+	// composes with the symbol-wide `opacity` predictably.
+	#ColorMapStop: {
+		colour!:  #Colour
+		label?:   null | string
+		opacity?: null | number
+		value!:   number
+		...
+	}
+
 	// Colour parsed from one of:
 	// - `#rrggbb` / `#rrggbbaa`
 	// - css3 named colours (case-insensitive, e.g. `red`,
@@ -229,6 +284,26 @@ import "list"
 		position?:     string
 		...
 	}
+
+	// SLD `ContrastEnhancement`. `Normalize` stretches the dynamic
+	// range to
+	// `[0, 1]`; `Histogram` is a histogram-equalisation hint; `Gamma`
+	// applies
+	// `out = in^(1/gamma)`. Authored `Normalize`/`Histogram` carry no
+	// extra
+	// parameters at the SLD layer; `Gamma` carries one positive
+	// scalar.
+	#ContrastEnhancement: matchN(1, [{
+		kind!: "normalize"
+		...
+	}, {
+		kind!: "histogram"
+		...
+	}, {
+		kind!:  "gamma"
+		value!: number
+		...
+	}])
 
 	// CORS policy. `allow_origins = ["*"]` advertises a wildcard
 	// origin;
@@ -770,6 +845,8 @@ import "list"
 		// `WmsGetFeatureInfo`, which falls back to
 		// [`super::LayerWms::enable_get_feature_info`] for back-compat).
 		request_gating?: close({
+			ogc_features_create_item?:      bool
+			ogc_features_delete_item?:      bool
 			ogc_features_get_collection?:   bool
 			ogc_features_get_collections?:  bool
 			ogc_features_get_item?:         bool
@@ -777,11 +854,14 @@ import "list"
 			ogc_features_get_landing?:      bool
 			ogc_features_get_queryables?:   bool
 			ogc_features_get_schema?:       bool
+			ogc_features_replace_item?:     bool
+			ogc_features_update_item?:      bool
 			ogc_maps_get_map?:              bool
 			ogc_styles_get_style?:          bool
 			ogc_styles_get_style_metadata?: bool
 			ogc_styles_get_styles?:         bool
 			ogc_tiles_get_collection?:      bool
+			ogc_tiles_get_feature_info?:    bool
 			ogc_tiles_get_tile?:            bool
 			wfs_describe_feature_type?:     bool
 			wfs_describe_stored_queries?:   bool
@@ -1140,6 +1220,13 @@ import "list"
 
 		// Tile source binding.
 		source!: #RasterSourceBinding
+
+		// Optional symbology for typed (non-`u8`) scalar tiles: a colour
+		// ramp
+		// the runtime samples to fold raw samples into RGBA. When absent
+		// the
+		// runtime falls back to a min/max linear stretch to grayscale.
+		symbol?: matchN(>=1, [#RasterSymbol, null])
 		...
 	}
 
@@ -1176,6 +1263,29 @@ import "list"
 		// Tile edge length in pixels. Defaults to 256 (slippy-map
 		// convention).
 		tile_size?: int & >=0
+		...
+	}
+
+	// Authored raster styling. `None` fields mean "leave the source
+	// pixels as
+	// they came". the renderer applies fields in a fixed order:
+	// channel selection -> contrast enhancement -> colour map ->
+	// opacity.
+	#RasterSymbol: {
+		// How to fold multi-band source pixels into the rasteriser's RGBA
+		// working space.
+		channel_selection?: matchN(>=1, [#ChannelSelection, null])
+
+		// Colour ramp / classification table.
+		color_map?: matchN(>=1, [#ColorMap, null])
+
+		// Pre-colour-map contrast stretch.
+		contrast_enhancement?: matchN(>=1, [#ContrastEnhancement, null])
+
+		// Per-symbol alpha multiplier in `[0.0, 1.0]`. composed with the
+		// source
+		// raster's own alpha and any per-stop opacity in `color_map`.
+		opacity?: null | number
 		...
 	}
 

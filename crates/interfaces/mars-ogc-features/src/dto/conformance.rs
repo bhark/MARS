@@ -30,3 +30,16 @@ pub const CONFORMANCE_URIS_CORE: &[&str] = &[
 
 /// HTML conformance class. Emitted only when `OgcFeaturesConfig.html` is on.
 pub const CONFORMANCE_URI_HTML: &str = "http://www.opengis.net/spec/ogcapi-features-1/1.0/conf/html";
+
+/// Part 4 (Create/Replace/Update/Delete) conformance classes. Emitted only
+/// when at least one collection permits a write op, so a read-only deployment
+/// never advertises transactions. The `features` class is the dependency
+/// binding transactions to the Part 1 collection-items endpoint;
+/// `create-replace-delete` covers POST/PUT/DELETE and `update` covers PATCH.
+/// URIs verbatim from the OGC API - Features Part 4 standard (clause 2,
+/// conformance).
+pub const CONFORMANCE_URIS_TRANSACTIONS: &[&str] = &[
+    "http://www.opengis.net/spec/ogcapi-features-4/1.0/conf/features",
+    "http://www.opengis.net/spec/ogcapi-features-4/1.0/conf/create-replace-delete",
+    "http://www.opengis.net/spec/ogcapi-features-4/1.0/conf/update",
+];
