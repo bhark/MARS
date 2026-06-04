@@ -10,8 +10,8 @@ use crate::capabilities::serve_capabilities;
 use crate::middleware::{ResolvedPublicUrl, request_id};
 use crate::state::AppState;
 use crate::{
-    runtime_error_response, wms_error_response, wms_runtime_xml_response, wms_runtime_xml_response_plain,
-    wmts_error_response, wmts_runtime_error_response,
+    runtime_error_response, wms_capabilities_exception_response, wms_error_response, wms_runtime_xml_response,
+    wms_runtime_xml_response_plain, wmts_error_response, wmts_runtime_error_response,
 };
 
 // `Accept` participates in WMS/WMTS KVP format negotiation (see
@@ -65,8 +65,12 @@ pub async fn handle_wms(
         };
 
         match parsed {
-            WmsRequest::GetCapabilities => {
-                serve_capabilities(state.wms_capabilities.for_version(version), &public.url, &headers)
+            WmsRequest::GetCapabilities(params) => {
+                let current = state.runtime.current_manifest_version().unwrap_or(0).to_string();
+                match mars_wms::update_sequence_exception(version, params.update_sequence.as_deref(), &current) {
+                    Some(xml) => wms_capabilities_exception_response(xml),
+                    None => serve_capabilities(state.wms_capabilities.for_version(version), &public.url, &headers),
+                }
             }
             WmsRequest::DescribeLayer(req) => {
                 match mars_wms::describe_layer_xml(&state.wms_cfg, version, &public.url, &req) {

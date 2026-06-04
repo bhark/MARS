@@ -13,6 +13,7 @@
 
 pub(crate) mod common;
 mod describe_layer;
+mod get_capabilities;
 mod get_feature_info;
 mod get_legend;
 pub(crate) mod get_map;
@@ -26,6 +27,7 @@ use get_legend::resolve_get_legend_from_kvp;
 use get_map::resolve_get_map_from_kvp;
 use version::negotiate_version;
 
+pub use get_capabilities::GetCapabilitiesParams;
 pub use get_feature_info::parse_get_feature_info;
 pub use get_legend::parse_get_legend_graphic;
 pub use get_map::parse_get_map;
@@ -42,7 +44,9 @@ pub fn parse_request(query: &str, cfg: &WmsConfig) -> Result<(WmsVersion, WmsReq
     let request = require(&kvp, "request")?;
     let request = match request.as_str() {
         s if s.eq_ignore_ascii_case("GetMap") => WmsRequest::GetMap(resolve_get_map_from_kvp(&kvp, cfg, version)?),
-        s if s.eq_ignore_ascii_case("GetCapabilities") => WmsRequest::GetCapabilities,
+        s if s.eq_ignore_ascii_case("GetCapabilities") => {
+            WmsRequest::GetCapabilities(get_capabilities::parse(&kvp, cfg)?)
+        }
         s if s.eq_ignore_ascii_case("GetFeatureInfo") => {
             WmsRequest::GetFeatureInfo(resolve_get_feature_info_from_kvp(&kvp, cfg, version)?)
         }

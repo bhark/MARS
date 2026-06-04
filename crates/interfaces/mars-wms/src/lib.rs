@@ -23,12 +23,15 @@ use std::collections::BTreeMap;
 use mars_config::{Config, ServiceOp};
 use mars_types::{CrsCode, ImageFormat, LayerId};
 
-pub use capabilities::capabilities_xml;
+pub use capabilities::{capabilities_xml, update_sequence};
 pub use describe_layer::{LayerKind, ResolvedDescribeLayer, SldVersion, describe_layer_xml};
-pub use exception::service_exception_report;
+pub use exception::{
+    UpdateSequenceOutcome, compare_update_sequence, service_exception_report, update_sequence_exception,
+};
 pub use feature_info::{GfiTemplates, format_feature_info};
 pub use parse::{
-    parse_get_feature_info, parse_get_legend_graphic, parse_get_map, parse_request, version_for_error_response,
+    GetCapabilitiesParams, parse_get_feature_info, parse_get_legend_graphic, parse_get_map, parse_request,
+    version_for_error_response,
 };
 pub use prepare::{ResolvedGetFeatureInfo, ResolvedGetLegend, ResolvedGetMap};
 
@@ -303,8 +306,9 @@ pub enum WmsRequest {
     GetFeatureInfo(ResolvedGetFeatureInfo),
     /// `request=GetLegendGraphic` with the fully-resolved legend plan.
     GetLegendGraphic(ResolvedGetLegend),
-    /// `request=GetCapabilities`.
-    GetCapabilities,
+    /// `request=GetCapabilities` carrying the optional `UPDATESEQUENCE=`
+    /// cache-validation token.
+    GetCapabilities(GetCapabilitiesParams),
     /// `request=DescribeLayer` (OGC SLD profile) with the resolved layer
     /// list and selected SLD response shape.
     DescribeLayer(ResolvedDescribeLayer),

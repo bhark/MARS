@@ -40,5 +40,57 @@ pub fn service_exception_report(version: WmsVersion, code: Option<&str>, message
     String::from_utf8(buf.into_inner()).expect("xml is valid utf-8")
 }
 
+/// Verdict of comparing a client-supplied `UPDATESEQUENCE=` value against the
+/// server's current value (WMS 1.3.0 §7.2.3.5 / 1.1.1 §7.1.3.4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UpdateSequenceOutcome {
+    /// Client value is lower, or absent: serve the full capabilities document.
+    Serve,
+    /// Client value equals the current value: `CurrentUpdateSequence`.
+    Current,
+    /// Client value is higher than the current value: `InvalidUpdateSequence`.
+    Invalid,
+}
+
+/// Compare a client `UPDATESEQUENCE=` value against the current server value.
+/// Both are opaque strings per spec; since MARS derives the value from the
+/// monotonic manifest version, integer parsing wins when both sides parse,
+/// with a deterministic string fallback otherwise.
+#[must_use]
+pub fn compare_update_sequence(client: Option<&str>, current: &str) -> UpdateSequenceOutcome {
+    let Some(client) = client.map(str::trim).filter(|s| !s.is_empty()) else {
+        return UpdateSequenceOutcome::Serve;
+    };
+    let ordering = match (client.parse::<u64>(), current.parse::<u64>()) {
+        (Ok(c), Ok(cur)) => c.cmp(&cur),
+        _ => client.cmp(current),
+    };
+    match ordering {
+        std::cmp::Ordering::Equal => UpdateSequenceOutcome::Current,
+        std::cmp::Ordering::Greater => UpdateSequenceOutcome::Invalid,
+        std::cmp::Ordering::Less => UpdateSequenceOutcome::Serve,
+    }
+}
+
+/// Resolve a client `UPDATESEQUENCE=` value into the service-exception XML it
+/// warrants, or `None` when the full capabilities document should be served.
+/// `current` is the manifest-derived value; a `Some` short-circuits serving.
+#[must_use]
+pub fn update_sequence_exception(version: WmsVersion, client: Option<&str>, current: &str) -> Option<String> {
+    match compare_update_sequence(client, current) {
+        UpdateSequenceOutcome::Serve => None,
+        UpdateSequenceOutcome::Current => Some(service_exception_report(
+            version,
+            Some("CurrentUpdateSequence"),
+            "requested UPDATESEQUENCE matches the current value",
+        )),
+        UpdateSequenceOutcome::Invalid => Some(service_exception_report(
+            version,
+            Some("InvalidUpdateSequence"),
+            "requested UPDATESEQUENCE is higher than the current value",
+        )),
+    }
+}
+
 #[cfg(test)]
 mod tests;

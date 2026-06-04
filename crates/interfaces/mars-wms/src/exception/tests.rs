@@ -29,6 +29,46 @@ fn escapes_special_chars_per_version() {
 }
 
 #[test]
+fn update_sequence_equal_is_current() {
+    assert_eq!(compare_update_sequence(Some("7"), "7"), UpdateSequenceOutcome::Current);
+    let xml = update_sequence_exception(WmsVersion::V130, Some("7"), "7").unwrap();
+    assert!(xml.contains(r#"code="CurrentUpdateSequence""#));
+}
+
+#[test]
+fn update_sequence_higher_is_invalid() {
+    assert_eq!(compare_update_sequence(Some("9"), "7"), UpdateSequenceOutcome::Invalid);
+    let xml = update_sequence_exception(WmsVersion::V111, Some("9"), "7").unwrap();
+    assert!(xml.contains(r#"code="InvalidUpdateSequence""#));
+}
+
+#[test]
+fn update_sequence_lower_or_absent_serves_doc() {
+    assert_eq!(compare_update_sequence(Some("3"), "7"), UpdateSequenceOutcome::Serve);
+    assert_eq!(compare_update_sequence(None, "7"), UpdateSequenceOutcome::Serve);
+    assert_eq!(compare_update_sequence(Some("  "), "7"), UpdateSequenceOutcome::Serve);
+    assert!(update_sequence_exception(WmsVersion::V130, Some("3"), "7").is_none());
+    assert!(update_sequence_exception(WmsVersion::V130, None, "7").is_none());
+}
+
+#[test]
+fn update_sequence_compares_numerically_not_lexically() {
+    // "10" < "9" lexically but 10 > 9 numerically; monotonic version wins.
+    assert_eq!(compare_update_sequence(Some("10"), "9"), UpdateSequenceOutcome::Invalid);
+    assert_eq!(compare_update_sequence(Some("9"), "10"), UpdateSequenceOutcome::Serve);
+}
+
+#[test]
+fn update_sequence_non_numeric_falls_back_to_string_compare() {
+    assert_eq!(
+        compare_update_sequence(Some("abc"), "abc"),
+        UpdateSequenceOutcome::Current
+    );
+    assert_eq!(compare_update_sequence(Some("b"), "a"), UpdateSequenceOutcome::Invalid);
+    assert_eq!(compare_update_sequence(Some("a"), "b"), UpdateSequenceOutcome::Serve);
+}
+
+#[test]
 fn version_attribute_and_namespace_per_version() {
     // root carries the negotiated version and the ogc namespace
     // unconditionally; the latter is required by the spec on both 1.1.1

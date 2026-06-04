@@ -32,6 +32,18 @@ fn wms_exception_response(version: WmsVersion, exc: EdgeException) -> Response {
     resp
 }
 
+/// Wrap a pre-built `ServiceExceptionReport` body. Used by the UPDATESEQUENCE
+/// branch, whose `Current`/`Invalid` exceptions answer a well-formed request
+/// and so carry 200 OK rather than a 4xx.
+pub fn wms_capabilities_exception_response(xml: String) -> Response {
+    let mut resp = (StatusCode::OK, xml).into_response();
+    resp.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("text/xml; charset=utf-8"),
+    );
+    resp
+}
+
 pub fn wms_error_response(version: WmsVersion, metrics: &Metrics, e: WmsError) -> Response {
     metrics.inc_wms_error(e.code());
     let exc = match e {

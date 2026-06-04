@@ -40,8 +40,10 @@ pub(super) fn capabilities_xml(cfg: &Config, manifest: &Manifest, public: &Publi
     )))
     .map_err(xml_err)?;
 
+    let update_seq = super::update_sequence(manifest);
     let mut root = BytesStart::new("WMT_MS_Capabilities");
     root.push_attribute(("version", "1.1.1"));
+    root.push_attribute(("updateSequence", update_seq.as_str()));
     w.write_event(Event::Start(root)).map_err(xml_err)?;
 
     // service block; spec ordering identical to 1.3.0: Name, Title, Abstract,

@@ -39,6 +39,14 @@ fn uses_111_root_element() {
 }
 
 #[test]
+fn update_sequence_matches_manifest_version() {
+    let cfg = minimal_cfg();
+    let m = Manifest::empty(42, cfg.service.name.clone());
+    let xml = capabilities_xml(&cfg, &m, &PublicUrl::for_test()).unwrap();
+    assert!(xml.contains(r#"updateSequence="42""#), "{xml}");
+}
+
+#[test]
 fn srs_not_crs() {
     let cfg = minimal_cfg();
     let m = Manifest::empty(1, cfg.service.name.clone());

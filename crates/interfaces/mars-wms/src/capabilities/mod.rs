@@ -40,6 +40,14 @@ pub fn capabilities_xml(
     }
 }
 
+/// Current update-sequence value advertised on the capabilities root element.
+/// Derived from the monotonic manifest version so a client can detect a stale
+/// cached document. Spec treats it as opaque; we publish the integer form.
+#[must_use]
+pub fn update_sequence(manifest: &Manifest) -> String {
+    manifest.version.to_string()
+}
+
 /// INFO_FORMAT MIME strings advertised in the GetFeatureInfo capability
 /// block. Mirrors the set [`crate::feature_info::info_format_mime`] accepts
 /// on the request path so capabilities and runtime stay in agreement.

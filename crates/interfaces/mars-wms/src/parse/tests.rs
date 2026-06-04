@@ -26,5 +26,25 @@ fn dispatch_capabilities() {
     let q = "service=WMS&version=1.3.0&request=GetCapabilities";
     let (version, req) = parse_request(q, &cfg()).unwrap();
     assert_eq!(version, WmsVersion::V130);
-    assert!(matches!(req, WmsRequest::GetCapabilities));
+    assert!(matches!(req, WmsRequest::GetCapabilities(_)));
+}
+
+#[test]
+fn capabilities_carries_update_sequence() {
+    let q = "service=WMS&version=1.3.0&request=GetCapabilities&UPDATESEQUENCE=42";
+    let (_, req) = parse_request(q, &cfg()).unwrap();
+    match req {
+        WmsRequest::GetCapabilities(p) => assert_eq!(p.update_sequence.as_deref(), Some("42")),
+        other => panic!("expected GetCapabilities, got {other:?}"),
+    }
+}
+
+#[test]
+fn capabilities_blank_update_sequence_is_none() {
+    let q = "service=WMS&version=1.3.0&request=GetCapabilities&UPDATESEQUENCE=";
+    let (_, req) = parse_request(q, &cfg()).unwrap();
+    match req {
+        WmsRequest::GetCapabilities(p) => assert_eq!(p.update_sequence, None),
+        other => panic!("expected GetCapabilities, got {other:?}"),
+    }
 }

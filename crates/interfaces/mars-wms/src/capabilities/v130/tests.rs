@@ -53,6 +53,14 @@ fn parses_clean() {
 }
 
 #[test]
+fn update_sequence_matches_manifest_version() {
+    let cfg = minimal_cfg();
+    let m = Manifest::empty(42, cfg.service.name.clone());
+    let xml = capabilities_xml(&cfg, &m, &PublicUrl::for_test()).unwrap();
+    assert!(xml.contains(r#"updateSequence="42""#), "{xml}");
+}
+
+#[test]
 fn escapes_xml_special_chars() {
     let mut cfg = minimal_cfg();
     cfg.layers[0].title = "A & B <C>".into();
