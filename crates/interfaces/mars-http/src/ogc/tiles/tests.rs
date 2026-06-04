@@ -436,10 +436,11 @@ async fn tile_info_denied_layer_returns_404_not_403() {
     assert_eq!(body.get("title").and_then(Value::as_str), Some("Collection not found"));
 }
 
-// --- 19. conformance advertises the tiles info class --------------------
+// --- 19. conformance does not advertise an unpublished info class -------
 
 #[tokio::test]
-async fn conformance_advertises_tiles_info_uri() {
+async fn conformance_omits_unpublished_tiles_info_uri() {
+    // tile feature-info is not a published tiles part-1 conformance class.
     let app = router_default_loaded();
     let resp = app.oneshot(get("/ogc/tiles/conformance")).await.unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
@@ -452,7 +453,7 @@ async fn conformance_advertises_tiles_info_uri() {
         .filter_map(Value::as_str)
         .collect();
     assert!(
-        uris.contains(&"http://www.opengis.net/spec/ogcapi-tiles-1/1.0/conf/info"),
-        "missing tiles/info conformance class: {uris:?}",
+        !uris.contains(&"http://www.opengis.net/spec/ogcapi-tiles-1/1.0/conf/info"),
+        "unpublished tiles/info conformance class should not be advertised: {uris:?}",
     );
 }
