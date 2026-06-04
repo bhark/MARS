@@ -173,10 +173,9 @@ fn build_update(
     let mut params: Vec<SqlParam> = Vec::new();
     let mut assigns: Vec<String> = Vec::new();
 
-    match &write.geometry {
-        Some(geom) => assigns.push(format!("{geom_q} = {}", geom_value_sql(geom, srid, &mut params))),
-        // PUT (Replace) reaches here only after the caller guaranteed Some.
-        None => {}
+    // PUT (Replace) reaches here only after the caller guaranteed Some.
+    if let Some(geom) = &write.geometry {
+        assigns.push(format!("{geom_q} = {}", geom_value_sql(geom, srid, &mut params)));
     }
 
     // Replace overwrites every projected column (NULL when omitted); Patch
