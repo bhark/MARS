@@ -321,6 +321,27 @@ fn write_layer<W: std::io::Write>(
         w.write_event(Event::Empty(r)).map_err(xml_err)?;
     }
 
+    // rest gfi template (wmts 1.0 §7.1.1): extends the tile path with the
+    // pixel row/col within the matched tile. one entry per supported
+    // info-format so clients discover the gfi endpoint via capabilities.
+    if layer.permits_op(mars_config::ServiceOp::WmtsGetFeatureInfo) {
+        for info in INFO_FORMATS {
+            let mut r = BytesStart::new("ResourceURL");
+            r.push_attribute(("format", *info));
+            r.push_attribute(("resourceType", "FeatureInfo"));
+            r.push_attribute((
+                "template",
+                format!(
+                    "/wmts/{}/default/{{TileMatrixSet}}/{{TileMatrix}}/{{TileRow}}/{{TileCol}}/{{J}}/{{I}}.{}",
+                    layer.name.as_str(),
+                    info_format_ext_for(info)
+                )
+                .as_str(),
+            ));
+            w.write_event(Event::Empty(r)).map_err(xml_err)?;
+        }
+    }
+
     w.write_event(Event::End(BytesEnd::new("Layer"))).map_err(xml_err)?;
     Ok(())
 }
@@ -335,6 +356,15 @@ fn rest_ext_for(fmt: ImageFormat) -> &'static str {
         ImageFormat::Png8 => "png8",
         ImageFormat::Jpeg => "jpg",
         ImageFormat::Webp => "webp",
+    }
+}
+
+// rest path extension for a gfi info-format mime. mirrors INFO_FORMATS.
+fn info_format_ext_for(info: &str) -> &'static str {
+    match info {
+        "text/html" => "html",
+        "application/json" => "json",
+        _ => "txt",
     }
 }
 

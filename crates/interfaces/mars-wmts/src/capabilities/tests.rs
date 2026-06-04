@@ -224,6 +224,30 @@ fn emits_rest_resource_url_template() {
 }
 
 #[test]
+fn emits_feature_info_resource_url_for_gfi_layer() {
+    let cfg = minimal_cfg();
+    let xml = capabilities_xml(&cfg, &empty_manifest(&cfg), &PublicUrl::for_test()).unwrap();
+    assert!(xml.contains(r#"resourceType="FeatureInfo""#));
+    assert!(xml.contains(r#"format="text/plain""#));
+    assert!(xml.contains(r#"format="application/json""#));
+    assert!(xml.contains("/wmts/a/default/{TileMatrixSet}/{TileMatrix}/{TileRow}/{TileCol}/{J}/{I}.txt"));
+    assert!(xml.contains("/wmts/a/default/{TileMatrixSet}/{TileMatrix}/{TileRow}/{TileCol}/{J}/{I}.json"));
+}
+
+#[test]
+fn omits_feature_info_resource_url_when_gfi_denied() {
+    let mut cfg = minimal_cfg();
+    cfg.layers[0]
+        .ows
+        .request_gating
+        .insert(mars_config::ServiceOp::WmtsGetFeatureInfo, false);
+    let xml = capabilities_xml(&cfg, &empty_manifest(&cfg), &PublicUrl::for_test()).unwrap();
+    assert!(!xml.contains(r#"resourceType="FeatureInfo""#));
+    // the tile ResourceURL must still be present
+    assert!(xml.contains(r#"resourceType="tile""#));
+}
+
+#[test]
 fn empty_layers_is_valid() {
     let mut cfg = minimal_cfg();
     cfg.layers.clear();
