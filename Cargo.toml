@@ -243,9 +243,9 @@ proj-sys            = "0.27.0"
 quick-xml           = "0.40.1"
 rand                = "0.10.1"
 regex               = "1.12.3"
-reqwest             = { version = "0.13.3", default-features = false }
+reqwest             = { version = "0.13.4", default-features = false }
 rustls              = "0.23.40"
-rustls-native-certs = "0.8.3"
+rustls-native-certs = "0.8.4"
 rustybuzz           = "0.20.1"
 rstar               = "0.13.0"
 schemars            = "1.2.1"
@@ -281,11 +281,11 @@ tracing-subscriber  = { version = "0.3.23", features = ["env-filter", "json", "f
 # floors track the latest opentelemetry release that tracing-opentelemetry
 # 0.33 compiles against (opentelemetry 0.32 family); bump in lockstep.
 opentelemetry       = { version = "0.32.0", default-features = false, features = ["trace"] }
-opentelemetry_sdk   = { version = "0.32.0", default-features = false }
+opentelemetry_sdk   = { version = "0.32.1", default-features = false }
 opentelemetry-otlp  = { version = "0.32.0", default-features = false }
 opentelemetry-semantic-conventions = { version = "0.32.0", default-features = false, features = ["semconv_experimental"] }
 tracing-opentelemetry = { version = "0.33.0", default-features = false, features = ["tracing-log"] }
-uuid                = { version = "1.23.1", features = ["serde"] }
+uuid                = { version = "1.23.2", features = ["serde"] }
 wiremock            = "0.6.5"
 # zip carrier for the shapefile decoder: one binding fetches a single archive
 # bundling .shp + .shx + .dbf (+ optional .prj). default features pull bzip2
