@@ -446,7 +446,7 @@ pub async fn handle_ogc_features_create_item(
     async move {
         let prepared = match prepare_write(&state, &collection_id, WriteOp::Create) {
             Ok(p) => p,
-            Err(r) => return r,
+            Err(r) => return *r,
         };
         let WritePrep {
             write_source, binding, ..
@@ -488,11 +488,11 @@ pub async fn handle_ogc_features_replace_item(
     async move {
         let prepared = match prepare_write(&state, &collection_id, WriteOp::Replace) {
             Ok(p) => p,
-            Err(r) => return r,
+            Err(r) => return *r,
         };
         let fid = match parse_path_feature_id(&state, &prepared, &collection_id, &feature_id) {
             Ok(f) => f,
-            Err(r) => return r,
+            Err(r) => return *r,
         };
         let allowed = allowed_props(&prepared.binding);
         let (write, _id) = match ogc::decode_feature_write(&body, &allowed, true) {
@@ -530,11 +530,11 @@ pub async fn handle_ogc_features_update_item(
     async move {
         let prepared = match prepare_write(&state, &collection_id, WriteOp::Update) {
             Ok(p) => p,
-            Err(r) => return r,
+            Err(r) => return *r,
         };
         let fid = match parse_path_feature_id(&state, &prepared, &collection_id, &feature_id) {
             Ok(f) => f,
-            Err(r) => return r,
+            Err(r) => return *r,
         };
         let allowed = allowed_props(&prepared.binding);
         // PATCH: geometry optional.
@@ -572,11 +572,11 @@ pub async fn handle_ogc_features_delete_item(
     async move {
         let prepared = match prepare_write(&state, &collection_id, WriteOp::Delete) {
             Ok(p) => p,
-            Err(r) => return r,
+            Err(r) => return *r,
         };
         let fid = match parse_path_feature_id(&state, &prepared, &collection_id, &feature_id) {
             Ok(f) => f,
-            Err(r) => return r,
+            Err(r) => return *r,
         };
 
         match prepared.write_source.delete_feature(&prepared.binding, &fid).await {
@@ -604,33 +604,33 @@ struct WritePrep {
 /// disabled short-circuit, runtime readiness, op gating (default deny),
 /// presence of a write adapter, and binding construction. On any failure the
 /// matching `Response` is returned in `Err`.
-fn prepare_write(state: &AppState, collection_id: &str, op: WriteOp) -> Result<WritePrep, Response> {
+fn prepare_write(state: &AppState, collection_id: &str, op: WriteOp) -> Result<WritePrep, Box<Response>> {
     if let Some(r) = disabled_response(state) {
-        return Err(r);
+        return Err(Box::new(r));
     }
     let Some(rs) = state.runtime.current_state() else {
-        return Err(ogc_features_service_unavailable("service not ready"));
+        return Err(Box::new(ogc_features_service_unavailable("service not ready")));
     };
     let cfg = match rs.config_or_err() {
         Ok(c) => c,
-        Err(_) => return Err(ogc_features_service_unavailable("service not ready")),
+        Err(_) => return Err(Box::new(ogc_features_service_unavailable("service not ready"))),
     };
-    let resolved =
-        ogc::resolve_write(collection_id, op, cfg).map_err(|e| ogc_features_error_response(&state.metrics, &e))?;
+    let resolved = ogc::resolve_write(collection_id, op, cfg)
+        .map_err(|e| Box::new(ogc_features_error_response(&state.metrics, &e)))?;
 
     // a writable, gated collection still needs a wired write adapter. absent
     // one, the collection is read-only - surface a typed error, never a panic.
     let Some(write_source) = state.feature_write_source.clone() else {
-        return Err(ogc_features_error_response(
+        return Err(Box::new(ogc_features_error_response(
             &state.metrics,
             &ogc::OgcFeaturesError::NotImplemented {
                 what: "feature write backend not configured".into(),
             },
-        ));
+        )));
     };
 
-    let (binding, _native_crs) =
-        resolve_port_binding(cfg, &resolved.layer).map_err(|_| ogc_features_collection_not_found(collection_id))?;
+    let (binding, _native_crs) = resolve_port_binding(cfg, &resolved.layer)
+        .map_err(|_| Box::new(ogc_features_collection_not_found(collection_id)))?;
     Ok(WritePrep {
         write_source,
         binding,
@@ -645,16 +645,17 @@ fn parse_path_feature_id(
     prepared: &WritePrep,
     collection_id: &str,
     feature_id: &str,
-) -> Result<mars_features::FeatureId, Response> {
+) -> Result<mars_features::FeatureId, Box<Response>> {
     let Some(rs) = state.runtime.current_state() else {
-        return Err(ogc_features_service_unavailable("service not ready"));
+        return Err(Box::new(ogc_features_service_unavailable("service not ready")));
     };
     let cfg = match rs.config_or_err() {
         Ok(c) => c,
-        Err(_) => return Err(ogc_features_service_unavailable("service not ready")),
+        Err(_) => return Err(Box::new(ogc_features_service_unavailable("service not ready"))),
     };
     let kind = layer_feature_id_kind(cfg, &rs.manifest, &prepared.layer);
-    ogc::parse_feature_id(feature_id, kind, collection_id).map_err(|e| ogc_features_error_response(&state.metrics, &e))
+    ogc::parse_feature_id(feature_id, kind, collection_id)
+        .map_err(|e| Box::new(ogc_features_error_response(&state.metrics, &e)))
 }
 
 /// Allowlist of writable property names = the binding's projected attributes.
