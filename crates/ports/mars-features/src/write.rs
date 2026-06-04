@@ -33,9 +33,9 @@ use crate::FeatureError;
 /// never name a column outside the projection.
 #[derive(Debug, Clone)]
 pub struct FeatureWrite {
-    /// GeoJSON geometry object text. CRS is the binding's native CRS; the
-    /// edge reprojects the request body before handing it down, mirroring the
-    /// read path's output reprojection.
+    /// GeoJSON geometry object text. Per RFC 7946 the coordinates are WGS84
+    /// (CRS84); the adapter transforms them to the binding's native CRS
+    /// (PostGIS via `ST_Transform`). The edge does not reproject the body.
     pub geometry: Option<String>,
     /// Attribute values keyed by source column name.
     pub properties: Vec<(String, AttrValue)>,
