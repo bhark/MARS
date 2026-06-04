@@ -8,6 +8,8 @@
 // allowlist.
 package mars_schema_generated
 
+import "list"
+
 #Deployment: {
 	@jsonschema(schema="https://json-schema.org/draft/2020-12/schema")
 
@@ -32,6 +34,10 @@ package mars_schema_generated
 	// tuning,
 	// vectorfile cache_dir/polling).
 	sources?: [...#Source]
+
+	// Post-compile tile-export jobs (output paths are
+	// deployment-shaped).
+	tile_export?: [...#TileExport]
 
 	// Local artifact cache config.
 	#ArtifactCache: {
@@ -402,6 +408,9 @@ package mars_schema_generated
 	// CRS authority code, e.g. `EPSG:25832`. dedup axis.
 	#CrsCode: string
 
+	// stable layer identifier inside a service. dedup axis.
+	#LayerId: string
+
 	// Observability settings.
 	#Observability: {
 		// Opt-in escape hatch: allow `debug_pprof_listen` to bind a
@@ -652,6 +661,56 @@ package mars_schema_generated
 	// canonical
 	// flag tuple the backend needs (no per-flag fiddling required).
 	#StoreCompatibility: "garage"
+
+	// Post-compile tile-export job. Each entry renders one layer's
+	// pyramid over
+	// a bbox + zoom range against a declared tile-matrix-set and
+	// streams the
+	// tiles into a single-file sink (MBTiles / PMTiles). Purely
+	// additive: a
+	// config without `tile_export` behaves exactly as before.
+	#TileExport: {
+		// Extent to cover, in the TMS CRS, as `[min_x, min_y, max_x,
+		// max_y]`.
+		bbox!: list.MaxItems(4) & [...number] & [_, _, _, _, ...]
+
+		// Encoded tile format. Defaults to PNG.
+		format?: #TileExportFormat
+
+		// Layer to render. Must be declared in `layers`.
+		layer!: #LayerId
+
+		// Human-readable name; lands verbatim in the sink metadata.
+		name!: string
+
+		// Output file path for the sink (clobbered if it exists).
+		output!: string
+
+		// Sink backend the pyramid is written to.
+		sink!: #TileExportSink
+
+		// Tile-matrix-set id from `tile_matrix_sets`. Supplies CRS,
+		// origin, tile
+		// size, and per-level scale denominators the pyramid walk needs.
+		tile_matrix_set!: string
+
+		// Inclusive zoom range `[lo, hi]`; both levels must exist in the
+		// TMS.
+		zoom!: list.MaxItems(2) & [...int & >=0] & [_, _, ...]
+		...
+	}
+
+	// Encoded tile format for an export. Mirrors the renderer's
+	// [`ImageFormat`]
+	// but carries a snake_case wire form so configs read naturally;
+	// the domain
+	// enum derives no `JsonSchema`, so a config-local type keeps the
+	// schema gate
+	// happy without leaking a derive into `mars-types`.
+	#TileExportFormat: matchN(1, ["png", "png8", "jpeg", "webp"])
+
+	// Single-file tile-archive backend a [`TileExport`] writes to.
+	#TileExportSink: matchN(1, ["mbtiles", "pmtiles"])
 
 	// OTLP tracing configuration.
 	#TracingConfig: {
