@@ -28,6 +28,8 @@ pub const CONFORMANCE_URIS: &[&str] = &[
     // discover the alternate encodings via the standard `f=` query param.
     "http://www.opengis.net/spec/ogcapi-maps-1/1.0/conf/png-8bit",
     "http://www.opengis.net/spec/ogcapi-maps-1/1.0/conf/webp",
+    // crs lives in maps part 2, not part 1 core
+    "http://www.opengis.net/spec/ogcapi-maps-2/1.0/conf/crs",
     // OGC API - Features 3 filter + CQL2
     "http://www.opengis.net/spec/ogcapi-features-3/1.0/conf/filter",
     "http://www.opengis.net/spec/cql2/1.0/conf/basic-cql2",

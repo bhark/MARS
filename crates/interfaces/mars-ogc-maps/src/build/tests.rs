@@ -172,6 +172,20 @@ fn conformance_contains_maps_core() {
 }
 
 #[test]
+fn conformance_declares_crs_class() {
+    let v = build_conformance_json();
+    let uris: Vec<&str> = v
+        .get("conformsTo")
+        .and_then(Value::as_array)
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    // crs requirements class lives in maps part 2, not part 1 core
+    assert!(uris.contains(&"http://www.opengis.net/spec/ogcapi-maps-2/1.0/conf/crs"));
+}
+
+#[test]
 fn conformance_declares_all_supported_image_formats() {
     let v = build_conformance_json();
     let uris: Vec<&str> = v

@@ -280,6 +280,21 @@ fn bbox_crs_unknown_crs_returns_400() {
     ));
 }
 
+#[test]
+fn unknown_request_crs_returns_400() {
+    let cfg = cfg_with_layers(vec![demo_layer("demo")]);
+    let mut p = parsed_min("demo");
+    p.crs = Some("EPSG:99999999".into());
+    let err = resolve_get_map(p, &ogc_cfg(), &cfg).unwrap_err();
+    assert!(matches!(
+        err,
+        OgcMapsError::InvalidParam {
+            name: "crs" | "bbox-crs",
+            ..
+        }
+    ));
+}
+
 // --- subset= -------------------------------------------------------------
 
 fn subset(a: (&str, f64, f64), b: (&str, f64, f64)) -> ParsedSubset {
