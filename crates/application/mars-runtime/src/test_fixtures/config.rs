@@ -139,6 +139,7 @@ pub(super) fn base_config(service_name: &str) -> Config {
         observability: Observability::default(),
         render: Render::default(),
         compiler: Compiler::default(),
+        tile_export: Vec::new(),
     }
 }
 

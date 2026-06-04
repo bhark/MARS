@@ -227,6 +227,7 @@ fn build_two_band_config() -> Config {
         observability: Observability::default(),
         render: Render::default(),
         compiler: Compiler::default(),
+        tile_export: Vec::new(),
     }
 }
 

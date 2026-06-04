@@ -54,6 +54,7 @@ fn config_with(layers: Vec<mars_config::Layer>) -> Config {
         observability: Default::default(),
         render: Default::default(),
         compiler: Default::default(),
+        tile_export: Default::default(),
     }
 }
 

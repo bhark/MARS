@@ -369,6 +369,7 @@ pub(crate) fn test_config_with(layers: Vec<Layer>, tms_id: &str) -> Config {
         observability: Observability::default(),
         render: Render::default(),
         compiler: Compiler::default(),
+        tile_export: Vec::new(),
     }
 }
 

@@ -66,6 +66,7 @@ fn cfg_with_layers(layers: Vec<Layer>) -> Config {
         observability: Default::default(),
         render: Default::default(),
         compiler: Compiler::default(),
+        tile_export: Vec::new(),
     }
 }
 
