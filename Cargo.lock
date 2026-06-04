@@ -3153,6 +3153,7 @@ name = "mars-bin-shared"
 version = "0.0.0-dev"
 dependencies = [
  "anyhow",
+ "bytes",
  "mars-compiler",
  "mars-config",
  "mars-config-cue",
@@ -3165,9 +3166,13 @@ dependencies = [
  "mars-store-azure",
  "mars-store-fs",
  "mars-store-gcs",
+ "mars-store-mbtiles",
+ "mars-store-pmtiles",
  "mars-store-s3",
  "mars-style",
  "mars-text",
+ "mars-types",
+ "rusqlite",
  "serde_json",
  "tempfile",
  "tokio",

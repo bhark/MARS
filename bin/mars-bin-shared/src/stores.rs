@@ -5,11 +5,13 @@
 use std::sync::Arc;
 
 use anyhow::{Context, Result, anyhow};
-use mars_config::Config;
-use mars_store::{ManifestStore, ObjectStore};
+use mars_config::{Config, TileExport, TileExportSink};
+use mars_store::{ManifestStore, ObjectStore, TileAxis, TileSink, TileSinkMetadata};
 use mars_store_azure::{AzureConfig, AzurePublisher, AzureStore};
 use mars_store_fs::{FsPublisher, FsStore};
 use mars_store_gcs::{GcsConfig, GcsPublisher, GcsStore};
+use mars_store_mbtiles::{MbtilesSink, MbtilesSinkOptions};
+use mars_store_pmtiles::{PmtilesSink, PmtilesSinkOptions};
 use mars_store_s3::{S3Config, S3Publisher, S3Store};
 
 /// Build the artifact object store and the manifest publisher from the
@@ -164,5 +166,41 @@ pub fn build_store_and_publisher(
         other => Err(anyhow!(
             "artifacts.store.type='{other}' unsupported; use 'fs', 's3', 'gcs', or 'azure'"
         )),
+    }
+}
+
+/// Construct the concrete [`TileSink`] for a `tile_export` job, selected by
+/// `export.sink`. The composition root is the only place that may name the
+/// concrete `MbtilesSink` / `PmtilesSink` adapters; callers drive the result
+/// purely through the port (`put_tile` then `finish`).
+///
+/// `metadata` carries the pyramid-level facts the sink embeds (name, format,
+/// zoom range, bounds). The renderer emits XYZ-oriented tiles, so the sink is
+/// told `TileAxis::Xyz` and flips internally when its on-disk layout differs.
+pub fn build_tile_sink(export: &TileExport, metadata: TileSinkMetadata) -> Result<Box<dyn TileSink>> {
+    let path = &export.output;
+    match export.sink {
+        TileExportSink::Mbtiles => {
+            let sink = MbtilesSink::create(
+                path,
+                MbtilesSinkOptions {
+                    metadata,
+                    axis: TileAxis::Xyz,
+                },
+            )
+            .with_context(|| format!("open mbtiles sink {path}"))?;
+            Ok(Box::new(sink))
+        }
+        TileExportSink::Pmtiles => {
+            let sink = PmtilesSink::create(
+                path,
+                PmtilesSinkOptions {
+                    metadata,
+                    axis: TileAxis::Xyz,
+                },
+            )
+            .with_context(|| format!("open pmtiles sink {path}"))?;
+            Ok(Box::new(sink))
+        }
     }
 }

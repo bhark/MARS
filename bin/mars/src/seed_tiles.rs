@@ -1,10 +1,11 @@
 //! `mars seed-tiles`: walk a TMS over a bbox + zoom range and pre-render the
 //! covered tiles into a slippy-map directory (`<out>/<z>/<x>/<y>.png`).
 //!
-//! v1 is glue: composition mirrors the runtime boot path (minus HTTP, caps
-//! cache, manifest reload loop) and drives `Runtime::render` once per tile
-//! through a tokio semaphore. MBTiles / PMTiles sinks are out of scope and
-//! will plug in once the sink port exists.
+//! Composition mirrors the runtime boot path (minus HTTP, caps cache, manifest
+//! reload loop) and drives `Runtime::render` once per tile through a tokio
+//! semaphore. The pyramid-walk + runtime-build helpers are shared with the
+//! config-driven [`crate::export`] path that streams the same tiles into a
+//! single-file `TileSink` (MBTiles / PMTiles).
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -92,8 +93,6 @@ pub(crate) async fn run(
                 let tms = tms.clone();
                 let scale = level.scale_denominator;
                 let layer_id = layer_id.clone();
-                let crs = tms.crs.clone();
-                let [tw, th] = tms.tile_size;
                 let out_dir = out.clone();
                 let permits = permits.clone();
                 let total_done = total_done.clone();
@@ -104,22 +103,7 @@ pub(crate) async fn run(
                         .acquire_owned()
                         .await
                         .map_err(|_| anyhow!("seed-tiles semaphore closed"))?;
-                    let bbox = tile_math::tile_bbox(&tms, scale, col, row, f64::MAX)
-                        .map_err(|e| anyhow!("compute bbox for {z}/{col}/{row}: {e}"))?;
-                    let plan = RenderPlan {
-                        layers: vec![layer_id],
-                        bbox,
-                        width: tw,
-                        height: th,
-                        crs,
-                        format: ImageFormat::Png,
-                        scale_pixel_size_m: OGC_STANDARDIZED_PIXEL_SIZE_M,
-                        overrides: PerRequestOverrides::default(),
-                    };
-                    let bytes = runtime
-                        .render(&plan)
-                        .await
-                        .map_err(|e| anyhow!("render {z}/{col}/{row}: {e}"))?;
+                    let bytes = render_tile(&runtime, &tms, scale, &layer_id, z, col, row, ImageFormat::Png).await?;
                     let path = tile_path(&out_dir, z, col, row);
                     if let Some(parent) = path.parent() {
                         tokio::fs::create_dir_all(parent)
@@ -166,13 +150,13 @@ pub(crate) async fn run(
 }
 
 #[derive(Debug)]
-struct TileCoverage {
-    col_range: (u32, u32),
-    row_range: (u32, u32),
+pub(crate) struct TileCoverage {
+    pub(crate) col_range: (u32, u32),
+    pub(crate) row_range: (u32, u32),
 }
 
 impl TileCoverage {
-    fn tile_count(&self) -> u64 {
+    pub(crate) fn tile_count(&self) -> u64 {
         let w = u64::from(self.col_range.1 - self.col_range.0 + 1);
         let h = u64::from(self.row_range.1 - self.row_range.0 + 1);
         w * h
@@ -182,7 +166,7 @@ impl TileCoverage {
 /// Map the request bbox onto integer tile coords at the level. Tiles whose
 /// bbox overlaps the request bbox are included; ranges are clamped to the
 /// matrix dimensions declared on the level.
-fn compute_tile_range(
+pub(crate) fn compute_tile_range(
     tms: &TileMatrixSet,
     scale_denominator: f64,
     matrix_width: u32,
@@ -228,6 +212,38 @@ fn compute_tile_range(
     })
 }
 
+/// Render one tile through `Runtime::render`. Shared by the slippy-dir seed
+/// path and the config-driven sink export. `row`/`col` are XYZ (top-down).
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn render_tile(
+    runtime: &Runtime,
+    tms: &TileMatrixSet,
+    scale: f64,
+    layer: &LayerId,
+    z: u32,
+    col: u32,
+    row: u32,
+    format: ImageFormat,
+) -> Result<Vec<u8>> {
+    let bbox = tile_math::tile_bbox(tms, scale, col, row, f64::MAX)
+        .map_err(|e| anyhow!("compute bbox for {z}/{col}/{row}: {e}"))?;
+    let [tw, th] = tms.tile_size;
+    let plan = RenderPlan {
+        layers: vec![layer.clone()],
+        bbox,
+        width: tw,
+        height: th,
+        crs: tms.crs.clone(),
+        format,
+        scale_pixel_size_m: OGC_STANDARDIZED_PIXEL_SIZE_M,
+        overrides: PerRequestOverrides::default(),
+    };
+    runtime
+        .render(&plan)
+        .await
+        .map_err(|e| anyhow!("render {z}/{col}/{row}: {e}"))
+}
+
 fn tile_path(out: &Path, z: u32, col: u32, row: u32) -> PathBuf {
     out.join(z.to_string()).join(col.to_string()).join(format!("{row}.png"))
 }
@@ -242,7 +258,7 @@ fn default_concurrency() -> usize {
 /// Compose a minimal Runtime against the manifest currently published in the
 /// configured store. Mirrors the runtime boot path (`boot::runtime::run`)
 /// minus HTTP, capabilities cache and the manifest reload loop.
-async fn build_runtime(cfg: &Config) -> Result<Arc<Runtime>> {
+pub(crate) async fn build_runtime(cfg: &Config) -> Result<Arc<Runtime>> {
     let metrics = mars_observability::Metrics::new_with_options(mars_observability::MetricsOptions {
         per_layer_render_histogram: cfg.observability.per_layer_render_histogram,
     })

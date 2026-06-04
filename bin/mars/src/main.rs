@@ -25,6 +25,7 @@ static GLOBAL: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
 mod boot;
 mod cli;
 mod composition;
+mod export;
 #[cfg(feature = "pprof")]
 mod profiling;
 mod seed_tiles;
@@ -88,7 +89,7 @@ async fn async_main(cli: Cli, cfg: Option<Arc<Config>>) -> Result<()> {
     // before the runtime is built, so it never reaches this match.
     match (cli.mode, cli.tool) {
         (None, None) => Err(anyhow!(
-            "mars: provide --mode <runtime|compiler|all-in-one> or one of: validate, inspect, healthcheck, setup, teardown, seed-tiles"
+            "mars: provide --mode <runtime|compiler|all-in-one> or one of: validate, inspect, healthcheck, setup, teardown, seed-tiles, tile-export"
         )),
         (Some(Mode::Runtime), None) => {
             let cfg = cfg.ok_or_else(|| anyhow!("internal: service mode without loaded config"))?;
@@ -122,6 +123,7 @@ async fn async_main(cli: Cli, cfg: Option<Arc<Config>>) -> Result<()> {
                 concurrency,
             }),
         ) => seed_tiles::run(config, layer, tms, bbox, zoom, out, concurrency).await,
+        (None, Some(Tool::TileExport { config, concurrency })) => export::run(config, concurrency).await,
         (
             None,
             Some(Tool::Setup {

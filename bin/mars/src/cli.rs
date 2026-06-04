@@ -172,6 +172,20 @@ pub(crate) enum Tool {
         #[arg(long)]
         concurrency: Option<usize>,
     },
+    /// Run the configured `tile_export` jobs: pre-render each job's pyramid
+    /// and stream the tiles into its single-file sink (MBTiles / PMTiles).
+    ///
+    /// Requires a published manifest (run the compiler first). Absent any
+    /// `tile_export:` block in the config this is an error, not a silent no-op.
+    TileExport {
+        /// Path to the service configuration file.
+        #[arg(long)]
+        config: PathBuf,
+        /// Maximum tiles rendered in parallel. Defaults to half the available
+        /// parallelism (min 1).
+        #[arg(long)]
+        concurrency: Option<usize>,
+    },
     /// Inverse of `setup`. Each drop is opt-in.
     Teardown {
         /// Path to the configuration file.

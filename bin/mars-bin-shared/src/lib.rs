@@ -21,5 +21,5 @@ pub use feeds::{FeatureHandles, build_feature_handles};
 pub use fonts::load_fonts;
 pub use load::load_config_from_disk;
 pub use sources::{build_pg_source, build_sources, unique_postgis_source};
-pub use stores::build_store_and_publisher;
+pub use stores::{build_store_and_publisher, build_tile_sink};
 pub use stylesheet::build_stylesheet;
