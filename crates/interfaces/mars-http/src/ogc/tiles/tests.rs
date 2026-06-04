@@ -543,7 +543,7 @@ async fn styled_tileset_metadata_links_back_to_style() {
         .iter()
         .find(|l| l.get("rel").and_then(Value::as_str) == Some(REL_STYLES))
         .and_then(|l| l.get("href").and_then(Value::as_str))
-        .expect("missing reciprocal styles back-link");
+        .unwrap();
     assert!(
         style_link.ends_with("/ogc/styles/styles/road"),
         "styles back-link must target the owning style doc: {style_link}",
