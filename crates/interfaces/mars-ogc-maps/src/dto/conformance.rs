@@ -21,6 +21,9 @@ pub const CONFORMANCE_URIS: &[&str] = &[
     "http://www.opengis.net/spec/ogcapi-maps-1/1.0/conf/scaling",
     "http://www.opengis.net/spec/ogcapi-maps-1/1.0/conf/background",
     "http://www.opengis.net/spec/ogcapi-maps-1/1.0/conf/spatial-subsetting",
+    // general-subsetting: the `subset=` param plus datetime/elevation/custom
+    // dimension axes; always accepted in the get-map parse/prepare path.
+    "http://www.opengis.net/spec/ogcapi-maps-1/1.0/conf/general-subsetting",
     "http://www.opengis.net/spec/ogcapi-maps-1/1.0/conf/png",
     "http://www.opengis.net/spec/ogcapi-maps-1/1.0/conf/jpeg",
     // png-8bit + webp are not in the published ogc api maps 1.0 conformance

@@ -185,6 +185,20 @@ fn conformance_declares_crs_class() {
 }
 
 #[test]
+fn conformance_declares_both_subsetting_classes() {
+    let v = build_conformance_json();
+    let uris: Vec<&str> = v
+        .get("conformsTo")
+        .and_then(Value::as_array)
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert!(uris.contains(&"http://www.opengis.net/spec/ogcapi-maps-1/1.0/conf/spatial-subsetting"));
+    assert!(uris.contains(&"http://www.opengis.net/spec/ogcapi-maps-1/1.0/conf/general-subsetting"));
+}
+
+#[test]
 fn conformance_declares_all_supported_image_formats() {
     let v = build_conformance_json();
     let uris: Vec<&str> = v
