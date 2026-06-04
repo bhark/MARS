@@ -248,6 +248,81 @@ pub async fn handle_wmts_rest(
     .await
 }
 
+// layer, style, tms, tilematrix, tilerow, tilecol, j, i.ext
+type RestFeatureInfoPath = (String, String, String, String, String, String, String, String);
+
+/// REST-style WMTS GetFeatureInfo entry point.
+///
+/// URL template:
+/// `/wmts/{Layer}/{Style}/{TileMatrixSet}/{TileMatrix}/{TileRow}/{TileCol}/{J}/{I}.{ext}`.
+/// The extension on the final segment selects the response InfoFormat. The
+/// hit-test and InfoFormat negotiation reuse the KVP GFI prepare path.
+pub async fn handle_wmts_rest_feature_info(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((layer, style, tms, tm, row, col, j, i_ext)): Path<RestFeatureInfoPath>,
+) -> Response {
+    let req_id = request_id(&state, &headers);
+    let span = tracing::info_span!("wmts_rest_gfi", req_id = %req_id);
+
+    async move {
+        // split `i.ext` on the final `.` so the pixel index and extension part
+        // cleanly; an `i` without an extension is a malformed resource path.
+        let (i, ext) = match i_ext.rsplit_once('.') {
+            Some((i, ext)) if !i.is_empty() && !ext.is_empty() => (i, ext),
+            _ => {
+                return wmts_error_response(
+                    &state.metrics,
+                    mars_wmts::WmtsError::InvalidParam {
+                        name: "infoformat",
+                        reason: format!("expected `<I>.<ext>`, got `{i_ext}`"),
+                    },
+                );
+            }
+        };
+
+        let gfi = match mars_wmts::parse_rest_get_feature_info(
+            &layer,
+            &style,
+            &tms,
+            &tm,
+            &row,
+            &col,
+            &j,
+            i,
+            ext,
+            &state.wmts_cfg,
+        ) {
+            Ok(g) => g,
+            Err(e) => return wmts_error_response(&state.metrics, e),
+        };
+
+        let mime = gfi.info_format.mime();
+        match state.runtime.get_feature_info(&gfi.plan, (gfi.i, gfi.j)).await {
+            Ok(hits) => {
+                let count = gfi.feature_count as usize;
+                let trimmed: Vec<_> = hits.into_iter().take(count).collect();
+                let body = mars_wms::format_feature_info(
+                    &trimmed,
+                    wmts_info_format_to_wms(gfi.info_format),
+                    &state.gfi_templates,
+                );
+                let mut h = HeaderMap::new();
+                match HeaderValue::from_str(mime) {
+                    Ok(v) => {
+                        h.insert(header::CONTENT_TYPE, v);
+                    }
+                    Err(_) => return (StatusCode::INTERNAL_SERVER_ERROR, "bad mime").into_response(),
+                }
+                (StatusCode::OK, h, body).into_response()
+            }
+            Err(e) => wmts_runtime_error_response(e, &gfi.plan),
+        }
+    }
+    .instrument(span)
+    .await
+}
+
 pub async fn handle_ready(State(state): State<AppState>) -> Response {
     if state.runtime.is_ready() {
         (StatusCode::OK, "ready").into_response()

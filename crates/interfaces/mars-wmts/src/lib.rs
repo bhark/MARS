@@ -15,7 +15,9 @@ use std::collections::BTreeMap;
 use mars_config::{Config, ServiceOp, TileMatrixSet};
 use mars_types::{ImageFormat, LayerId};
 
-pub use parse::{parse_get_feature_info, parse_get_tile, parse_request, parse_rest_get_tile};
+pub use parse::{
+    parse_get_feature_info, parse_get_tile, parse_request, parse_rest_get_feature_info, parse_rest_get_tile,
+};
 pub use prepare::{ResolvedGetFeatureInfo, ResolvedGetTile};
 
 #[derive(Debug, thiserror::Error)]

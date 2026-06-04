@@ -338,3 +338,91 @@ async fn wmts_get_feature_info_pixel_out_of_range_400() {
     let body = body_str(resp).await;
     assert!(body.contains(r#"exceptionCode="InvalidParameterValue""#));
 }
+
+#[tokio::test]
+async fn wmts_rest_feature_info_503_without_manifest() {
+    // the advertised resource URL parses cleanly; the runtime then responds
+    // 503 because no manifest is loaded. proves the route is real.
+    // parity_tms is a 16x16 tile, so the pixel must stay below 16.
+    let app = empty_router();
+    let resp = app
+        .oneshot(
+            Request::builder()
+                .uri("/wmts/a/default/dk_25832/0/0/0/8/8.txt")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::SERVICE_UNAVAILABLE);
+    let body = body_str(resp).await;
+    assert!(body.contains("ExceptionReport"));
+    assert!(!body.contains("ServiceExceptionReport"));
+}
+
+#[tokio::test]
+async fn wmts_rest_feature_info_unknown_ext_400() {
+    let app = empty_router();
+    let resp = app
+        .oneshot(
+            Request::builder()
+                .uri("/wmts/a/default/dk_25832/0/0/0/8/8.xml")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    let body = body_str(resp).await;
+    assert!(body.contains(r#"locator="infoformat""#));
+}
+
+#[tokio::test]
+async fn wmts_rest_feature_info_pixel_out_of_range_400() {
+    let app = empty_router();
+    let resp = app
+        .oneshot(
+            Request::builder()
+                .uri("/wmts/a/default/dk_25832/0/0/0/8/99.txt")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    let body = body_str(resp).await;
+    assert!(body.contains(r#"exceptionCode="InvalidParameterValue""#));
+}
+
+#[tokio::test]
+async fn wmts_rest_feature_info_denied_layer_4xx() {
+    use std::collections::BTreeMap;
+
+    use mars_types::LayerId;
+    use mars_wmts::WmtsLayerPolicy;
+
+    use crate::test_support::{router_with_wmts_cfg, test_wmts_cfg_with};
+
+    let mut cfg = test_wmts_cfg_with("dk_25832");
+    cfg.layer_policies = BTreeMap::from([(
+        LayerId::new("a"),
+        WmtsLayerPolicy {
+            get_tile: true,
+            get_capabilities: true,
+            get_feature_info: false,
+        },
+    )]);
+    let app = router_with_wmts_cfg(cfg);
+    let resp = app
+        .oneshot(
+            Request::builder()
+                .uri("/wmts/a/default/dk_25832/0/0/0/8/8.txt")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+    let body = body_str(resp).await;
+    assert!(body.contains("ExceptionReport"));
+}

@@ -15,7 +15,7 @@ use common::{parse_kvp, require};
 use get_feature_info::resolve_get_feature_info_from_kvp;
 use get_tile::resolve_get_tile_from_kvp;
 
-pub use get_feature_info::parse_get_feature_info;
+pub use get_feature_info::{parse_get_feature_info, parse_rest_get_feature_info};
 pub use get_tile::{parse_get_tile, parse_rest_get_tile};
 
 use crate::{WmtsConfig, WmtsError, WmtsRequest};

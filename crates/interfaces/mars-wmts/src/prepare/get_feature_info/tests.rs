@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use mars_config::{TileMatrixLevel, TileMatrixSet};
 use mars_types::{CrsCode, ImageFormat};
 
-use crate::parse::parse_get_feature_info;
+use crate::parse::{parse_get_feature_info, parse_rest_get_feature_info};
 use crate::{InfoFormat, MAX_FEATURE_COUNT, WmtsConfig, WmtsError, WmtsLayerPolicy};
 
 const TEST_PIXEL_SIZE_M: f64 = 0.000_28;
@@ -183,6 +183,73 @@ fn denied_layer_returns_operation_not_permitted() {
         },
     );
     let err = parse_get_feature_info(&base_query(), &c).unwrap_err();
+    assert!(matches!(
+        err,
+        WmtsError::OperationNotPermitted {
+            op: ServiceOp::WmtsGetFeatureInfo,
+            ..
+        }
+    ));
+}
+
+#[test]
+fn rest_matches_kvp_params() {
+    // load-bearing: REST and KVP GFI must resolve to identical hit-test
+    // inputs so the advertised resource URL and the KVP path never diverge.
+    let kvp = parse_get_feature_info(&base_query(), &cfg()).unwrap();
+    let rest =
+        parse_rest_get_feature_info("a", "default", "dk_25832", "0", "0", "0", "20", "10", "txt", &cfg()).unwrap();
+    assert_eq!(kvp.i, rest.i);
+    assert_eq!(kvp.j, rest.j);
+    assert_eq!(kvp.info_format, rest.info_format);
+    assert_eq!(kvp.feature_count, rest.feature_count);
+    assert_eq!(kvp.plan.layers, rest.plan.layers);
+    assert_eq!(kvp.plan.width, rest.plan.width);
+    assert_eq!(kvp.plan.height, rest.plan.height);
+    assert!((kvp.plan.bbox.min_x - rest.plan.bbox.min_x).abs() < 1e-9);
+    assert!((kvp.plan.bbox.max_y - rest.plan.bbox.max_y).abs() < 1e-9);
+}
+
+#[test]
+fn rest_ext_selects_info_format() {
+    let html =
+        parse_rest_get_feature_info("a", "default", "dk_25832", "0", "0", "0", "1", "1", "html", &cfg()).unwrap();
+    assert_eq!(html.info_format, InfoFormat::TextHtml);
+    let json =
+        parse_rest_get_feature_info("a", "default", "dk_25832", "0", "0", "0", "1", "1", "json", &cfg()).unwrap();
+    assert_eq!(json.info_format, InfoFormat::ApplicationJson);
+}
+
+#[test]
+fn rest_unknown_ext_rejected() {
+    let err =
+        parse_rest_get_feature_info("a", "default", "dk_25832", "0", "0", "0", "1", "1", "xml", &cfg()).unwrap_err();
+    assert!(matches!(err, WmtsError::InvalidParam { name: "infoformat", .. }));
+}
+
+#[test]
+fn rest_pixel_out_of_range_rejected() {
+    let err =
+        parse_rest_get_feature_info("a", "default", "dk_25832", "0", "0", "0", "10", "256", "txt", &cfg()).unwrap_err();
+    assert!(matches!(err, WmtsError::InvalidParam { name: "i|j", .. }));
+}
+
+#[test]
+fn rest_denied_layer_returns_operation_not_permitted() {
+    use mars_config::ServiceOp;
+    use mars_types::LayerId;
+
+    let mut c = cfg();
+    c.layer_policies.insert(
+        LayerId::new("a"),
+        WmtsLayerPolicy {
+            get_tile: true,
+            get_capabilities: true,
+            get_feature_info: false,
+        },
+    );
+    let err =
+        parse_rest_get_feature_info("a", "default", "dk_25832", "0", "0", "0", "10", "10", "txt", &c).unwrap_err();
     assert!(matches!(
         err,
         WmtsError::OperationNotPermitted {

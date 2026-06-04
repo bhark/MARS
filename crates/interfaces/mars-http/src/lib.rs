@@ -5,7 +5,8 @@
 //! ```text
 //! /wms                                                     WMS 1.3.0
 //! /wmts                                                    WMTS 1.0.0 KVP
-//! /wmts/{Layer}/{Style}/{TMS}/{z}/{y}/{x}.{ext}            WMTS 1.0.0 REST
+//! /wmts/{Layer}/{Style}/{TMS}/{z}/{y}/{x}.{ext}            WMTS 1.0.0 REST GetTile
+//! /wmts/{Layer}/{Style}/{TMS}/{z}/{y}/{x}/{j}/{i}.{ext}    WMTS 1.0.0 REST GetFeatureInfo
 //! /ogc/tiles/                                              OGC API - Tiles 1.0 landing
 //! /ogc/tiles/conformance                                   conformance declaration
 //! /ogc/tiles/api                                           OpenAPI 3.0 document
@@ -171,6 +172,10 @@ pub fn router(
         .route("/wms", get(handle_wms))
         .route("/wmts", get(handle_wmts))
         .route("/wmts/{layer}/{style}/{tms}/{z}/{y}/{x_ext}", get(handle_wmts_rest))
+        .route(
+            "/wmts/{layer}/{style}/{tms}/{tm}/{row}/{col}/{j}/{i_ext}",
+            get(handle_wmts_rest_feature_info),
+        )
         .route("/ogc/tiles", get(handle_ogc_tiles_landing_redirect))
         .route("/ogc/tiles/", get(handle_ogc_tiles_landing))
         .route("/ogc/tiles/conformance", get(handle_ogc_tiles_conformance))
