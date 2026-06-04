@@ -301,6 +301,10 @@ fn write_layer<W: std::io::Write>(
             .map_err(xml_err)?;
     }
 
+    // wmts 1.0 §7.1.1 enumerates exactly two resourceType tokens (`tile`,
+    // `FeatureInfo`); MARS serves both over REST and nothing else, so the
+    // advertised set is complete here.
+
     // advertise the rest tile template so clients that prefer the resource
     // URL form discover it without out-of-band knowledge. relative path
     // matches the operations-metadata convention: clients ground it against

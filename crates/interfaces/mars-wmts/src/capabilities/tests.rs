@@ -217,10 +217,9 @@ fn xml_encoding_honored_wmts() {
 fn emits_rest_resource_url_template() {
     let cfg = minimal_cfg();
     let xml = capabilities_xml(&cfg, &empty_manifest(&cfg), &PublicUrl::for_test()).unwrap();
-    assert!(xml.contains("<ResourceURL"));
-    assert!(xml.contains(r#"resourceType="tile""#));
-    assert!(xml.contains(r#"format="image/png""#));
-    assert!(xml.contains("/wmts/a/default/{TileMatrixSet}/{TileMatrix}/{TileRow}/{TileCol}.png"));
+    assert!(xml.contains(
+        r#"<ResourceURL format="image/png" resourceType="tile" template="/wmts/a/default/{TileMatrixSet}/{TileMatrix}/{TileRow}/{TileCol}.png""#
+    ));
 }
 
 #[test]
@@ -228,10 +227,31 @@ fn emits_feature_info_resource_url_for_gfi_layer() {
     let cfg = minimal_cfg();
     let xml = capabilities_xml(&cfg, &empty_manifest(&cfg), &PublicUrl::for_test()).unwrap();
     assert!(xml.contains(r#"resourceType="FeatureInfo""#));
-    assert!(xml.contains(r#"format="text/plain""#));
-    assert!(xml.contains(r#"format="application/json""#));
-    assert!(xml.contains("/wmts/a/default/{TileMatrixSet}/{TileMatrix}/{TileRow}/{TileCol}/{J}/{I}.txt"));
-    assert!(xml.contains("/wmts/a/default/{TileMatrixSet}/{TileMatrix}/{TileRow}/{TileCol}/{J}/{I}.json"));
+    // one FeatureInfo ResourceURL per supported info-format (txt/html/json),
+    // each pairing the canonical mime with the matching rest extension.
+    for (mime, ext) in [
+        ("text/plain", "txt"),
+        ("text/html", "html"),
+        ("application/json", "json"),
+    ] {
+        let entry = format!(
+            r#"<ResourceURL format="{mime}" resourceType="FeatureInfo" template="/wmts/a/default/{{TileMatrixSet}}/{{TileMatrix}}/{{TileRow}}/{{TileCol}}/{{J}}/{{I}}.{ext}""#,
+        );
+        assert!(
+            xml.contains(&entry),
+            "missing FeatureInfo ResourceURL for {mime}: {xml}"
+        );
+    }
+}
+
+#[test]
+fn feature_info_resource_url_count_matches_info_formats() {
+    // exactly one FeatureInfo ResourceURL per advertised info-format; guards
+    // against drift between INFO_FORMATS and the emitted resource templates.
+    let cfg = minimal_cfg();
+    let xml = capabilities_xml(&cfg, &empty_manifest(&cfg), &PublicUrl::for_test()).unwrap();
+    let count = xml.matches(r#"resourceType="FeatureInfo""#).count();
+    assert_eq!(count, INFO_FORMATS.len());
 }
 
 #[test]
