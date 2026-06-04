@@ -129,7 +129,7 @@ impl ServiceOp {
 
     /// `true` for the Part 4 transaction operations (POST/PUT/PATCH/DELETE on
     /// items). These default to *deny*: a layer surfaces no write capability
-    /// unless its `request_gating` explicitly opts in. See [`Self::write_default`].
+    /// unless its `request_gating` explicitly opts in.
     #[must_use]
     pub const fn is_features_write(self) -> bool {
         matches!(
