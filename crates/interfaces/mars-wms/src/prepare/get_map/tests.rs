@@ -34,6 +34,105 @@ fn happy_viewport() -> ParsedViewport {
     }
 }
 
+fn cfg_with_styles(styles: &[(&str, &[&str])]) -> WmsConfig {
+    let mut c = cfg();
+    for (layer, classes) in styles {
+        c.layer_styles
+            .insert(LayerId::new(*layer), classes.iter().map(|s| (*s).to_owned()).collect());
+    }
+    c
+}
+
+fn viewport_layers(layers: &[&str]) -> ParsedViewport {
+    ParsedViewport {
+        layers: Some(layers.iter().map(|l| LayerId::new(*l)).collect()),
+        crs: Some("EPSG:25832".into()),
+        bbox: Some("0,0,1,1".into()),
+        width: Some(1),
+        height: Some(1),
+        format: Some("image/png".into()),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn styles_applied_positionally_to_layers() {
+    let mut vp = viewport_layers(&["a", "b"]);
+    vp.styles = Some(vec![Some("foo".into()), Some("bar".into())]);
+    let parsed = ParsedGetMap {
+        viewport: vp,
+        exceptions: None,
+    };
+    let cfg = cfg_with_styles(&[("a", &["foo"]), ("b", &["bar"])]);
+    let r = resolve_get_map(parsed, &cfg, WmsVersion::V130).unwrap();
+    assert_eq!(r.plan.overrides.styles, vec![Some("foo".into()), Some("bar".into())]);
+}
+
+#[test]
+fn empty_style_token_means_layer_default() {
+    let mut vp = viewport_layers(&["a", "b"]);
+    vp.styles = Some(vec![None, Some("bar".into())]);
+    let parsed = ParsedGetMap {
+        viewport: vp,
+        exceptions: None,
+    };
+    let cfg = cfg_with_styles(&[("a", &["foo"]), ("b", &["bar"])]);
+    let r = resolve_get_map(parsed, &cfg, WmsVersion::V130).unwrap();
+    assert_eq!(r.plan.overrides.styles, vec![None, Some("bar".into())]);
+}
+
+#[test]
+fn styles_length_mismatch_rejected() {
+    let mut vp = viewport_layers(&["a", "b"]);
+    vp.styles = Some(vec![Some("foo".into())]);
+    let parsed = ParsedGetMap {
+        viewport: vp,
+        exceptions: None,
+    };
+    let cfg = cfg_with_styles(&[("a", &["foo"]), ("b", &["bar"])]);
+    let err = resolve_get_map(parsed, &cfg, WmsVersion::V130).unwrap_err();
+    assert!(matches!(err, WmsError::InvalidParam { name: "styles", .. }));
+}
+
+#[test]
+fn unknown_style_yields_style_not_defined() {
+    let mut vp = viewport_layers(&["a"]);
+    vp.styles = Some(vec![Some("ghost".into())]);
+    let parsed = ParsedGetMap {
+        viewport: vp,
+        exceptions: None,
+    };
+    let cfg = cfg_with_styles(&[("a", &["only_one"])]);
+    let err = resolve_get_map(parsed, &cfg, WmsVersion::V130).unwrap_err();
+    match err {
+        WmsError::StyleNotDefined { layer, style } => {
+            assert_eq!(layer.as_str(), "a");
+            assert_eq!(style, "ghost");
+        }
+        other => panic!("expected StyleNotDefined, got {other:?}"),
+    }
+}
+
+#[test]
+fn sld_body_ref_composes_positionally_over_styles() {
+    use crate::parse::sld::SldStyleRef;
+    let mut vp = viewport_layers(&["a", "b"]);
+    // sld wins over STYLES per ogc sld profile; positional by layer name.
+    vp.styles = Some(vec![Some("foo".into()), Some("bar".into())]);
+    vp.sld = Some(vec![SldStyleRef {
+        layer: Some("b".into()),
+        style: Some("bar_alt".into()),
+        has_inline_body: false,
+    }]);
+    let parsed = ParsedGetMap {
+        viewport: vp,
+        exceptions: None,
+    };
+    let cfg = cfg_with_styles(&[("a", &["foo"]), ("b", &["bar", "bar_alt"])]);
+    let r = resolve_get_map(parsed, &cfg, WmsVersion::V130).unwrap();
+    assert_eq!(r.plan.overrides.styles, vec![None, Some("bar_alt".into())]);
+}
+
 #[test]
 fn exceptions_absent_defaults_to_xml() {
     let parsed = ParsedGetMap {
