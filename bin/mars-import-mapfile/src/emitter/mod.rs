@@ -2,19 +2,15 @@
 //!
 //! - `skeleton`: the IR the translator writes and `render` walks
 //! - `style_model`: wire-shaped mirrors of `mars_style` enums used by the IR
-//! - `bands`: derived view computed by `render`
 //! - `cue_text`: low-level json-value -> cue text walker
 //! - `render`: skeleton -> `RenderDefinition` -> CUE orchestrator
 
-mod bands;
 mod cue_text;
 mod render;
 mod skeleton;
 mod style_model;
 
 pub(crate) use render::{SourceIds, render};
-
-pub(crate) use bands::default_bands;
 
 pub(crate) use skeleton::{
     BindingSource, ClassSkeleton, ClassStyleAttach, IncludeItemsSkeleton, LabelSkeleton, LayerAttributionSkeleton,

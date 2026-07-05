@@ -65,43 +65,6 @@ render: mars.#RenderDefinition & {
       sources: [
         {
           attributes: []
-          band: "detail"
-          format: "geo_json"
-          kind: "vectorfile"
-          source: "ogr"
-          source_crs: "EPSG:25832"
-          uri: "file:///data/roads.geojson"
-        },
-        {
-          attributes: []
-          band: "hi"
-          format: "geo_json"
-          kind: "vectorfile"
-          source: "ogr"
-          source_crs: "EPSG:25832"
-          uri: "file:///data/roads.geojson"
-        },
-        {
-          attributes: []
-          band: "mid"
-          format: "geo_json"
-          kind: "vectorfile"
-          source: "ogr"
-          source_crs: "EPSG:25832"
-          uri: "file:///data/roads.geojson"
-        },
-        {
-          attributes: []
-          band: "lo"
-          format: "geo_json"
-          kind: "vectorfile"
-          source: "ogr"
-          source_crs: "EPSG:25832"
-          uri: "file:///data/roads.geojson"
-        },
-        {
-          attributes: []
-          band: "overview"
           format: "geo_json"
           kind: "vectorfile"
           source: "ogr"
@@ -121,28 +84,7 @@ render: mars.#RenderDefinition & {
     allowlist: []
   }
   scales: {
-    bands: [
-      {
-        max_denom_exclusive: 2500
-        name: "detail"
-      },
-      {
-        max_denom_exclusive: 12500
-        name: "hi"
-      },
-      {
-        max_denom_exclusive: 50000
-        name: "mid"
-      },
-      {
-        max_denom_exclusive: 250000
-        name: "lo"
-      },
-      {
-        max_denom_exclusive: 10000000
-        name: "overview"
-      },
-    ]
+    bands: []
   }
   service: {
     abstract: "Imported from mapfile"

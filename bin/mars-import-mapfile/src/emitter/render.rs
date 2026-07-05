@@ -4,15 +4,14 @@ use std::collections::BTreeMap;
 
 use mars_config::SourceId;
 use mars_config::{
-    Address, Band, BindingKind, ContactInfo, Fonts, IdentifierRef, Interfaces, Layer, LayerOws, LayerWms, MetadataUrl,
-    RenderDefinition, Reprojection, Scales, ServiceMeta, ServiceOp, ServiceOws, ServiceWms, SourceBinding, StyleEntry,
-    WmsConfig,
+    Address, BindingKind, ContactInfo, Fonts, IdentifierRef, Interfaces, Layer, LayerOws, LayerWms, MetadataUrl,
+    RenderDefinition, Reprojection, ScaleWindow, Scales, ServiceMeta, ServiceOp, ServiceOws, ServiceWms, SourceBinding,
+    StyleEntry, WmsConfig,
 };
 use mars_config::{Attribution as ConfigAttribution, AuthorityRef as ConfigAuthorityRef, LogoUrl};
 use mars_types::{CrsCode, ImageFormat, LayerId};
 use tracing::warn;
 
-use super::bands::{band_windows, split_layer_into_bands};
 use super::skeleton::{
     BindingSource, LayerOwsSkeleton, LayerSkeleton, LayerWmsSkeleton, OutputFormat, ServiceMetaSkeleton, Skeleton,
     SourceSkeleton,
@@ -46,8 +45,8 @@ impl Default for SourceIds {
 /// `RenderDefinition` body in `package <pkg>` + the schema import + a
 /// `render: mars.#RenderDefinition & { ... }` unification block. null fields
 /// drop out so the result unifies cleanly against the schema's `?` optionals.
-pub(crate) fn render(skel: &Skeleton, bands: &[(String, u64)], source_ids: &SourceIds, package: &str) -> String {
-    let def = build_definition(skel, bands, source_ids);
+pub(crate) fn render(skel: &Skeleton, source_ids: &SourceIds, package: &str) -> String {
+    let def = build_definition(skel, source_ids);
     let value = match serde_json::to_value(&def) {
         Ok(v) => v,
         Err(e) => {
@@ -66,7 +65,7 @@ pub(crate) fn render(skel: &Skeleton, bands: &[(String, u64)], source_ids: &Sour
     out
 }
 
-fn build_definition(skel: &Skeleton, bands: &[(String, u64)], source_ids: &SourceIds) -> RenderDefinition {
+fn build_definition(skel: &Skeleton, source_ids: &SourceIds) -> RenderDefinition {
     let has_vectorfile = skel
         .layers
         .iter()
@@ -77,22 +76,16 @@ fn build_definition(skel: &Skeleton, bands: &[(String, u64)], source_ids: &Sourc
     // twice (build_interfaces + build_service_wms both consume the list).
     let declared_formats = declared_served_formats(skel);
 
+    // mapserver visibility is continuous per-layer; each source carries its own
+    // `scale` window, so no band ladder is synthesised.
     RenderDefinition {
         service: build_service_meta(skel, &declared_formats),
-        scales: Scales {
-            bands: bands
-                .iter()
-                .map(|(name, cap)| Band {
-                    name: name.clone(),
-                    max_denom: *cap,
-                })
-                .collect(),
-        },
+        scales: Scales { bands: Vec::new() },
         interfaces: build_interfaces(skel, &declared_formats),
         tile_matrix_sets: BTreeMap::new(),
         reprojection: Reprojection::default(),
         styles: build_styles(skel),
-        layers: build_layers(skel, bands, has_vectorfile, source_ids),
+        layers: build_layers(skel, has_vectorfile, source_ids),
     }
 }
 
@@ -313,34 +306,20 @@ fn build_styles(skel: &Skeleton) -> BTreeMap<String, StyleEntry> {
         .collect()
 }
 
-fn build_layers(skel: &Skeleton, bands: &[(String, u64)], has_vectorfile: bool, source_ids: &SourceIds) -> Vec<Layer> {
-    let windows = band_windows(bands);
+fn build_layers(skel: &Skeleton, has_vectorfile: bool, source_ids: &SourceIds) -> Vec<Layer> {
     skel.layers
         .iter()
-        .map(|layer| build_layer(layer, &windows, has_vectorfile, source_ids))
+        .map(|layer| build_layer(layer, has_vectorfile, source_ids))
         .collect()
 }
 
-fn build_layer(
-    layer: &LayerSkeleton,
-    windows: &[super::bands::BandWindow<'_>],
-    has_vectorfile: bool,
-    source_ids: &SourceIds,
-) -> Layer {
+fn build_layer(layer: &LayerSkeleton, has_vectorfile: bool, source_ids: &SourceIds) -> Layer {
     let kind = layer.geom_kind.clone().unwrap_or_else(|| "polygon".to_string());
-    let band_tiers = split_layer_into_bands(layer, windows);
-    let mut sources: Vec<SourceBinding> = Vec::new();
-    for (band_name, tiers) in &band_tiers {
-        for tier in tiers {
-            sources.push(source_skeleton_to_binding(
-                tier.src,
-                band_name,
-                tier.max_denom,
-                has_vectorfile,
-                source_ids,
-            ));
-        }
-    }
+    let sources: Vec<SourceBinding> = layer
+        .sources
+        .iter()
+        .map(|src| source_skeleton_to_binding(src, has_vectorfile, source_ids))
+        .collect();
 
     Layer {
         name: LayerId::new(layer.name.as_str()),
@@ -362,13 +341,7 @@ fn build_layer(
     }
 }
 
-fn source_skeleton_to_binding(
-    src: &SourceSkeleton,
-    band_name: &str,
-    max_denom: Option<u64>,
-    has_vectorfile: bool,
-    source_ids: &SourceIds,
-) -> SourceBinding {
+fn source_skeleton_to_binding(src: &SourceSkeleton, has_vectorfile: bool, source_ids: &SourceIds) -> SourceBinding {
     let source_id = if has_vectorfile {
         match &src.source {
             BindingSource::VectorFile(_) => source_ids.vectorfile.clone(),
@@ -398,12 +371,20 @@ fn source_skeleton_to_binding(
         },
     };
 
+    // continuous per-source visibility window; band routing is unused, so
+    // `band` / `max_denom_exclusive` stay unset (the validator rejects a bare
+    // max_denom_exclusive without a band anyway).
+    let scale = match (src.min_denom_inclusive, src.max_denom_exclusive) {
+        (None, None) => None,
+        (min, max) => Some(ScaleWindow { min, max }),
+    };
+
     SourceBinding {
         source: source_id,
         kind,
-        scale: None,
-        band: Some(band_name.to_string()),
-        max_denom,
+        scale,
+        band: None,
+        max_denom: None,
         filter: src.filter.clone(),
         id_column: src.id_column.clone(),
         attributes: src.attributes.clone(),

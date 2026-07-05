@@ -186,6 +186,9 @@ pub(crate) struct LayerGatingSkeleton {
 
 #[derive(Debug, Clone)]
 pub(crate) struct SourceSkeleton {
+    /// inclusive lower bound on scale denominator; `None` = from 0.
+    pub(crate) min_denom_inclusive: Option<u64>,
+    /// exclusive upper bound on scale denominator; `None` = unbounded.
     pub(crate) max_denom_exclusive: Option<u64>,
     /// Either a table reference (`from:`) or an inline SELECT (`sql:`).
     pub(crate) source: BindingSource,

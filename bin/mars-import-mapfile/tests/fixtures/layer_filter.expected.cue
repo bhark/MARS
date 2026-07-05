@@ -76,55 +76,6 @@ render: mars.#RenderDefinition & {
           attributes: [
             "vandloebstype",
           ]
-          band: "detail"
-          filter: "vandloebstype = 'Gennem sø'"
-          from: "streams"
-          geometry_column: "geom"
-          id_column: "OGC_FID"
-          kind: "postgis_table"
-          source: "default"
-        },
-        {
-          attributes: [
-            "vandloebstype",
-          ]
-          band: "hi"
-          filter: "vandloebstype = 'Gennem sø'"
-          from: "streams"
-          geometry_column: "geom"
-          id_column: "OGC_FID"
-          kind: "postgis_table"
-          source: "default"
-        },
-        {
-          attributes: [
-            "vandloebstype",
-          ]
-          band: "mid"
-          filter: "vandloebstype = 'Gennem sø'"
-          from: "streams"
-          geometry_column: "geom"
-          id_column: "OGC_FID"
-          kind: "postgis_table"
-          source: "default"
-        },
-        {
-          attributes: [
-            "vandloebstype",
-          ]
-          band: "lo"
-          filter: "vandloebstype = 'Gennem sø'"
-          from: "streams"
-          geometry_column: "geom"
-          id_column: "OGC_FID"
-          kind: "postgis_table"
-          source: "default"
-        },
-        {
-          attributes: [
-            "vandloebstype",
-          ]
-          band: "overview"
           filter: "vandloebstype = 'Gennem sø'"
           from: "streams"
           geometry_column: "geom"
@@ -145,28 +96,7 @@ render: mars.#RenderDefinition & {
     allowlist: []
   }
   scales: {
-    bands: [
-      {
-        max_denom_exclusive: 2500
-        name: "detail"
-      },
-      {
-        max_denom_exclusive: 12500
-        name: "hi"
-      },
-      {
-        max_denom_exclusive: 50000
-        name: "mid"
-      },
-      {
-        max_denom_exclusive: 250000
-        name: "lo"
-      },
-      {
-        max_denom_exclusive: 10000000
-        name: "overview"
-      },
-    ]
+    bands: []
   }
   service: {
     abstract: "Imported from mapfile"

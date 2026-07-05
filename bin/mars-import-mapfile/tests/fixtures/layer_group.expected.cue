@@ -103,39 +103,6 @@ render: mars.#RenderDefinition & {
       sources: [
         {
           attributes: []
-          band: "detail"
-          from: "basemap"
-          geometry_column: "geom"
-          kind: "postgis_table"
-          source: "default"
-        },
-        {
-          attributes: []
-          band: "hi"
-          from: "basemap"
-          geometry_column: "geom"
-          kind: "postgis_table"
-          source: "default"
-        },
-        {
-          attributes: []
-          band: "mid"
-          from: "basemap"
-          geometry_column: "geom"
-          kind: "postgis_table"
-          source: "default"
-        },
-        {
-          attributes: []
-          band: "lo"
-          from: "basemap"
-          geometry_column: "geom"
-          kind: "postgis_table"
-          source: "default"
-        },
-        {
-          attributes: []
-          band: "overview"
           from: "basemap"
           geometry_column: "geom"
           kind: "postgis_table"
@@ -169,39 +136,6 @@ render: mars.#RenderDefinition & {
       sources: [
         {
           attributes: []
-          band: "detail"
-          from: "bygning"
-          geometry_column: "geom"
-          kind: "postgis_table"
-          source: "default"
-        },
-        {
-          attributes: []
-          band: "hi"
-          from: "bygning"
-          geometry_column: "geom"
-          kind: "postgis_table"
-          source: "default"
-        },
-        {
-          attributes: []
-          band: "mid"
-          from: "bygning"
-          geometry_column: "geom"
-          kind: "postgis_table"
-          source: "default"
-        },
-        {
-          attributes: []
-          band: "lo"
-          from: "bygning"
-          geometry_column: "geom"
-          kind: "postgis_table"
-          source: "default"
-        },
-        {
-          attributes: []
-          band: "overview"
           from: "bygning"
           geometry_column: "geom"
           kind: "postgis_table"
@@ -234,39 +168,6 @@ render: mars.#RenderDefinition & {
       sources: [
         {
           attributes: []
-          band: "detail"
-          from: "lines"
-          geometry_column: "geom"
-          kind: "postgis_table"
-          source: "default"
-        },
-        {
-          attributes: []
-          band: "hi"
-          from: "lines"
-          geometry_column: "geom"
-          kind: "postgis_table"
-          source: "default"
-        },
-        {
-          attributes: []
-          band: "mid"
-          from: "lines"
-          geometry_column: "geom"
-          kind: "postgis_table"
-          source: "default"
-        },
-        {
-          attributes: []
-          band: "lo"
-          from: "lines"
-          geometry_column: "geom"
-          kind: "postgis_table"
-          source: "default"
-        },
-        {
-          attributes: []
-          band: "overview"
           from: "lines"
           geometry_column: "geom"
           kind: "postgis_table"
@@ -285,28 +186,7 @@ render: mars.#RenderDefinition & {
     allowlist: []
   }
   scales: {
-    bands: [
-      {
-        max_denom_exclusive: 2500
-        name: "detail"
-      },
-      {
-        max_denom_exclusive: 12500
-        name: "hi"
-      },
-      {
-        max_denom_exclusive: 50000
-        name: "mid"
-      },
-      {
-        max_denom_exclusive: 250000
-        name: "lo"
-      },
-      {
-        max_denom_exclusive: 10000000
-        name: "overview"
-      },
-    ]
+    bands: []
   }
   service: {
     abstract: "Imported from mapfile"

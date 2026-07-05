@@ -77,51 +77,6 @@ render: mars.#RenderDefinition & {
           attributes: [
             "rank",
           ]
-          band: "detail"
-          from: "rivers"
-          geometry_column: "geom"
-          id_column: "OGC_FID"
-          kind: "postgis_table"
-          source: "default"
-        },
-        {
-          attributes: [
-            "rank",
-          ]
-          band: "hi"
-          from: "rivers"
-          geometry_column: "geom"
-          id_column: "OGC_FID"
-          kind: "postgis_table"
-          source: "default"
-        },
-        {
-          attributes: [
-            "rank",
-          ]
-          band: "mid"
-          from: "rivers"
-          geometry_column: "geom"
-          id_column: "OGC_FID"
-          kind: "postgis_table"
-          source: "default"
-        },
-        {
-          attributes: [
-            "rank",
-          ]
-          band: "lo"
-          from: "rivers"
-          geometry_column: "geom"
-          id_column: "OGC_FID"
-          kind: "postgis_table"
-          source: "default"
-        },
-        {
-          attributes: [
-            "rank",
-          ]
-          band: "overview"
           from: "rivers"
           geometry_column: "geom"
           id_column: "OGC_FID"
@@ -141,28 +96,7 @@ render: mars.#RenderDefinition & {
     allowlist: []
   }
   scales: {
-    bands: [
-      {
-        max_denom_exclusive: 2500
-        name: "detail"
-      },
-      {
-        max_denom_exclusive: 12500
-        name: "hi"
-      },
-      {
-        max_denom_exclusive: 50000
-        name: "mid"
-      },
-      {
-        max_denom_exclusive: 250000
-        name: "lo"
-      },
-      {
-        max_denom_exclusive: 10000000
-        name: "overview"
-      },
-    ]
+    bands: []
   }
   service: {
     abstract: "Imported from mapfile"

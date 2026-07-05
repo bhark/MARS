@@ -65,43 +65,6 @@ render: mars.#RenderDefinition & {
       sources: [
         {
           attributes: []
-          band: "detail"
-          format: "flat_geobuf"
-          kind: "vectorfile"
-          source: "ogr"
-          source_crs: "EPSG:4326"
-          uri: "https://example.com/data.fgb"
-        },
-        {
-          attributes: []
-          band: "hi"
-          format: "flat_geobuf"
-          kind: "vectorfile"
-          source: "ogr"
-          source_crs: "EPSG:4326"
-          uri: "https://example.com/data.fgb"
-        },
-        {
-          attributes: []
-          band: "mid"
-          format: "flat_geobuf"
-          kind: "vectorfile"
-          source: "ogr"
-          source_crs: "EPSG:4326"
-          uri: "https://example.com/data.fgb"
-        },
-        {
-          attributes: []
-          band: "lo"
-          format: "flat_geobuf"
-          kind: "vectorfile"
-          source: "ogr"
-          source_crs: "EPSG:4326"
-          uri: "https://example.com/data.fgb"
-        },
-        {
-          attributes: []
-          band: "overview"
           format: "flat_geobuf"
           kind: "vectorfile"
           source: "ogr"
@@ -121,28 +84,7 @@ render: mars.#RenderDefinition & {
     allowlist: []
   }
   scales: {
-    bands: [
-      {
-        max_denom_exclusive: 2500
-        name: "detail"
-      },
-      {
-        max_denom_exclusive: 12500
-        name: "hi"
-      },
-      {
-        max_denom_exclusive: 50000
-        name: "mid"
-      },
-      {
-        max_denom_exclusive: 250000
-        name: "lo"
-      },
-      {
-        max_denom_exclusive: 10000000
-        name: "overview"
-      },
-    ]
+    bands: []
   }
   service: {
     abstract: "Imported from mapfile"

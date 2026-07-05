@@ -16,7 +16,16 @@ pub(crate) struct ResolvedSource {
     pub filter: Option<String>,
     pub geometry_column: String,
     pub id_column: Option<String>,
+    pub min_denom_inclusive: Option<u64>,
     pub max_denom_exclusive: Option<u64>,
+}
+
+/// per-layer MapServer scale-visibility bounds. `min` inclusive lower, `max`
+/// exclusive upper (denominators); either unbounded when `None`.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct ScaleBounds {
+    pub min: Option<u64>,
+    pub max: Option<u64>,
 }
 
 /// Lift an OGR / FlatGeobuf layer's source path + PROJECTION into a single
@@ -30,7 +39,7 @@ pub(super) fn resolve_ogr_source(
     connection: Option<&str>,
     layer_projection: Option<&str>,
     map_projection: Option<&str>,
-    max_scale_denom: Option<u64>,
+    scale: ScaleBounds,
     processing_items: Option<&str>,
 ) -> Vec<ResolvedSource> {
     let Some(raw) = connection else {
@@ -77,7 +86,8 @@ pub(super) fn resolve_ogr_source(
         // intent explicit in the YAML.
         geometry_column: String::new(),
         id_column: id_col,
-        max_denom_exclusive: max_scale_denom,
+        min_denom_inclusive: scale.min.filter(|&m| m > 0),
+        max_denom_exclusive: scale.max,
     }]
 }
 
@@ -146,7 +156,7 @@ fn infer_vectorfile_format(uri: &str) -> Option<String> {
 pub(super) fn resolve_sources(
     data: Option<&str>,
     scale_token_values: &[(u64, String)],
-    max_scale_denom: Option<u64>,
+    scale: ScaleBounds,
     processing_items: Option<&str>,
     layer_filter: Option<&(String, usize)>,
 ) -> Vec<ResolvedSource> {
@@ -181,11 +191,18 @@ pub(super) fn resolve_sources(
         let n = scale_token_values.len();
         (0..n)
             .map(|idx| {
-                let (_min, table) = &scale_token_values[idx];
+                let (tier_min, table) = &scale_token_values[idx];
                 let max_denom = if idx + 1 < n {
                     Some(scale_token_values[idx + 1].0)
                 } else {
-                    max_scale_denom
+                    scale.max
+                };
+                // tier 0 is additionally floored by the layer MINSCALEDENOM;
+                // deeper tiers start at their scaletoken threshold.
+                let min_floor = if idx == 0 {
+                    scale.min.unwrap_or(0).max(*tier_min)
+                } else {
+                    *tier_min
                 };
                 let (source, inline_filter) = lifted_to_source(lift_inline_subquery(table));
                 ResolvedSource {
@@ -193,6 +210,7 @@ pub(super) fn resolve_sources(
                     filter: combine(inline_filter),
                     geometry_column: gc.clone(),
                     id_column: id_col.clone(),
+                    min_denom_inclusive: (min_floor > 0).then_some(min_floor),
                     max_denom_exclusive: max_denom,
                 }
             })
@@ -204,7 +222,8 @@ pub(super) fn resolve_sources(
             filter: combine(inline_filter),
             geometry_column: geom_col.unwrap_or_else(|| "geometri".into()),
             id_column: id_col,
-            max_denom_exclusive: max_scale_denom,
+            min_denom_inclusive: scale.min.filter(|&m| m > 0),
+            max_denom_exclusive: scale.max,
         }]
     } else {
         Vec::new()

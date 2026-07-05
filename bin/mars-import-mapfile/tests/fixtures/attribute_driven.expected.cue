@@ -83,47 +83,6 @@ render: mars.#RenderDefinition & {
           attributes: [
             "name",
           ]
-          band: "detail"
-          from: "wind"
-          geometry_column: "geom"
-          kind: "postgis_table"
-          source: "default"
-        },
-        {
-          attributes: [
-            "name",
-          ]
-          band: "hi"
-          from: "wind"
-          geometry_column: "geom"
-          kind: "postgis_table"
-          source: "default"
-        },
-        {
-          attributes: [
-            "name",
-          ]
-          band: "mid"
-          from: "wind"
-          geometry_column: "geom"
-          kind: "postgis_table"
-          source: "default"
-        },
-        {
-          attributes: [
-            "name",
-          ]
-          band: "lo"
-          from: "wind"
-          geometry_column: "geom"
-          kind: "postgis_table"
-          source: "default"
-        },
-        {
-          attributes: [
-            "name",
-          ]
-          band: "overview"
           from: "wind"
           geometry_column: "geom"
           kind: "postgis_table"
@@ -142,28 +101,7 @@ render: mars.#RenderDefinition & {
     allowlist: []
   }
   scales: {
-    bands: [
-      {
-        max_denom_exclusive: 2500
-        name: "detail"
-      },
-      {
-        max_denom_exclusive: 12500
-        name: "hi"
-      },
-      {
-        max_denom_exclusive: 50000
-        name: "mid"
-      },
-      {
-        max_denom_exclusive: 250000
-        name: "lo"
-      },
-      {
-        max_denom_exclusive: 10000000
-        name: "overview"
-      },
-    ]
+    bands: []
   }
   service: {
     abstract: "Imported from mapfile"

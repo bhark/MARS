@@ -109,59 +109,6 @@ render: mars.#RenderDefinition & {
             "name",
             "short_name",
           ]
-          band: "detail"
-          from: "roads"
-          geometry_column: "geom"
-          id_column: "OGC_FID"
-          kind: "postgis_table"
-          source: "default"
-        },
-        {
-          attributes: [
-            "kind",
-            "name",
-            "short_name",
-          ]
-          band: "hi"
-          from: "roads"
-          geometry_column: "geom"
-          id_column: "OGC_FID"
-          kind: "postgis_table"
-          source: "default"
-        },
-        {
-          attributes: [
-            "kind",
-            "name",
-            "short_name",
-          ]
-          band: "mid"
-          from: "roads"
-          geometry_column: "geom"
-          id_column: "OGC_FID"
-          kind: "postgis_table"
-          source: "default"
-        },
-        {
-          attributes: [
-            "kind",
-            "name",
-            "short_name",
-          ]
-          band: "lo"
-          from: "roads"
-          geometry_column: "geom"
-          id_column: "OGC_FID"
-          kind: "postgis_table"
-          source: "default"
-        },
-        {
-          attributes: [
-            "kind",
-            "name",
-            "short_name",
-          ]
-          band: "overview"
           from: "roads"
           geometry_column: "geom"
           id_column: "OGC_FID"
@@ -181,28 +128,7 @@ render: mars.#RenderDefinition & {
     allowlist: []
   }
   scales: {
-    bands: [
-      {
-        max_denom_exclusive: 2500
-        name: "detail"
-      },
-      {
-        max_denom_exclusive: 12500
-        name: "hi"
-      },
-      {
-        max_denom_exclusive: 50000
-        name: "mid"
-      },
-      {
-        max_denom_exclusive: 250000
-        name: "lo"
-      },
-      {
-        max_denom_exclusive: 10000000
-        name: "overview"
-      },
-    ]
+    bands: []
   }
   service: {
     abstract: "Imported from mapfile"

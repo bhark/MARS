@@ -74,43 +74,6 @@ render: mars.#RenderDefinition & {
       sources: [
         {
           attributes: []
-          band: "detail"
-          from: "areas"
-          geometry_column: "geom"
-          id_column: "OGC_FID"
-          kind: "postgis_table"
-          source: "default"
-        },
-        {
-          attributes: []
-          band: "hi"
-          from: "areas"
-          geometry_column: "geom"
-          id_column: "OGC_FID"
-          kind: "postgis_table"
-          source: "default"
-        },
-        {
-          attributes: []
-          band: "mid"
-          from: "areas"
-          geometry_column: "geom"
-          id_column: "OGC_FID"
-          kind: "postgis_table"
-          source: "default"
-        },
-        {
-          attributes: []
-          band: "lo"
-          from: "areas"
-          geometry_column: "geom"
-          id_column: "OGC_FID"
-          kind: "postgis_table"
-          source: "default"
-        },
-        {
-          attributes: []
-          band: "overview"
           from: "areas"
           geometry_column: "geom"
           id_column: "OGC_FID"
@@ -131,28 +94,7 @@ render: mars.#RenderDefinition & {
     allowlist: []
   }
   scales: {
-    bands: [
-      {
-        max_denom_exclusive: 2500
-        name: "detail"
-      },
-      {
-        max_denom_exclusive: 12500
-        name: "hi"
-      },
-      {
-        max_denom_exclusive: 50000
-        name: "mid"
-      },
-      {
-        max_denom_exclusive: 250000
-        name: "lo"
-      },
-      {
-        max_denom_exclusive: 10000000
-        name: "overview"
-      },
-    ]
+    bands: []
   }
   service: {
     abstract: "Imported from mapfile"

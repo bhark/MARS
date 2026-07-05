@@ -32,6 +32,7 @@ pub(crate) fn emit_layer(r: ResolvedLayer, skel: &mut Skeleton) {
         .sources
         .into_iter()
         .map(|rs| SourceSkeleton {
+            min_denom_inclusive: rs.min_denom_inclusive,
             max_denom_exclusive: rs.max_denom_exclusive,
             source: rs.source,
             filter: rs.filter,

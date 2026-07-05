@@ -93,45 +93,27 @@ render: mars.#RenderDefinition & {
           attributes: [
             "vejkategori",
           ]
-          band: "detail"
           from: "roads_detailed"
           geometry_column: "geometri"
           id_column: "OGC_FID"
           kind: "postgis_table"
+          scale: {
+            max: 25000
+          }
           source: "default"
         },
         {
           attributes: [
             "vejkategori",
           ]
-          band: "hi"
-          from: "roads_detailed"
-          geometry_column: "geometri"
-          id_column: "OGC_FID"
-          kind: "postgis_table"
-          source: "default"
-        },
-        {
-          attributes: [
-            "vejkategori",
-          ]
-          band: "mid"
-          from: "roads_detailed"
-          geometry_column: "geometri"
-          id_column: "OGC_FID"
-          kind: "postgis_table"
-          max_denom_exclusive: 25000
-          source: "default"
-        },
-        {
-          attributes: [
-            "vejkategori",
-          ]
-          band: "mid"
           from: "roads_simplified"
           geometry_column: "geometri"
           id_column: "OGC_FID"
           kind: "postgis_table"
+          scale: {
+            max: 50000
+            min: 25000
+          }
           source: "default"
         },
       ]
@@ -147,28 +129,7 @@ render: mars.#RenderDefinition & {
     allowlist: []
   }
   scales: {
-    bands: [
-      {
-        max_denom_exclusive: 2500
-        name: "detail"
-      },
-      {
-        max_denom_exclusive: 12500
-        name: "hi"
-      },
-      {
-        max_denom_exclusive: 50000
-        name: "mid"
-      },
-      {
-        max_denom_exclusive: 250000
-        name: "lo"
-      },
-      {
-        max_denom_exclusive: 10000000
-        name: "overview"
-      },
-    ]
+    bands: []
   }
   service: {
     abstract: "Imported from mapfile"

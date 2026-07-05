@@ -50,12 +50,6 @@ struct Cli {
     /// include only layers whose NAME matches one of these values (repeatable).
     #[arg(long = "include-layer")]
     include_layers: Vec<String>,
-    /// override the default scale-band ladder.
-    /// format: `name:cap,name:cap,...` with strictly-increasing caps; the
-    /// final cap may be `max` to mean unbounded. example:
-    /// `detail:2500,hi:12500,mid:50000,lo:250000,overview:max`.
-    #[arg(long = "bands", value_parser = parse_bands_arg)]
-    bands: Option<Vec<(String, u64)>>,
     /// logical source id bound to PostGIS-backed layers. must match an entry
     /// in the cluster's `sourcesCatalog`.
     #[arg(long = "postgis-source-id", default_value = "pg", value_parser = parse_source_id)]
@@ -72,43 +66,6 @@ fn parse_source_id(s: &str) -> Result<SourceId, String> {
         return Err("source id must not be empty".into());
     }
     Ok(SourceId::new(trimmed))
-}
-
-/// parse the `--bands` CLI value into an ordered ladder.
-fn parse_bands_arg(s: &str) -> Result<Vec<(String, u64)>, String> {
-    let mut out = Vec::new();
-    let mut prev: Option<u64> = None;
-    for (idx, part) in s.split(',').enumerate() {
-        let entry = part.trim();
-        let Some((name, cap_str)) = entry.split_once(':') else {
-            return Err(format!("band entry {idx} {entry:?} missing `:`"));
-        };
-        let name = name.trim();
-        let cap_str = cap_str.trim();
-        if name.is_empty() {
-            return Err(format!("band entry {idx} has empty name"));
-        }
-        let cap: u64 = if cap_str.eq_ignore_ascii_case("max") {
-            u64::MAX
-        } else {
-            cap_str
-                .parse()
-                .map_err(|e| format!("band entry {idx} cap {cap_str:?}: {e}"))?
-        };
-        if let Some(p) = prev
-            && cap <= p
-        {
-            return Err(format!(
-                "band caps must strictly increase; entry {idx} cap {cap} <= previous {p}"
-            ));
-        }
-        prev = Some(cap);
-        out.push((name.to_string(), cap));
-    }
-    if out.is_empty() {
-        return Err("--bands must declare at least one band".into());
-    }
-    Ok(out)
 }
 
 struct WarnCounter {
@@ -151,7 +108,6 @@ fn main() -> Result<()> {
     };
     let base_dir = cli.input.parent();
     let skeleton = translate_tokens(&tokens, include_layers.as_ref(), base_dir, cli.strict);
-    let bands = cli.bands.unwrap_or_else(emitter::default_bands);
     let source_ids = emitter::SourceIds {
         postgis: cli.postgis_source_id,
         vectorfile: cli.vectorfile_source_id,
@@ -160,7 +116,7 @@ fn main() -> Result<()> {
         let stem = cli.input.file_stem().and_then(|s| s.to_str()).unwrap_or_default();
         emitter::package_name_from(stem)
     });
-    let cue = emitter::render(&skeleton, &bands, &source_ids, &package);
+    let cue = emitter::render(&skeleton, &source_ids, &package);
 
     match &cli.output {
         Some(p) => fs::write(p, &cue).with_context(|| format!("writing {}", p.display()))?,

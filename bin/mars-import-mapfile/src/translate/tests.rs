@@ -94,8 +94,10 @@ END
     let layer = &skel.layers[0];
     assert_eq!(layer.sources.len(), 2);
     assert_eq!(layer.sources[0].source_table(), "buildings_0");
+    assert_eq!(layer.sources[0].min_denom_inclusive, None);
     assert_eq!(layer.sources[0].max_denom_exclusive, Some(1000));
     assert_eq!(layer.sources[1].source_table(), "buildings_1");
+    assert_eq!(layer.sources[1].min_denom_inclusive, Some(1000));
     assert_eq!(layer.sources[1].max_denom_exclusive, None);
 }
 
@@ -739,12 +741,7 @@ END
 "#;
     let skel = translate(src);
     assert_eq!(skel.scale_dpi, Some(96.0));
-    let cue = crate::emitter::render(
-        &skel,
-        &crate::emitter::default_bands(),
-        &crate::emitter::SourceIds::default(),
-        "demo",
-    );
+    let cue = crate::emitter::render(&skel, &crate::emitter::SourceIds::default(), "demo");
     assert!(
         cue.contains("scale_dpi: 96"),
         "rendered cue missing scale_dpi field; got:\n{cue}"
@@ -765,12 +762,7 @@ END
 "#;
     let skel = translate(src);
     assert_eq!(skel.wms_max_image_dimension, Some(8192));
-    let cue = crate::emitter::render(
-        &skel,
-        &crate::emitter::default_bands(),
-        &crate::emitter::SourceIds::default(),
-        "demo",
-    );
+    let cue = crate::emitter::render(&skel, &crate::emitter::SourceIds::default(), "demo");
     assert!(
         cue.contains("max_image_dimension: 8192"),
         "rendered cue missing max_image_dimension field; got:\n{cue}"

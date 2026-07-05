@@ -18,7 +18,7 @@ use super::super::layer_metadata::{IncludeItemsParsed, LayerMetadata};
 
 use super::class::{LayerComposite, ResolvedClass, resolve_class};
 use super::label::{ResolvedLabel, collect_template_idents, layer_label_style_name, resolve_label};
-use super::source::{ResolvedSource, resolve_ogr_source, resolve_sources};
+use super::source::{ResolvedSource, ScaleBounds, resolve_ogr_source, resolve_sources};
 
 #[derive(Debug)]
 pub(crate) struct ResolvedLayer {
@@ -165,7 +165,10 @@ pub(crate) fn resolve_layer(
                 connection,
                 p.projection.as_deref(),
                 map_projection,
-                p.max_scale_denom,
+                ScaleBounds {
+                    min: p.min_scale_denom,
+                    max: p.max_scale_denom,
+                },
                 p.processing_items.as_deref(),
             )
         }
@@ -191,7 +194,10 @@ pub(crate) fn resolve_layer(
             resolve_sources(
                 p.data.as_deref(),
                 &p.scale_token_values,
-                p.max_scale_denom,
+                ScaleBounds {
+                    min: p.min_scale_denom,
+                    max: p.max_scale_denom,
+                },
                 p.processing_items.as_deref(),
                 p.filter.as_ref(),
             )

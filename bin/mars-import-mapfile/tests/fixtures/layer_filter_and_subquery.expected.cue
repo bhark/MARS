@@ -77,59 +77,6 @@ render: mars.#RenderDefinition & {
             "midtebredde",
             "vandloebstype",
           ]
-          band: "detail"
-          filter: "(vandloebstype = 'Gennem sø') AND (midtebredde IN ('12-', '2.5-12'))"
-          from: "simplified.streams"
-          geometry_column: "geom"
-          id_column: "OGC_FID"
-          kind: "postgis_table"
-          source: "default"
-        },
-        {
-          attributes: [
-            "midtebredde",
-            "vandloebstype",
-          ]
-          band: "hi"
-          filter: "(vandloebstype = 'Gennem sø') AND (midtebredde IN ('12-', '2.5-12'))"
-          from: "simplified.streams"
-          geometry_column: "geom"
-          id_column: "OGC_FID"
-          kind: "postgis_table"
-          source: "default"
-        },
-        {
-          attributes: [
-            "midtebredde",
-            "vandloebstype",
-          ]
-          band: "mid"
-          filter: "(vandloebstype = 'Gennem sø') AND (midtebredde IN ('12-', '2.5-12'))"
-          from: "simplified.streams"
-          geometry_column: "geom"
-          id_column: "OGC_FID"
-          kind: "postgis_table"
-          source: "default"
-        },
-        {
-          attributes: [
-            "midtebredde",
-            "vandloebstype",
-          ]
-          band: "lo"
-          filter: "(vandloebstype = 'Gennem sø') AND (midtebredde IN ('12-', '2.5-12'))"
-          from: "simplified.streams"
-          geometry_column: "geom"
-          id_column: "OGC_FID"
-          kind: "postgis_table"
-          source: "default"
-        },
-        {
-          attributes: [
-            "midtebredde",
-            "vandloebstype",
-          ]
-          band: "overview"
           filter: "(vandloebstype = 'Gennem sø') AND (midtebredde IN ('12-', '2.5-12'))"
           from: "simplified.streams"
           geometry_column: "geom"
@@ -150,28 +97,7 @@ render: mars.#RenderDefinition & {
     allowlist: []
   }
   scales: {
-    bands: [
-      {
-        max_denom_exclusive: 2500
-        name: "detail"
-      },
-      {
-        max_denom_exclusive: 12500
-        name: "hi"
-      },
-      {
-        max_denom_exclusive: 50000
-        name: "mid"
-      },
-      {
-        max_denom_exclusive: 250000
-        name: "lo"
-      },
-      {
-        max_denom_exclusive: 10000000
-        name: "overview"
-      },
-    ]
+    bands: []
   }
   service: {
     abstract: "Imported from mapfile"
