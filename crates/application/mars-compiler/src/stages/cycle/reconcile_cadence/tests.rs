@@ -23,6 +23,48 @@ fn meta(id: &str, cycles: u32, last: Option<SystemTime>) -> BindingMetadata {
     }
 }
 
+fn plan(id: &str, snapshot_only: bool) -> BindingPlan {
+    BindingPlan {
+        binding_id: binding_id(id),
+        source_id: mars_config::SourceId::new("default"),
+        source_table: id.into(),
+        geometry_field: "geom".into(),
+        id_field: Some("id".into()),
+        attributes: vec![],
+        filter: None,
+        native_crs: CrsCode::new("EPSG:25832"),
+        levels: vec![crate::plan::LevelPlan {
+            level: mars_types::DecimationLevel::new(0),
+            vertex_tolerance_m: 0.0,
+            geometry_min_size_m: 0.0,
+            label_min_priority: 0,
+        }],
+        page_size_target_bytes: 1,
+        sidecar_size_warn_bytes: 1,
+        reconcile_every_cycles: 1,
+        simplifier: mars_config::SimplifierKind::Naive,
+        missing_page_policy: mars_config::MissingPagePolicy::Truncate,
+        dsn: None,
+        dimensions: vec![],
+        feature_id_kind: mars_types::FeatureIdKind::I64,
+        snapshot_only,
+    }
+}
+
+#[test]
+fn collect_due_skips_snapshot_only_bindings() {
+    // both bindings have cadence 1 (due immediately), but the snapshot-only
+    // one (postgis sql:) must never enter the due set: it has no change feed
+    // to reconcile and no publication membership to probe.
+    let mut counters: HashMap<BindingId, u32> = HashMap::new();
+    let bindings = vec![plan("roads", false), plan("sql_derived", true)];
+    let due = collect_due(&mut counters, &bindings, &[], None, SystemTime::UNIX_EPOCH);
+    assert_eq!(due.len(), 1);
+    assert_eq!(due[0].binding_id.as_str(), "roads");
+    // the snapshot-only binding never even acquired a cadence counter.
+    assert!(!counters.contains_key(&binding_id("sql_derived")));
+}
+
 #[test]
 fn hydrates_counter_from_prior_on_first_observation() {
     // simulates a leader handover: in-memory map empty, prior carries 23.

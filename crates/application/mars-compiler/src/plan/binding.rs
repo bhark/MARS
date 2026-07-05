@@ -146,5 +146,9 @@ pub(super) fn build_binding_plan(
         // commit 9 will resolve the real id kind from the source adapter; for
         // now every config-derived binding defaults to the legacy i64 path.
         feature_id_kind: mars_types::FeatureIdKind::I64,
+        // sql: bindings are inline views: no physical row identity for the
+        // change feed, no publication membership for the health probe. mark
+        // them snapshot-only so the reconcile cadence skips them.
+        snapshot_only: matches!(binding.kind, BindingKind::PostgisSql { .. }),
     })
 }

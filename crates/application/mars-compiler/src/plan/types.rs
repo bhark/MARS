@@ -73,6 +73,13 @@ pub struct BindingPlan {
     /// binding will carry. Defaults to `I64`; adapters that decode UUID /
     /// text labels override this at bind time.
     pub feature_id_kind: FeatureIdKind,
+    /// True for bindings with no incremental refresh path: they compile from
+    /// a full snapshot and refresh only on full recompile, never via the
+    /// change feed or the periodic reconcile cadence. Set for postgis `sql:`
+    /// bindings, whose inline SELECT has no physical row identity the change
+    /// feed can route to and no publication membership the health probe can
+    /// assert; enrolling them in the cadence would false-degrade them.
+    pub snapshot_only: bool,
 }
 
 /// One pre-parsed class entry on a [`LayerPlan`]. `when` parses once at

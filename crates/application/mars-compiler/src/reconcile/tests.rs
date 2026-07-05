@@ -109,6 +109,7 @@ fn binding_plan() -> BindingPlan {
         dsn: None,
         dimensions: Vec::new(),
         feature_id_kind: mars_types::FeatureIdKind::I64,
+        snapshot_only: false,
     }
 }
 

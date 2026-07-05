@@ -195,6 +195,7 @@ fn single_binding_default_levels() {
     assert_eq!(b.levels.len(), 1);
     assert_eq!(b.levels[0].level, DecimationLevel::new(0));
     assert_eq!(b.page_size_target_bytes, DEFAULT_PAGE_SIZE_TARGET_BYTES);
+    assert!(!b.snapshot_only, "postgis table bindings are not snapshot-only");
 }
 
 #[test]
@@ -509,6 +510,7 @@ fn sql_binding_yields_subquery_locator() {
         "expected sql_-prefixed binding id, got {:?}",
         b.binding_id.as_str()
     );
+    assert!(b.snapshot_only, "sql: bindings must be snapshot-only");
 }
 
 #[test]

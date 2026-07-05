@@ -48,25 +48,7 @@ pub(crate) async fn run(
     // their counters. no await held under the lock.
     let due: Vec<BindingPlan> = {
         let mut counters = c.cycle_counter.lock();
-        let mut due = Vec::new();
-        for binding_plan in &ctx.plan.bindings {
-            let prior_meta = ctx
-                .prior
-                .bindings
-                .iter()
-                .find(|b| b.binding_id == binding_plan.binding_id);
-            if step_counter(
-                &mut counters,
-                &binding_plan.binding_id,
-                binding_plan.reconcile_every_cycles,
-                prior_meta,
-                max_age,
-                now,
-            ) {
-                due.push(binding_plan.clone());
-            }
-        }
-        due
+        collect_due(&mut counters, &ctx.plan.bindings, &ctx.prior.bindings, max_age, now)
     };
 
     // publication-membership probe: backstop for the "binding silently
@@ -139,6 +121,43 @@ pub(crate) async fn run(
             reconciled,
         },
     ))
+}
+
+/// step every binding's counter and collect the ones due this cycle.
+/// snapshot-only bindings (postgis `sql:`) are excluded up front: they have
+/// no change feed to drift from and no publication membership, so the
+/// feature-id reconcile + publication-health probe do not apply -- probing
+/// one classifies it `Unpublished` and false-degrades a healthy binding.
+/// they refresh on full recompile only.
+fn collect_due(
+    counters: &mut HashMap<BindingId, u32>,
+    bindings: &[BindingPlan],
+    prior_bindings: &[BindingMetadata],
+    max_age: Option<Duration>,
+    now: SystemTime,
+) -> Vec<BindingPlan> {
+    let mut due = Vec::new();
+    for binding_plan in bindings {
+        if binding_plan.snapshot_only {
+            tracing::trace!(
+                binding = binding_plan.binding_id.as_str(),
+                "snapshot-only binding: skipping reconcile cadence (refreshed by full recompile)"
+            );
+            continue;
+        }
+        let prior_meta = prior_bindings.iter().find(|b| b.binding_id == binding_plan.binding_id);
+        if step_counter(
+            counters,
+            &binding_plan.binding_id,
+            binding_plan.reconcile_every_cycles,
+            prior_meta,
+            max_age,
+            now,
+        ) {
+            due.push(binding_plan.clone());
+        }
+    }
+    due
 }
 
 /// advance the in-memory counter for one binding and decide whether the
