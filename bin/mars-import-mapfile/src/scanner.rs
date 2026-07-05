@@ -195,15 +195,16 @@ fn is_dual_role_opener(kw: &str) -> bool {
     kw.eq_ignore_ascii_case("SYMBOL")
 }
 
-/// strip a `#` comment that lies outside any double-quoted string.
-fn strip_comment(line: &str) -> &str {
+/// strip a `#` comment that lies outside any double-quoted string. `in_str`
+/// carries the open-quote state across physical lines - mapfile strings may
+/// span newlines - and is updated to the state at end-of-line.
+fn strip_comment<'a>(line: &'a str, in_str: &mut bool) -> &'a str {
     let bytes = line.as_bytes();
-    let mut in_str = false;
     let mut i = 0;
     while i < bytes.len() {
         match bytes[i] {
-            b'"' => in_str = !in_str,
-            b'#' if !in_str => return &line[..i],
+            b'"' => *in_str = !*in_str,
+            b'#' if !*in_str => return &line[..i],
             _ => {}
         }
         i += 1;
@@ -305,21 +306,53 @@ fn canonical_block_kind(kw: &str) -> Option<&'static str> {
     BLOCK_OPENERS.iter().find(|b| **b == up).copied()
 }
 
-/// scan source into a flat token stream, comments removed.
+/// scan source into a flat token stream, comments removed. double-quoted
+/// strings may span physical lines (mapfile DATA / SCALETOKEN values do);
+/// continuation lines are folded, space-joined, into one logical line keyed
+/// to the opening line number before tokenization.
 pub(crate) fn scan(src: &str) -> Vec<Token> {
     let mut toks = Vec::new();
     let mut stack = BlockStack::default();
+    let mut in_str = false;
+    let mut pending = String::new();
+    let mut pending_line = 0usize;
     for (idx, raw) in src.lines().enumerate() {
         let line_no = idx + 1;
-        let cleaned = strip_comment(raw).trim();
-        if cleaned.is_empty() {
+        let was_in_str = in_str;
+        let cleaned = strip_comment(raw, &mut in_str);
+        if was_in_str {
+            pending.push(' ');
+            pending.push_str(cleaned.trim());
+        }
+        if in_str {
+            // string still open at end of line: buffer and keep folding.
+            if !was_in_str {
+                pending.clear();
+                pending.push_str(cleaned.trim());
+                pending_line = line_no;
+            }
             continue;
         }
-        let pieces = tokenize(cleaned);
-        if pieces.is_empty() {
+        let (logical, log_line) = if was_in_str {
+            (pending.trim(), pending_line)
+        } else {
+            (cleaned.trim(), line_no)
+        };
+        if logical.is_empty() {
             continue;
         }
-        emit_line(&pieces, line_no, &mut stack, &mut toks);
+        let pieces = tokenize(logical);
+        if !pieces.is_empty() {
+            emit_line(&pieces, log_line, &mut stack, &mut toks);
+        }
+    }
+    // unterminated string at EOF: flush the buffer; tokenize handles the
+    // dangling quote so a malformed tail still surfaces as tokens.
+    if in_str && !pending.trim().is_empty() {
+        let pieces = tokenize(pending.trim());
+        if !pieces.is_empty() {
+            emit_line(&pieces, pending_line, &mut stack, &mut toks);
+        }
     }
     toks
 }

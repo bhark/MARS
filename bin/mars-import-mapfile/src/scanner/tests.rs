@@ -8,9 +8,27 @@ fn values(pieces: Vec<Piece>) -> Vec<String> {
 
 #[test]
 fn strips_comments_outside_strings() {
-    assert_eq!(strip_comment("NAME \"x\" # tail"), "NAME \"x\" ");
-    assert_eq!(strip_comment("NAME \"a#b\""), "NAME \"a#b\"");
-    assert_eq!(strip_comment("# whole line"), "");
+    let mut s = false;
+    assert_eq!(strip_comment("NAME \"x\" # tail", &mut s), "NAME \"x\" ");
+    assert_eq!(strip_comment("NAME \"a#b\"", &mut s), "NAME \"a#b\"");
+    assert_eq!(strip_comment("# whole line", &mut s), "");
+}
+
+#[test]
+fn folds_multiline_quoted_string() {
+    // a scaletoken VALUES entry whose quoted expression spans three physical
+    // lines must fold into one token keyed to the opening line.
+    let src = "VALUES\n  \"25001\" \"geometri FROM (SELECT * FROM t WHERE\n    (a in ('x','y')))\n    AS foo USING UNIQUE id\"\nEND\n";
+    let toks = scan(src);
+    let entry = toks
+        .iter()
+        .find(|t| t.keyword == "25001")
+        .expect("folded scaletoken entry");
+    assert_eq!(entry.line, 2);
+    assert_eq!(
+        entry.args.first().map(String::as_str),
+        Some("geometri FROM (SELECT * FROM t WHERE (a in ('x','y'))) AS foo USING UNIQUE id")
+    );
 }
 
 #[test]
