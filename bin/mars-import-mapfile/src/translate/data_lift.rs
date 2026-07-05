@@ -103,15 +103,16 @@ pub(crate) fn lift_inline_subquery(raw: &str) -> LiftedBinding {
             filter: None,
         };
     }
-    // round-trip through the mars-expr parser when feasible to normalise
-    // quoting/spacing. round-trip failure means the expression is outside
-    // the DSL; preserve the raw text so config-validation reports it.
-    let normalised = mars_expr::parse(where_clause)
-        .map(|e| e.to_string())
-        .unwrap_or_else(|_| where_clause.to_string());
-    LiftedBinding::Table {
-        table: cleaned_table,
-        filter: Some(normalised),
+    // round-trip through the mars-expr parser to normalise quoting/spacing.
+    // failure means the WHERE uses SQL the DSL can't represent (e.g. BETWEEN);
+    // we cannot fabricate a filter, so keep the whole subquery as a sql:
+    // binding for postgres to execute verbatim.
+    match mars_expr::parse(where_clause) {
+        Ok(expr) => LiftedBinding::Table {
+            table: cleaned_table,
+            filter: Some(expr.to_string()),
+        },
+        Err(_) => LiftedBinding::Sql { sql: raw.to_string() },
     }
 }
 

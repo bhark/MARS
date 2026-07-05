@@ -187,11 +187,11 @@ pub(super) fn resolve_sources(
     };
 
     if !scale_token_values.is_empty() {
-        let gc = geom_col.unwrap_or_else(|| "geometri".into());
+        let layer_gc = geom_col.unwrap_or_else(|| "geometri".into());
         let n = scale_token_values.len();
         (0..n)
             .map(|idx| {
-                let (tier_min, table) = &scale_token_values[idx];
+                let (tier_min, bucket) = &scale_token_values[idx];
                 let max_denom = if idx + 1 < n {
                     Some(scale_token_values[idx + 1].0)
                 } else {
@@ -204,11 +204,16 @@ pub(super) fn resolve_sources(
                 } else {
                     *tier_min
                 };
-                let (source, inline_filter) = lifted_to_source(lift_inline_subquery(table));
+                // buckets may be full DATA expressions (`<geom> FROM <ref>`);
+                // strip the geom-column prefix the same way the plain-DATA
+                // branch does before lifting the remainder to a binding.
+                let (bucket_geom, bucket_from) = parse_data(Some(bucket));
+                let from = bucket_from.unwrap_or_else(|| bucket.clone());
+                let (source, inline_filter) = lifted_to_source(lift_inline_subquery(&from));
                 ResolvedSource {
                     source,
                     filter: combine(inline_filter),
-                    geometry_column: gc.clone(),
+                    geometry_column: bucket_geom.unwrap_or_else(|| layer_gc.clone()),
                     id_column: id_col.clone(),
                     min_denom_inclusive: (min_floor > 0).then_some(min_floor),
                     max_denom_exclusive: max_denom,

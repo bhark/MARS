@@ -91,7 +91,28 @@ pub(crate) fn translate_tokens(
     load_symbolset(map_slice, base_dir, &mut skel);
     walk(map_slice, &mut skel, include_layers, strict);
     apply_font_aliases(&mut skel, &aliases);
+    disambiguate_layer_names(&mut skel);
     skel
+}
+
+/// MapServer permits sibling LAYERs sharing a NAME (its group-by-shared-name
+/// idiom); MARS layer ids must be unique. Rename later duplicates by appending
+/// the first free `-N` suffix, keeping the first occurrence unchanged.
+fn disambiguate_layer_names(skel: &mut Skeleton) {
+    let mut seen: HashSet<String> = HashSet::new();
+    for layer in &mut skel.layers {
+        if seen.insert(layer.name.clone()) {
+            continue;
+        }
+        let mut n = 2;
+        let mut candidate = format!("{}-{}", layer.name, n);
+        while !seen.insert(candidate.clone()) {
+            n += 1;
+            candidate = format!("{}-{}", layer.name, n);
+        }
+        warn!(original = %layer.name, renamed = %candidate, "duplicate layer name; renaming to disambiguate");
+        layer.name = candidate;
+    }
 }
 
 /// scan the MAP body for a SYMBOLSET directive and register its external
@@ -168,7 +189,9 @@ fn walk(tokens: &[Token], skel: &mut Skeleton, include_layers: Option<&HashSet<S
         let t = &tokens[i];
         match MapDirective::from_token(t, is_unsupported) {
             MapDirective::Name(t) if skel.service_name.is_none() => {
-                if let Some(v) = t.args.first() {
+                // empty MAP NAME is treated as absent so the emitter falls back
+                // to a valid non-empty default (mapfiles ship `NAME ""`).
+                if let Some(v) = t.args.first().filter(|v| !v.trim().is_empty()) {
                     skel.service_name = Some(v.clone());
                 }
             }

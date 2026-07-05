@@ -102,6 +102,78 @@ END
 }
 
 #[test]
+fn translate_scaletoken_strips_geom_prefix() {
+    // buckets carrying a full `<geom> FROM <ref>` DATA expression get the geom
+    // column stripped before lifting; a bare table and a liftable subquery
+    // both land as clean single-table `from:` references.
+    let src = r#"
+MAP
+  NAME "demo"
+  LAYER
+    NAME "streams"
+    TYPE LINE
+    SCALETOKEN
+      NAME "lvl"
+      VALUES
+        "0" "geometri from geodanmark.streams using unique ogc_fid using srid=25832"
+        "25000" "geometri FROM (SELECT * FROM simplified.streams_20m WHERE midtebredde in ('12-','2.5-12')) as foo USING UNIQUE id"
+      END
+    END
+    DATA "%lvl%"
+  END
+END
+"#;
+    let skel = translate(src);
+    let layer = &skel.layers[0];
+    assert_eq!(layer.sources.len(), 2);
+    assert_eq!(layer.sources[0].source_table(), "geodanmark.streams");
+    assert_eq!(layer.sources[0].geometry_column, "geometri");
+    assert_eq!(layer.sources[1].source_table(), "simplified.streams_20m");
+    assert_eq!(layer.sources[1].geometry_column, "geometri");
+    let f = layer.sources[1].filter.as_deref().expect("subquery filter lifted");
+    assert!(f.contains("midtebredde"), "filter carries the inline WHERE: {f}");
+}
+
+#[test]
+fn translate_disambiguates_duplicate_layer_names() {
+    let src = r#"
+MAP
+  NAME "demo"
+  LAYER
+    NAME "dup"
+    TYPE LINE
+  END
+  LAYER
+    NAME "dup"
+    TYPE POLYGON
+  END
+  LAYER
+    NAME "dup"
+    TYPE POINT
+  END
+END
+"#;
+    let skel = translate(src);
+    let names: Vec<&str> = skel.layers.iter().map(|l| l.name.as_str()).collect();
+    assert_eq!(names, vec!["dup", "dup-2", "dup-3"]);
+}
+
+#[test]
+fn translate_empty_map_name_treated_as_absent() {
+    let src = r#"
+MAP
+  NAME ""
+  LAYER
+    NAME "l1"
+    TYPE LINE
+  END
+END
+"#;
+    let skel = translate(src);
+    assert_eq!(skel.service_name, None);
+}
+
+#[test]
 fn translate_skips_raster_layer_with_warning() {
     let src = r#"
 MAP
@@ -205,6 +277,17 @@ fn lift_inline_subquery_emits_sql_for_join() {
 #[test]
 fn lift_inline_subquery_emits_sql_for_subselect_in_from() {
     let raw = "(SELECT a.id, a.geom FROM (SELECT id, geom FROM t WHERE z > 0) AS a WHERE a.id > 0)";
+    match lift_inline_subquery(raw) {
+        LiftedBinding::Sql { sql } => assert_eq!(sql, raw),
+        other => panic!("expected sql binding, got {other:?}"),
+    }
+}
+
+#[test]
+fn lift_inline_subquery_emits_sql_for_unparseable_where() {
+    // BETWEEN is outside the mars-expr DSL; rather than fabricate an invalid
+    // filter the whole subquery stays a sql: binding.
+    let raw = "(SELECT * FROM t WHERE areal BETWEEN 1 AND 2)";
     match lift_inline_subquery(raw) {
         LiftedBinding::Sql { sql } => assert_eq!(sql, raw),
         other => panic!("expected sql binding, got {other:?}"),
