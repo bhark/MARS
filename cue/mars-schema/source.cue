@@ -30,7 +30,7 @@ _#SourceCommon: {
 // `https://`). per-binding uri/format/source_crs lives on `SourceBinding`.
 #VectorFileSource: {
 	_#SourceCommon
-	type: "vectorfile"
+	type: "vector_file"
 	// local cache root.
 	cache_dir: string
 	// etag-polling cadence (`30s`, `5min`). omit to disable polling.
