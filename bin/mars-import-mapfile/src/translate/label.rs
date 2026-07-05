@@ -160,15 +160,17 @@ pub(crate) fn parse_label(body: &[Token]) -> ParsedLabel {
                     p.force = Some(b);
                 }
             }
-            LabelDirective::NotImplemented(t) => {
-                let name: &'static str = match t.keyword.to_ascii_uppercase().as_str() {
-                    "TYPE" => match t.args.first() {
-                        Some(arg) if arg.eq_ignore_ascii_case("BITMAP") => "LABEL.TYPE BITMAP",
-                        _ => "LABEL.TYPE (unimplemented)",
-                    },
-                    _ => "LABEL directive (unimplemented)",
+            LabelDirective::Type(t) => {
+                // mars labels are always truetype; TRUETYPE is a no-op. BITMAP
+                // and any other value stay flagged as unimplemented.
+                let name: Option<&'static str> = match t.args.first() {
+                    Some(arg) if arg.eq_ignore_ascii_case("TRUETYPE") => None,
+                    Some(arg) if arg.eq_ignore_ascii_case("BITMAP") => Some("LABEL.TYPE BITMAP"),
+                    _ => Some("LABEL.TYPE (unimplemented)"),
                 };
-                push_unique(&mut p.unimplemented, name);
+                if let Some(name) = name {
+                    push_unique(&mut p.unimplemented, name);
+                }
             }
             // re-occurrence of TEXT / FONT after the first is ignored; same
             // for any keyword we don't understand inside a LABEL block.

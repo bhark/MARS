@@ -117,6 +117,23 @@ fn parse_label_flags_type_bitmap() {
 }
 
 #[test]
+fn parse_label_type_truetype_is_a_no_op() {
+    // mars labels are always truetype; TYPE TRUETYPE must not be flagged.
+    let p = parse_label(&[tok("TYPE", &["TRUETYPE"])]);
+    assert!(p.unimplemented.is_empty(), "got {:?}", p.unimplemented);
+    // case-insensitive, and inert alongside implemented directives.
+    let p = parse_label(&[tok("FONT", &["arial-bold"]), tok("TYPE", &["truetype"])]);
+    assert!(p.unimplemented.is_empty(), "got {:?}", p.unimplemented);
+    assert_eq!(p.font.as_deref(), Some("arial-bold"));
+}
+
+#[test]
+fn parse_label_flags_unknown_type_value() {
+    let p = parse_label(&[tok("TYPE", &["svg"])]);
+    assert_eq!(p.unimplemented, vec!["LABEL.TYPE (unimplemented)"]);
+}
+
+#[test]
 fn parse_label_last_position_wins_on_repeat() {
     let p = parse_label(&[tok("POSITION", &["UC"]), tok("POSITION", &["UL"])]);
     assert!(p.unimplemented.is_empty());
