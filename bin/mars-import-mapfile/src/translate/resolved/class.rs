@@ -20,6 +20,18 @@ pub(crate) struct LayerComposite {
     pub blend_mode: Option<mars_style::BlendMode>,
 }
 
+/// per-layer context shared by every class resolution in the layer.
+pub(super) struct ClassContext<'a> {
+    pub layer_name: &'a str,
+    pub geom_kind: &'a str,
+    pub class_item: Option<&'a str>,
+    pub label_item: Option<&'a str>,
+    pub symbols: &'a HashMap<String, SymbolDef>,
+    pub composite: LayerComposite,
+    /// this is the layer's only class - a no-EXPRESSION lone class is match-all.
+    pub sole_class: bool,
+}
+
 #[derive(Debug)]
 pub(crate) struct ResolvedClass {
     pub class_name: String,
@@ -37,19 +49,12 @@ pub(crate) struct ResolvedClass {
     pub unimplemented: Vec<&'static str>,
 }
 
-pub(super) fn resolve_class(
-    p: ParsedClass,
-    layer_name: &str,
-    geom_kind: &str,
-    class_item: Option<&str>,
-    label_item: Option<&str>,
-    symbols: &HashMap<String, SymbolDef>,
-    composite: LayerComposite,
-) -> ResolvedClass {
+pub(super) fn resolve_class(p: ParsedClass, ctx: &ClassContext<'_>) -> ResolvedClass {
+    let geom_kind = ctx.geom_kind;
     let title = p.name.clone();
     let class_name = slugify(&p.name.unwrap_or_else(|| format!("class_l{}", p.class_line)));
     let style_prefix = if geom_kind == "polygon" { "poly" } else { geom_kind };
-    let style_name = format!("{}_{}_{}", style_prefix, slugify(layer_name), class_name);
+    let style_name = format!("{}_{}_{}", style_prefix, slugify(ctx.layer_name), class_name);
 
     // layer-wide COMPOSITE OPACITY composes multiplicatively with any
     // per-pass STYLE.OPACITY; absent pass opacity defaults to 1.0. COMPOSITE
@@ -59,26 +64,33 @@ pub(super) fn resolve_class(
         .styles
         .iter()
         .map(|sb| {
-            let mut pass = style_block_to_pass(sb, symbols);
+            let mut pass = style_block_to_pass(sb, ctx.symbols);
             if geom_kind == "line" {
                 normalise_line_pass(&mut pass);
             }
-            if let Some(layer_op) = composite.opacity {
+            if let Some(layer_op) = ctx.composite.opacity {
                 let pass_op = pass.opacity.unwrap_or(1.0);
                 pass.opacity = Some((layer_op * pass_op).clamp(0.0, 1.0));
             }
-            if let Some(bm) = composite.blend_mode {
+            if let Some(bm) = ctx.composite.blend_mode {
                 pass.blend_mode = Some(bm);
             }
             pass
         })
         .collect();
 
-    let when = resolve_when(p.expression, class_item, title.as_deref(), layer_name, p.class_line);
+    let when = resolve_when(
+        p.expression,
+        ctx.class_item,
+        title.as_deref(),
+        ctx.layer_name,
+        p.class_line,
+        ctx.sole_class,
+    );
 
     let label = p
         .label
-        .map(|pl| resolve_label(pl, &class_label_style_name(layer_name, &class_name), label_item));
+        .map(|pl| resolve_label(pl, &class_label_style_name(ctx.layer_name, &class_name), ctx.label_item));
 
     let mut unimplemented: Vec<&'static str> = Vec::new();
     for sb in &p.styles {
@@ -116,8 +128,10 @@ pub(super) fn resolve_class(
 /// they pick up the column at this point. `Regex` is also CLASSITEM-relative
 /// but yields `false` (mars_expr has no regex AST); the raw pattern is
 /// surfaced via stderr. `Predicate` is self-contained and passes through.
-/// `None` falls back to the CLASS NAME / CLASSITEM expansion that has always
-/// existed for un-EXPRESSION'd classes.
+/// `None` falls back to the CLASS NAME / CLASSITEM expansion for un-EXPRESSION'd
+/// classes - but only when several classes partition the layer by classitem; a
+/// `sole_class` with no EXPRESSION is a plain match-all (no `when:`, no classitem
+/// projected), matching MapServer semantics.
 ///
 /// untranslatable expressions emit `when: "false"` so the generated YAML
 /// always parses cleanly; the human-readable signal is the stderr `warn!`
@@ -128,6 +142,7 @@ fn resolve_when(
     title: Option<&str>,
     layer_name: &str,
     class_line: usize,
+    sole_class: bool,
 ) -> Option<String> {
     match expression {
         Some(ParsedExpression::Predicate(s)) => Some(s),
@@ -194,7 +209,9 @@ fn resolve_when(
             Some("false".to_string())
         }
         None => match (class_item, title) {
-            (Some(item), Some(value)) => Some(format!("{item} = '{}'", value.replace('\'', "''"))),
+            // several no-EXPRESSION classes partition the layer by classitem value;
+            // a lone one is a match-all and must not project the classitem column.
+            (Some(item), Some(value)) if !sole_class => Some(format!("{item} = '{}'", value.replace('\'', "''"))),
             _ => None,
         },
     }

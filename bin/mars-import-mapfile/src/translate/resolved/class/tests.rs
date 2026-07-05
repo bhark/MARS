@@ -14,6 +14,7 @@ fn regex_with_classitem_emits_classitem_aware_predicate() {
         None,
         "layer",
         1,
+        false,
     );
     assert_eq!(w.as_deref(), Some("rtt ~ '^A'"));
 }
@@ -29,6 +30,7 @@ fn regex_without_classitem_emits_false() {
         None,
         "layer",
         1,
+        false,
     );
     // untranslatable -> when:false so the YAML still parses; the raw
     // pattern is surfaced via the stderr `warn!` channel.
@@ -46,6 +48,7 @@ fn regex_pattern_with_quote_is_doubled() {
         None,
         "layer",
         1,
+        false,
     );
     assert_eq!(w.as_deref(), Some("name ~ 'o''brien'"));
 }
@@ -61,6 +64,7 @@ fn regex_case_insensitive_lifts_to_tilde_star() {
         None,
         "layer",
         1,
+        false,
     );
     assert_eq!(w.as_deref(), Some("kind ~* 'highway'"));
 }
@@ -76,6 +80,7 @@ fn closed_range_with_classitem_emits_bounded_predicate() {
         None,
         "layer",
         1,
+        false,
     );
     let s = w.unwrap();
     assert_eq!(s, "(rtt >= 2 AND rtt <= 12)");
@@ -94,6 +99,7 @@ fn open_upper_range_with_classitem_emits_lower_bound_only() {
         None,
         "layer",
         1,
+        false,
     );
     let s = w.unwrap();
     assert_eq!(s, "rtt >= 100");
@@ -111,9 +117,25 @@ fn range_without_classitem_emits_false() {
         None,
         "layer",
         1,
+        false,
     );
     // untranslatable -> when:false; the raw range is surfaced via warn!.
     assert_eq!(w.as_deref(), Some("false"));
+}
+
+#[test]
+fn sole_no_expression_class_matches_all() {
+    // a lone CLASS with no EXPRESSION renders every feature; it must not expand
+    // to `<classitem> = '<name>'` (which would project the classitem column).
+    let w = resolve_when(None, Some("kind"), Some("Everything"), "layer", 1, true);
+    assert_eq!(w, None);
+}
+
+#[test]
+fn multi_class_no_expression_keeps_classitem_equality() {
+    // several no-EXPRESSION classes legitimately partition the layer by classitem.
+    let w = resolve_when(None, Some("kind"), Some("park"), "layer", 1, false);
+    assert_eq!(w.as_deref(), Some("kind = 'park'"));
 }
 
 #[test]
@@ -127,6 +149,7 @@ fn mixed_range_round_trips() {
         None,
         "layer",
         1,
+        false,
     );
     let s = w.unwrap();
     assert_eq!(s, "(rtt >= 0 AND rtt <= 2.5)");

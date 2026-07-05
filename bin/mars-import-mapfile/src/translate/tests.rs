@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use super::data_lift::{LiftedBinding, lift_inline_subquery, parse_data};
+use super::data_lift::{LiftedBinding, lift_inline_subquery, parse_data, unwrap_subquery};
 use super::*;
 use crate::emitter::MarkerKind;
 
@@ -477,6 +477,37 @@ fn parse_data_without_using_unique_has_no_id() {
     let p = parse_data(Some("geom from roads using srid=25832"));
     assert_eq!(p.table.as_deref(), Some("roads"));
     assert_eq!(p.id_column, None);
+}
+
+#[test]
+fn unwrap_subquery_strips_outer_parens_and_alias() {
+    // the compiler re-wraps a sql binding as `(<sql>)`; the emitted text must be
+    // the bare SELECT so the wrap doesn't become `((...) AS foo)` (a syntax error).
+    assert_eq!(
+        unwrap_subquery("(SELECT *, upper(x) AS y FROM t WHERE a < 1) AS foo"),
+        "SELECT *, upper(x) AS y FROM t WHERE a < 1"
+    );
+    assert_eq!(unwrap_subquery("(select * from t) as foo"), "select * from t");
+}
+
+#[test]
+fn unwrap_subquery_matches_nested_parens_depth_aware() {
+    // the outer close paren is NOT the last `)`; depth matching must find it.
+    assert_eq!(
+        unwrap_subquery("(SELECT * FROM t WHERE x IN (1, 2)) AS foo"),
+        "SELECT * FROM t WHERE x IN (1, 2)"
+    );
+    // a `)` inside a string literal must not be treated as structural.
+    assert_eq!(
+        unwrap_subquery("(SELECT * FROM t WHERE s IN ('a)b')) AS foo"),
+        "SELECT * FROM t WHERE s IN ('a)b')"
+    );
+}
+
+#[test]
+fn unwrap_subquery_passthrough_bare_and_no_alias() {
+    assert_eq!(unwrap_subquery("SELECT * FROM t"), "SELECT * FROM t");
+    assert_eq!(unwrap_subquery("(SELECT * FROM t)"), "SELECT * FROM t");
 }
 
 #[test]

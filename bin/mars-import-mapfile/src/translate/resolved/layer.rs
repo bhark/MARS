@@ -16,7 +16,7 @@ use super::super::data_lift::mapfile_type_to_geom;
 use super::super::layer::ParsedLayer;
 use super::super::layer_metadata::{IncludeItemsParsed, LayerMetadata};
 
-use super::class::{LayerComposite, ResolvedClass, resolve_class};
+use super::class::{ClassContext, LayerComposite, ResolvedClass, resolve_class};
 use super::label::{ResolvedLabel, collect_template_idents, layer_label_style_name, resolve_label};
 use super::source::{ResolvedSource, ScaleBounds, resolve_ogr_source, resolve_sources};
 
@@ -139,11 +139,16 @@ pub(crate) fn resolve_layer(
         opacity: p.composite_opacity,
         blend_mode: p.composite_blend_mode,
     };
-    let classes: Vec<ResolvedClass> = p
-        .classes
-        .into_iter()
-        .map(|pc| resolve_class(pc, &name, geom_for_classes, class_item, label_item, symbols, composite))
-        .collect();
+    let class_ctx = ClassContext {
+        layer_name: &name,
+        geom_kind: geom_for_classes,
+        class_item,
+        label_item,
+        symbols,
+        composite,
+        sole_class: p.classes.len() == 1,
+    };
+    let classes: Vec<ResolvedClass> = p.classes.into_iter().map(|pc| resolve_class(pc, &class_ctx)).collect();
 
     let label = p
         .label

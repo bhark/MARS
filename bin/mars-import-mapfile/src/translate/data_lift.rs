@@ -16,8 +16,51 @@ pub(crate) fn lifted_to_source(lifted: LiftedBinding) -> (BindingSource, Option<
                  (snapshot compile is not yet wired for sql bindings - operator must \
                  either review or wait for follow-up)"
             );
-            (BindingSource::Sql(sql), None)
+            (BindingSource::Sql(unwrap_subquery(&sql).to_string()), None)
         }
+    }
+}
+
+/// strip the outer `( ... )` wrapper and any trailing `[AS] alias` from a lifted
+/// subquery, yielding the bare inner SELECT. the compiler re-wraps a sql binding
+/// as `(<sql>)`, so the emitted text must not carry its own outer parens/alias or
+/// the wrap becomes `((...) AS foo)` - a syntax error. paren matching is depth-
+/// and quote-aware; anything that isn't a cleanly-wrapped `(...)` is left as-is.
+pub(super) fn unwrap_subquery(raw: &str) -> &str {
+    let s = raw.trim();
+    if !s.starts_with('(') {
+        return s;
+    }
+    let bytes = s.as_bytes();
+    let mut depth = 0usize;
+    let mut in_str = false;
+    let mut close = None;
+    for (i, &b) in bytes.iter().enumerate() {
+        match b {
+            b'\'' => in_str = !in_str,
+            b'(' if !in_str => depth += 1,
+            b')' if !in_str => {
+                depth -= 1;
+                if depth == 0 {
+                    close = Some(i);
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    let Some(close) = close else { return s };
+    // the matching ')' must be followed only by an optional `[AS] <ident>` alias;
+    // anything else means this isn't a plain wrapped subquery - leave it intact.
+    let tail = s[close + 1..].trim();
+    let alias = tail
+        .strip_prefix("AS ")
+        .or_else(|| tail.strip_prefix("as "))
+        .unwrap_or(tail);
+    if tail.is_empty() || alias.split_whitespace().count() == 1 {
+        s[1..close].trim()
+    } else {
+        s
     }
 }
 
