@@ -295,6 +295,22 @@ fn lift_inline_subquery_emits_sql_for_unparseable_where() {
 }
 
 #[test]
+fn lift_inline_subquery_emits_sql_for_projected_columns() {
+    // a non-`*` projection carries derived columns a table binding would drop;
+    // keep the whole subquery so the computed column survives.
+    let raw = "(SELECT *, upper(skrivemaade) AS skrivemaade_upper2 FROM t WHERE areal < 40000000)";
+    match lift_inline_subquery(raw) {
+        LiftedBinding::Sql { sql } => assert_eq!(sql, raw),
+        other => panic!("expected sql binding, got {other:?}"),
+    }
+    // an explicit column list is likewise non-`*` and must not lift.
+    match lift_inline_subquery("(SELECT id, geom FROM t)") {
+        LiftedBinding::Sql { .. } => {}
+        other => panic!("expected sql binding, got {other:?}"),
+    }
+}
+
+#[test]
 fn normalize_n_plus_one_handles_round_bases() {
     assert_eq!(normalize_n_plus_one(0), 0);
     assert_eq!(normalize_n_plus_one(1), 1);

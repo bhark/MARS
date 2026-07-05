@@ -75,10 +75,18 @@ pub(crate) fn lift_inline_subquery(raw: &str) -> LiftedBinding {
     if !upper.trim_start().starts_with("SELECT") {
         return LiftedBinding::Sql { sql: raw.to_string() };
     }
-    let from_pos = match upper.find(" FROM ") {
-        Some(p) => p + " FROM ".len(),
+    let from_kw = match upper.find(" FROM ") {
+        Some(p) => p,
         None => return LiftedBinding::Sql { sql: raw.to_string() },
     };
+    let from_pos = from_kw + " FROM ".len();
+    // only a bare `SELECT *` lifts to a table binding; a projected column list
+    // (derived/computed columns like `upper(x) AS y`) would be silently dropped
+    // by a table+filter binding, so keep any non-`*` projection as sql:.
+    let select_end = inner.len() - inner.trim_start().len() + "SELECT".len();
+    if inner[select_end..from_kw].trim() != "*" {
+        return LiftedBinding::Sql { sql: raw.to_string() };
+    }
     let where_pos = upper[from_pos..].find(" WHERE ").map(|p| from_pos + p);
 
     let table_section = match where_pos {
