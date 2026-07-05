@@ -119,12 +119,19 @@ package mars_schema
 // omitted from authored configs. wire form is kebab-case (matches rust serde).
 #BlendMode: "source-over" | "multiply" | "screen" | "overlay" | "darken" | "lighten"
 
+// per-stamp rotation policy for marker-along-line. `tangent` (default) orients
+// each stamp to the local tangent; `tangent_reverse` flips 180°; `{static: deg}`
+// uses a fixed rotation. exact validation lives in rust.
+#MarkerAngleMode: "tangent" | "tangent_reverse" | {static: number}
+
 // stroke-along-line marker repeat policy.
 #StrokeGap: {
 	// arc-length between successive stamps in pixels. >0 (validated in rust).
 	interval_px: float & >0
 	// arc-length offset from path start to first stamp. >=0 (validated in rust).
 	initial_px?: float & >=0 | *0
+	// per-stamp rotation. defaults to `tangent` in rust.
+	angle_mode?: #MarkerAngleMode
 }
 
 // hex colour `#rrggbb` or `#rrggbbaa`. wire is a lowercase hex string;
