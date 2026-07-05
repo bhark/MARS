@@ -17,7 +17,6 @@ use crate::scanner::{Token, block_range, is_block_opener};
 use crate::translate::{is_unsupported, normalize_n_plus_one, parse_projection_block};
 
 use super::class::{ParsedClass, parse_class};
-use super::data_lift::strip_using;
 use super::emit::emit_layer;
 use super::label::{ParsedLabel, parse_label};
 use super::layer_metadata::{LayerMetadata, parse_layer_metadata_block};
@@ -294,8 +293,9 @@ pub(crate) fn parse_scale_token(body: &[Token]) -> Vec<(u64, String)> {
             _ => continue,
         };
         let min = normalize_n_plus_one(raw);
+        // keep the raw `using ...` tail; parse_data lifts the geom/table/id from it.
         if let Some(table) = t.args.first() {
-            let cleaned = strip_using(table).trim().trim_matches('"').to_string();
+            let cleaned = table.trim().trim_matches('"').to_string();
             if !cleaned.is_empty() {
                 out.push((min, cleaned));
             }

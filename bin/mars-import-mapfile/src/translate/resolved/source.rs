@@ -8,7 +8,7 @@ use tracing::warn;
 use crate::emitter::{BindingSource, VectorFileBinding};
 use crate::expression::parse_mapfile_expression;
 
-use super::super::data_lift::{guess_id_column, lift_inline_subquery, lifted_to_source, parse_data};
+use super::super::data_lift::{ParsedData, guess_id_column, lift_inline_subquery, lifted_to_source, parse_data};
 
 #[derive(Debug)]
 pub(crate) struct ResolvedSource {
@@ -160,8 +160,13 @@ pub(super) fn resolve_sources(
     processing_items: Option<&str>,
     layer_filter: Option<&(String, usize)>,
 ) -> Vec<ResolvedSource> {
-    let (geom_col, from_table) = parse_data(data);
-    let id_col = processing_items.and_then(guess_id_column);
+    let ParsedData {
+        geom_column: geom_col,
+        table: from_table,
+        id_column: data_id,
+    } = parse_data(data);
+    // mapfile `using unique <col>` is authoritative; PROCESSING ITEMS only a guess.
+    let layer_id = data_id.or_else(|| processing_items.and_then(guess_id_column));
 
     // parse the layer-level FILTER body once. Ok = normalised DSL string;
     // Err = the predicate could not be translated; emit `false` so the
@@ -207,14 +212,18 @@ pub(super) fn resolve_sources(
                 // buckets may be full DATA expressions (`<geom> FROM <ref>`);
                 // strip the geom-column prefix the same way the plain-DATA
                 // branch does before lifting the remainder to a binding.
-                let (bucket_geom, bucket_from) = parse_data(Some(bucket));
+                let ParsedData {
+                    geom_column: bucket_geom,
+                    table: bucket_from,
+                    id_column: bucket_id,
+                } = parse_data(Some(bucket));
                 let from = bucket_from.unwrap_or_else(|| bucket.clone());
                 let (source, inline_filter) = lifted_to_source(lift_inline_subquery(&from));
                 ResolvedSource {
                     source,
                     filter: combine(inline_filter),
                     geometry_column: bucket_geom.unwrap_or_else(|| layer_gc.clone()),
-                    id_column: id_col.clone(),
+                    id_column: bucket_id.or_else(|| layer_id.clone()),
                     min_denom_inclusive: (min_floor > 0).then_some(min_floor),
                     max_denom_exclusive: max_denom,
                 }
@@ -226,7 +235,7 @@ pub(super) fn resolve_sources(
             source,
             filter: combine(inline_filter),
             geometry_column: geom_col.unwrap_or_else(|| "geometri".into()),
-            id_column: id_col,
+            id_column: layer_id,
             min_denom_inclusive: scale.min.filter(|&m| m > 0),
             max_denom_exclusive: scale.max,
         }]

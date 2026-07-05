@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use super::data_lift::{LiftedBinding, lift_inline_subquery};
+use super::data_lift::{LiftedBinding, lift_inline_subquery, parse_data};
 use super::*;
 use crate::emitter::MarkerKind;
 
@@ -132,6 +132,9 @@ END
     assert_eq!(layer.sources[1].geometry_column, "geometri");
     let f = layer.sources[1].filter.as_deref().expect("subquery filter lifted");
     assert!(f.contains("midtebredde"), "filter carries the inline WHERE: {f}");
+    // each bucket carries its own `using unique <col>`; it wins per-tier.
+    assert_eq!(layer.sources[0].id_column.as_deref(), Some("ogc_fid"));
+    assert_eq!(layer.sources[1].id_column.as_deref(), Some("id"));
 }
 
 #[test]
@@ -308,6 +311,46 @@ fn lift_inline_subquery_emits_sql_for_projected_columns() {
         LiftedBinding::Sql { .. } => {}
         other => panic!("expected sql binding, got {other:?}"),
     }
+}
+
+#[test]
+fn parse_data_extracts_using_unique_bare_col() {
+    let p = parse_data(Some(
+        "geometri from geodanmark.parkering using unique ogc_fid using srid=25832",
+    ));
+    assert_eq!(p.geom_column.as_deref(), Some("geometri"));
+    assert_eq!(p.table.as_deref(), Some("geodanmark.parkering"));
+    assert_eq!(p.id_column.as_deref(), Some("ogc_fid"));
+}
+
+#[test]
+fn parse_data_using_unique_is_case_insensitive_and_srid_first() {
+    let p = parse_data(Some("geometri FROM t USING srid=25832 USING UNIQUE ogc_fid"));
+    assert_eq!(p.table.as_deref(), Some("t"));
+    assert_eq!(p.id_column.as_deref(), Some("ogc_fid"));
+}
+
+#[test]
+fn parse_data_using_unique_accepts_quoted_col() {
+    let p = parse_data(Some("geometri from t using unique \"ogc_fid\""));
+    assert_eq!(p.table.as_deref(), Some("t"));
+    assert_eq!(p.id_column.as_deref(), Some("ogc_fid"));
+}
+
+#[test]
+fn parse_data_bare_table_with_using_unique() {
+    // scaletoken buckets are often a bare `<table> using unique <col>`.
+    let p = parse_data(Some("geodanmark.skov using unique ogc_fid"));
+    assert_eq!(p.geom_column, None);
+    assert_eq!(p.table.as_deref(), Some("geodanmark.skov"));
+    assert_eq!(p.id_column.as_deref(), Some("ogc_fid"));
+}
+
+#[test]
+fn parse_data_without_using_unique_has_no_id() {
+    let p = parse_data(Some("geom from roads using srid=25832"));
+    assert_eq!(p.table.as_deref(), Some("roads"));
+    assert_eq!(p.id_column, None);
 }
 
 #[test]

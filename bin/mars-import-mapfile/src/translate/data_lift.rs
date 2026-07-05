@@ -30,14 +30,26 @@ pub(crate) fn mapfile_type_to_geom(t: &str) -> Option<&str> {
     }
 }
 
-/// strip a trailing ` USING ...` clause from a mapfile DATA / SCALETOKEN value.
-pub(super) fn strip_using(s: &str) -> &str {
+/// strip a trailing ` using ...` clause from a mapfile DATA / SCALETOKEN value.
+fn strip_using(s: &str) -> &str {
     let upper = s.to_ascii_uppercase();
     if let Some(pos) = upper.find(" USING ") {
         &s[..pos]
     } else {
         s
     }
+}
+
+/// pull the id column out of a mapfile `using unique <col>` clause - mapfile's
+/// authoritative unique key. `<col>` may be bare or quoted and the clause may
+/// sit before or after `using srid=<n>`. `upper` is `s.to_ascii_uppercase()`,
+/// byte-aligned with `s`.
+fn parse_using_unique(s: &str, upper: &str) -> Option<String> {
+    const KW: &str = " USING UNIQUE ";
+    let start = upper.find(KW)? + KW.len();
+    let end = upper[start..].find(" USING ").map_or(s.len(), |p| start + p);
+    let col = s[start..end].trim().trim_matches('"');
+    (!col.is_empty()).then(|| col.to_string())
 }
 
 /// Outcome of lifting a mapfile DATA / SCALETOKEN binding into MARS shape.
@@ -124,17 +136,35 @@ pub(crate) fn lift_inline_subquery(raw: &str) -> LiftedBinding {
     }
 }
 
-pub(crate) fn parse_data(data: Option<&str>) -> (Option<String>, Option<String>) {
-    let Some(d) = data else { return (None, None) };
-    let cleaned = strip_using(d);
-    let cleaned = cleaned.trim().trim_matches('"');
+/// geometry column, table expression and authoritative id column split out of a
+/// mapfile DATA / SCALETOKEN value. `id_column` comes from a `using unique
+/// <col>` clause; the geometry prefix and any `using ...` tail are removed from
+/// `table`.
+#[derive(Debug, Default)]
+pub(crate) struct ParsedData {
+    pub geom_column: Option<String>,
+    pub table: Option<String>,
+    pub id_column: Option<String>,
+}
+
+pub(crate) fn parse_data(data: Option<&str>) -> ParsedData {
+    let Some(d) = data else { return ParsedData::default() };
+    let upper = d.to_ascii_uppercase();
+    let id_column = parse_using_unique(d, &upper);
+    let cleaned = strip_using(d).trim().trim_matches('"');
     let cleaned_upper = cleaned.to_ascii_uppercase();
     if let Some(pos) = cleaned_upper.find(" FROM ") {
-        let geom = cleaned[..pos].trim().to_string();
-        let table = cleaned[pos + 6..].trim().to_string();
-        (Some(geom), Some(table))
+        ParsedData {
+            geom_column: Some(cleaned[..pos].trim().to_string()),
+            table: Some(cleaned[pos + 6..].trim().to_string()),
+            id_column,
+        }
     } else {
-        (None, Some(cleaned.to_string()))
+        ParsedData {
+            geom_column: None,
+            table: Some(cleaned.to_string()),
+            id_column,
+        }
     }
 }
 
