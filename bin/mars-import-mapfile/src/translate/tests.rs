@@ -138,6 +138,38 @@ END
 }
 
 #[test]
+fn scaletoken_substitutes_bucket_into_schema_qualified_template() {
+    // mapfile embeds the scaletoken placeholder in a schema-qualified table with
+    // an alias; each bucket expands in place (schema prefix kept, alias dropped)
+    // and inherits the DATA-line `using unique` id.
+    let src = r#"
+MAP
+  NAME "demo"
+  LAYER
+    NAME "land"
+    TYPE POLYGON
+    SCALETOKEN
+      NAME "%lvl%"
+      VALUES
+        "0" "landpolygon10"
+        "25000" "landpolygon25"
+      END
+    END
+    DATA "geometri FROM topo.%lvl% AS foo USING UNIQUE ogc_fid USING srid=25832"
+  END
+END
+"#;
+    let skel = translate(src);
+    let layer = &skel.layers[0];
+    assert_eq!(layer.sources.len(), 2);
+    assert_eq!(layer.sources[0].source_table(), "topo.landpolygon10");
+    assert_eq!(layer.sources[1].source_table(), "topo.landpolygon25");
+    assert_eq!(layer.sources[0].geometry_column, "geometri");
+    assert_eq!(layer.sources[0].id_column.as_deref(), Some("ogc_fid"));
+    assert_eq!(layer.sources[1].id_column.as_deref(), Some("ogc_fid"));
+}
+
+#[test]
 fn translate_disambiguates_duplicate_layer_names() {
     let src = r#"
 MAP
@@ -159,6 +191,100 @@ END
     let skel = translate(src);
     let names: Vec<&str> = skel.layers.iter().map(|l| l.name.as_str()).collect();
     assert_eq!(names, vec!["dup", "dup-2", "dup-3"]);
+}
+
+#[test]
+fn canonicalizes_divergent_id_column_prefers_ogc_fid() {
+    // two layers share one table with different `using unique` keys; the shared
+    // page set needs one identity - ogc_fid wins even when objectid is seen first.
+    let src = r#"
+MAP
+  NAME "demo"
+  LAYER
+    NAME "a"
+    TYPE POLYGON
+    DATA "geometri from shared.tbl using unique objectid using srid=25832"
+  END
+  LAYER
+    NAME "b"
+    TYPE POLYGON
+    DATA "geometri from shared.tbl using unique ogc_fid using srid=25832"
+  END
+END
+"#;
+    let skel = translate(src);
+    assert_eq!(skel.layers[0].sources[0].id_column.as_deref(), Some("ogc_fid"));
+    assert_eq!(skel.layers[1].sources[0].id_column.as_deref(), Some("ogc_fid"));
+}
+
+#[test]
+fn canonicalize_leaves_distinct_filters_independent() {
+    // same table under different filters = distinct page sets; each keeps its own id.
+    let src = r#"
+MAP
+  NAME "demo"
+  LAYER
+    NAME "a"
+    TYPE POLYGON
+    DATA "geometri from shared.tbl using unique objectid using srid=25832"
+    FILTER ([kind] = 'x')
+  END
+  LAYER
+    NAME "b"
+    TYPE POLYGON
+    DATA "geometri from shared.tbl using unique ogc_fid using srid=25832"
+  END
+END
+"#;
+    let skel = translate(src);
+    assert_eq!(skel.layers[0].sources[0].id_column.as_deref(), Some("objectid"));
+    assert_eq!(skel.layers[1].sources[0].id_column.as_deref(), Some("ogc_fid"));
+}
+
+#[test]
+fn unions_divergent_attributes_for_shared_binding() {
+    // two layers share one (table, no-filter) page set but each class predicate
+    // projects a different column; the shared binding must carry the union.
+    let src = r#"
+MAP
+  NAME "demo"
+  LAYER
+    NAME "a"
+    TYPE POLYGON
+    DATA "geometri from shared.tbl using unique ogc_fid using srid=25832"
+    CLASS
+      EXPRESSION ([kind] = 'x')
+      STYLE
+        COLOR 0 0 0
+      END
+    END
+  END
+  LAYER
+    NAME "b"
+    TYPE POLYGON
+    DATA "geometri from shared.tbl using unique ogc_fid using srid=25832"
+    CLASS
+      EXPRESSION ([type] = 'y')
+      STYLE
+        COLOR 0 0 0
+      END
+    END
+  END
+END
+"#;
+    let skel = translate(src);
+    let a: Vec<&str> = skel.layers[0].sources[0]
+        .attributes
+        .iter()
+        .map(String::as_str)
+        .collect();
+    let b: Vec<&str> = skel.layers[1].sources[0]
+        .attributes
+        .iter()
+        .map(String::as_str)
+        .collect();
+    assert_eq!(a, vec!["kind", "type"]);
+    assert_eq!(b, vec!["kind", "type"]);
 }
 
 #[test]

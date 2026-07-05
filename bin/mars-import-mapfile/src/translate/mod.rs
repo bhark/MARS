@@ -22,13 +22,13 @@ mod style_block;
 mod symbol;
 mod symbolset;
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::Path;
 
 use tracing::warn;
 
 use crate::directive::MapDirective;
-use crate::emitter::{EmitMarker, Skeleton, SymbolDef};
+use crate::emitter::{BindingSource, EmitMarker, Skeleton, SourceSkeleton, SymbolDef};
 #[cfg(test)]
 use crate::scanner::scan;
 use crate::scanner::{Token, block_range, is_block_opener};
@@ -92,6 +92,7 @@ pub(crate) fn translate_tokens(
     walk(map_slice, &mut skel, include_layers, strict);
     apply_font_aliases(&mut skel, &aliases);
     disambiguate_layer_names(&mut skel);
+    canonicalize_shared_identity(&mut skel);
     skel
 }
 
@@ -112,6 +113,112 @@ fn disambiguate_layer_names(skel: &mut Skeleton) {
         }
         warn!(original = %layer.name, renamed = %candidate, "duplicate layer name; renaming to disambiguate");
         layer.name = candidate;
+    }
+}
+
+/// binding identity: the source relation (table / sql / vectorfile uri) paired
+/// with its filter. MARS compiles one shared page set per identity, so all
+/// layers landing on the same one must agree on feature identity.
+type RelationKey = (String, Option<String>);
+
+fn relation_key(src: &SourceSkeleton) -> RelationKey {
+    let relation = match &src.source {
+        BindingSource::Table(t) => t.clone(),
+        BindingSource::Sql(s) => s.clone(),
+        BindingSource::VectorFile(v) => v.uri.clone(),
+    };
+    (relation, src.filter.clone())
+}
+
+/// what the bindings on one relation collectively declared: distinct id /
+/// geometry columns (first-seen order), the attribute union, and the smallest
+/// per-binding attribute count (< union size ⇒ some binding was a proper subset).
+#[derive(Default)]
+struct Identity {
+    ids: Vec<String>,
+    geoms: Vec<String>,
+    attrs: BTreeSet<String>,
+    attr_min_len: Option<usize>,
+}
+
+/// what a divergent relation collapses to: canonical id, canonical geometry
+/// column, and the unioned attribute list. each is `Some` only when it actually
+/// diverged, so agreeing relations stay untouched (no churn).
+type Canonical = (Option<String>, Option<String>, Option<Vec<String>>);
+
+/// A shared source relation feeds ONE layer-agnostic page set per (from, filter),
+/// so every layer on it must present the same binding shape. Reconcile each group:
+/// pick one `id_column` (preferring `ogc_fid`, the OGC-standard key) and one
+/// `geometry_column`, and UNION the `attributes` so the page carries every column
+/// any sharing layer needs (each layer reads its own subset at render). Bindings
+/// keyed on a different filter are distinct page sets and never merge. Relations
+/// that already agree are left untouched; real divergence warns once.
+fn canonicalize_shared_identity(skel: &mut Skeleton) {
+    let mut groups: HashMap<RelationKey, Identity> = HashMap::new();
+    for layer in &skel.layers {
+        for src in &layer.sources {
+            let e = groups.entry(relation_key(src)).or_default();
+            if let Some(id) = &src.id_column
+                && !e.ids.iter().any(|x| x == id)
+            {
+                e.ids.push(id.clone());
+            }
+            let geom = &src.geometry_column;
+            if !geom.is_empty() && !e.geoms.iter().any(|x| x == geom) {
+                e.geoms.push(geom.clone());
+            }
+            e.attrs.extend(src.attributes.iter().cloned());
+            let len = src.attributes.len();
+            e.attr_min_len = Some(e.attr_min_len.map_or(len, |m| m.min(len)));
+        }
+    }
+
+    let mut chosen: HashMap<RelationKey, Canonical> = HashMap::new();
+    for (key, e) in &groups {
+        let id = (e.ids.len() > 1).then(|| {
+            let pick = e
+                .ids
+                .iter()
+                .find(|c| c.eq_ignore_ascii_case("ogc_fid"))
+                .or_else(|| e.ids.first())
+                .cloned()
+                .unwrap_or_default();
+            warn!(relation = %key.0, values = ?e.ids, chosen = %pick,
+                "shared source relation has divergent id_column across layers; canonicalizing");
+            pick
+        });
+        let geom = (e.geoms.len() > 1).then(|| {
+            let pick = e.geoms.first().cloned().unwrap_or_default();
+            warn!(relation = %key.0, values = ?e.geoms, chosen = %pick,
+                "shared source relation has divergent geometry_column across layers; canonicalizing");
+            pick
+        });
+        // divergence ⇒ some binding projected fewer columns than the union.
+        let attrs = (e.attr_min_len.unwrap_or(0) < e.attrs.len()).then(|| {
+            let union: Vec<String> = e.attrs.iter().cloned().collect();
+            warn!(relation = %key.0, columns = union.len(),
+                "shared source relation projects divergent attributes across layers; unioning");
+            union
+        });
+        if id.is_some() || geom.is_some() || attrs.is_some() {
+            chosen.insert(key.clone(), (id, geom, attrs));
+        }
+    }
+
+    for layer in &mut skel.layers {
+        for src in &mut layer.sources {
+            if let Some((id, geom, attrs)) = chosen.get(&relation_key(src)) {
+                if let Some(id) = id {
+                    src.id_column = Some(id.clone());
+                }
+                if let Some(geom) = geom {
+                    src.geometry_column = geom.clone();
+                }
+                if let Some(attrs) = attrs {
+                    src.attributes = attrs.clone();
+                }
+            }
+        }
     }
 }
 

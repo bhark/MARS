@@ -40,6 +40,22 @@ fn strip_using(s: &str) -> &str {
     }
 }
 
+/// substitute a scaletoken bucket value into a DATA-line table template. mapfile
+/// replaces the `%name%` placeholder textually per tier (`topo.%lvl% AS x` ->
+/// `topo.landpolygon10 AS x`); a bare `%name%` template yields the bucket alone.
+/// templates with no placeholder pass the bucket through unchanged.
+pub(super) fn apply_scaletoken_bucket(template: Option<&str>, bucket: &str) -> String {
+    if let Some(t) = template
+        && let Some(start) = t.find('%')
+        && let Some(rel_end) = t[start + 1..].find('%')
+    {
+        let end = start + 1 + rel_end + 1;
+        format!("{}{bucket}{}", &t[..start], &t[end..])
+    } else {
+        bucket.to_string()
+    }
+}
+
 /// pull the id column out of a mapfile `using unique <col>` clause - mapfile's
 /// authoritative unique key. `<col>` may be bare or quoted and the clause may
 /// sit before or after `using srid=<n>`. `upper` is `s.to_ascii_uppercase()`,
@@ -77,8 +93,11 @@ pub(crate) fn lift_inline_subquery(raw: &str) -> LiftedBinding {
             None => return LiftedBinding::Sql { sql: raw.to_string() },
         },
         None => {
+            // bare table ref; drop any trailing sql alias (`t AS foo` / `t foo`) -
+            // a single-table from: binds one relation, so the alias is inert.
+            let table = trimmed.split_whitespace().next().unwrap_or(trimmed);
             return LiftedBinding::Table {
-                table: raw.to_string(),
+                table: table.to_string(),
                 filter: None,
             };
         }

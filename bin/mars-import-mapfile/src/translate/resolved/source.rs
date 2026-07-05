@@ -8,7 +8,9 @@ use tracing::warn;
 use crate::emitter::{BindingSource, VectorFileBinding};
 use crate::expression::parse_mapfile_expression;
 
-use super::super::data_lift::{ParsedData, guess_id_column, lift_inline_subquery, lifted_to_source, parse_data};
+use super::super::data_lift::{
+    ParsedData, apply_scaletoken_bucket, guess_id_column, lift_inline_subquery, lifted_to_source, parse_data,
+};
 
 #[derive(Debug)]
 pub(crate) struct ResolvedSource {
@@ -209,15 +211,17 @@ pub(super) fn resolve_sources(
                 } else {
                     *tier_min
                 };
-                // buckets may be full DATA expressions (`<geom> FROM <ref>`);
-                // strip the geom-column prefix the same way the plain-DATA
-                // branch does before lifting the remainder to a binding.
+                // expand the bucket into the DATA-line table template (mapfile
+                // %token% substitution), then lift the per-tier reference like the
+                // plain-DATA path; buckets may themselves be full `<geom> FROM <ref>`
+                // expressions carrying their own using-unique key.
+                let expanded = apply_scaletoken_bucket(from_table.as_deref(), bucket);
                 let ParsedData {
                     geom_column: bucket_geom,
                     table: bucket_from,
                     id_column: bucket_id,
-                } = parse_data(Some(bucket));
-                let from = bucket_from.unwrap_or_else(|| bucket.clone());
+                } = parse_data(Some(&expanded));
+                let from = bucket_from.unwrap_or_else(|| expanded.clone());
                 let (source, inline_filter) = lifted_to_source(lift_inline_subquery(&from));
                 ResolvedSource {
                     source,
