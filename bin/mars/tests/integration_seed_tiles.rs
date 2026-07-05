@@ -223,7 +223,7 @@ fn fixture_json(dsn_kv: &str, store_path: &str, cache_path: &str) -> String {
             "cache": { "path": cache_path, "max_size": "64MiB" }
         },
         "scales": {
-            "bands": [{ "name": "hi", "max_denom_exclusive": 50_000_000_000.0_f64 }],
+            "bands": [{ "name": "hi", "max_denom_exclusive": 50_000_000_000u64 }],
             "extent": { "min_x": 0, "min_y": 0, "max_x": 1_000_000, "max_y": 1_000_000 }
         },
         "interfaces": {
