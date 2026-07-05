@@ -3227,6 +3227,7 @@ dependencies = [
 name = "mars-config"
 version = "0.0.0-dev"
 dependencies = [
+ "blake3",
  "criterion",
  "humantime",
  "mars-config-cue",

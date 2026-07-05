@@ -35,15 +35,20 @@ pub(crate) fn build_replication_topology(cfg: &Config) -> Result<ReplicationTopo
     let mut seen: BTreeMap<(String, String), CollectionTopology> = BTreeMap::new();
     for layer in &cfg.layers {
         for binding in &layer.sources {
-            // only postgis-table bindings participate in logical replication:
-            // sql: is snapshot-only (pgoutput cannot route events back to an
-            // inline view); vectorfile bindings have no postgres backend at all.
+            // only *unfiltered* postgis-table bindings participate in logical
+            // replication: sql: and filtered table bindings are snapshot-only
+            // (pgoutput routes WAL events by physical relation, which cannot
+            // select the filtered subset or an inline view); vectorfile
+            // bindings have no postgres backend at all.
             let mars_config::BindingKind::PostgisTable {
                 from, geometry_column, ..
             } = &binding.kind
             else {
                 continue;
             };
+            if binding.filter.is_some() {
+                continue;
+            }
             let Some((schema, table)) = binding.schema_table() else {
                 continue;
             };

@@ -31,53 +31,16 @@ pub(super) fn level_plans(cfg_levels: Option<&[DecimationLevelConfig]>) -> Vec<L
     }
 }
 
-pub(super) fn binding_id_for(from: &str) -> Result<BindingId, PlanError> {
-    BindingId::try_new(from).map_err(|source| PlanError::InvalidBindingId {
-        from: from.to_owned(),
+/// Resolve a config binding to its `(locator, id)` pair via the shared
+/// [`mars_config::SourceBinding::resolve_source`] derivation, mapping the
+/// id-validation failure into a plan-level error. The runtime resolves layer
+/// sources through the same derivation, so a binding's id is identical on
+/// both sides of the compile/serve boundary.
+pub(super) fn resolve_binding_source(binding: &SourceBinding) -> Result<(String, BindingId), PlanError> {
+    binding.resolve_source().map_err(|source| PlanError::InvalidBindingId {
+        from: binding.source_descriptor(),
         source,
     })
-}
-
-/// Resolve a config binding to its (locator, id) pair. Postgis table form
-/// passes the `from:` string through unchanged; sql form wraps the inline
-/// SELECT in parens (so the postgres adapter can splice it into `FROM (...)
-/// AS s`) and derives a stable, hash-prefixed `BindingId` so equal SELECTs
-/// across layers dedupe. Vectorfile form embeds the format / source_crs as
-/// a `#format=...&source_crs=...` fragment on the URI so the adapter sees
-/// one opaque locator and ids dedupe per (uri, format, source_crs) triple.
-pub(super) fn resolve_binding_source(binding: &SourceBinding) -> Result<(String, BindingId), PlanError> {
-    match &binding.kind {
-        BindingKind::PostgisTable { from, .. } => {
-            let id = binding_id_for(from)?;
-            Ok((from.clone(), id))
-        }
-        BindingKind::PostgisSql { sql, .. } => {
-            let hash = blake3::hash(sql.as_bytes()).to_hex();
-            let id_str = format!("sql_{}", &hash.as_str()[..16]);
-            let id = binding_id_for(&id_str)?;
-            Ok((format!("({sql})"), id))
-        }
-        BindingKind::Vectorfile {
-            uri,
-            format,
-            source_crs,
-        } => {
-            let fmt_tok = match format {
-                mars_config::VectorFileFormat::FlatGeobuf => "flat_geobuf",
-                mars_config::VectorFileFormat::GeoJson => "geo_json",
-                mars_config::VectorFileFormat::Shapefile => "shapefile",
-                mars_config::VectorFileFormat::GeoPackage => "geo_package",
-                mars_config::VectorFileFormat::GeoParquet => "geo_parquet",
-            };
-            let locator = format!("{uri}#format={fmt_tok}&source_crs={}", source_crs.as_str());
-            // BindingId must be path-safe; hash the locator so URIs with colons /
-            // slashes still produce a valid id. dedup key matches (uri, format, source_crs).
-            let hash = blake3::hash(locator.as_bytes()).to_hex();
-            let id_str = format!("vf_{}", &hash.as_str()[..16]);
-            let id = binding_id_for(&id_str)?;
-            Ok((locator, id))
-        }
-    }
 }
 
 /// Lift one `(source, binding)` pair into a fully-resolved [`BindingPlan`].
@@ -146,9 +109,10 @@ pub(super) fn build_binding_plan(
         // commit 9 will resolve the real id kind from the source adapter; for
         // now every config-derived binding defaults to the legacy i64 path.
         feature_id_kind: mars_types::FeatureIdKind::I64,
-        // sql: bindings are inline views: no physical row identity for the
-        // change feed, no publication membership for the health probe. mark
-        // them snapshot-only so the reconcile cadence skips them.
-        snapshot_only: matches!(binding.kind, BindingKind::PostgisSql { .. }),
+        // sql: and filtered table bindings are derived views: no physical row
+        // identity for the change feed, no publication membership for the
+        // health probe. mark them snapshot-only so the reconcile cadence skips
+        // them (they refresh on full recompile + periodic reconcile).
+        snapshot_only: binding.is_snapshot_only(),
     })
 }

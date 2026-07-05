@@ -539,6 +539,38 @@ fn distinct_sql_bodies_produce_distinct_bindings() {
     assert_ne!(plan.bindings[0].binding_id, plan.bindings[1].binding_id);
 }
 
+#[test]
+fn same_table_distinct_filters_produce_distinct_snapshot_only_bindings() {
+    // the MapServer "one table, N category-filtered layers" idiom: distinct
+    // filters must key distinct artifacts instead of tripping the shared-shape
+    // dedup check.
+    let mut b1 = binding("erm.vega");
+    b1.filter = Some("cat = 1".into());
+    let mut b2 = binding("erm.vega");
+    b2.filter = Some("cat = 2".into());
+    let cfg = config_with(vec![layer("a", vec![b1]), layer("b", vec![b2])]);
+    let plan = build_bootstrap_plan(&cfg).unwrap();
+    assert_eq!(plan.bindings.len(), 2, "distinct filters must not dedupe");
+    assert_ne!(plan.bindings[0].binding_id, plan.bindings[1].binding_id);
+    assert!(
+        plan.bindings.iter().all(|b| b.snapshot_only),
+        "filtered table bindings are snapshot-only"
+    );
+    // the source locator stays the bare table on both; only the id diverges.
+    assert!(plan.bindings.iter().all(|b| b.source_table == "erm.vega"));
+}
+
+#[test]
+fn same_table_identical_filter_dedupes() {
+    let mut b1 = binding("erm.vega");
+    b1.filter = Some("cat = 1".into());
+    let mut b2 = binding("erm.vega");
+    b2.filter = Some("cat = 1".into());
+    let cfg = config_with(vec![layer("a", vec![b1]), layer("b", vec![b2])]);
+    let plan = build_bootstrap_plan(&cfg).unwrap();
+    assert_eq!(plan.bindings.len(), 1, "identical filters dedupe to one binding");
+}
+
 /// per-class LABEL plumbs through the plan layer with a deterministic
 /// inline style_ref name so the page sidecar can address it by index.
 /// classes without their own label leave ClassPlan.label = None so

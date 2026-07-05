@@ -372,25 +372,18 @@ fn validate_config_against_manifest(
         }
         let mut any_in_manifest = false;
         for source in &layer.sources {
-            let Some(from) = (match &source.kind {
-                mars_config::BindingKind::PostgisTable { from, .. } => Some(from.as_str()),
-                mars_config::BindingKind::PostgisSql { .. } | mars_config::BindingKind::Vectorfile { .. } => None,
-            }) else {
-                // sql: / vectorfile bindings carry hash-derived binding ids
-                // and are not yet routable at the manifest level. skip the
-                // manifest-membership probe so the layer can still appear in
-                // capabilities while the snapshot path catches up.
-                continue;
-            };
-            let id = match BindingId::try_new(from) {
-                Ok(id) => id,
+            // resolve via the shared config-side derivation so sql:, vector-
+            // file, and filtered-table bindings (all hash-derived ids) are
+            // probed against the manifest just like bare-table bindings.
+            let id = match source.resolve_source() {
+                Ok((_, id)) => id,
                 // invalid binding id is a config-level error already enforced
                 // by mars-config; we still fail closed here so a stale
                 // manifest cannot mask a bad config.
                 Err(e) => {
                     return Err(RuntimeError::ConfigManifestMismatch {
                         layer: layer.name.as_str().to_owned(),
-                        reason: format!("source `from = \"{from}\"` is not a valid binding id: {e}"),
+                        reason: format!("source `{}` is not a valid binding id: {e}", source.source_descriptor()),
                     });
                 }
             };

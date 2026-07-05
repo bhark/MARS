@@ -45,19 +45,11 @@ pub fn pick_binding_and_level(
         if !scale_window_covers(source.scale.as_ref(), request_denom) {
             continue;
         }
-        let Some(from) = (match &source.kind {
-            mars_config::BindingKind::PostgisTable { from, .. } => Some(from.as_str()),
-            mars_config::BindingKind::PostgisSql { .. } | mars_config::BindingKind::Vectorfile { .. } => None,
-        }) else {
-            // sql: / vectorfile bindings carry hash-derived ids the runtime
-            // does not yet route at the manifest level. skip routing here so
-            // the layer can still appear in capabilities while the snapshot
-            // path catches up.
+        // derive the id via the same config-side derivation the compiler used,
+        // so sql:, vector-file, and filtered-table bindings (all hash-derived)
+        // route to their compiled artifacts, not just bare-table bindings.
+        let Ok((_, id)) = source.resolve_source() else {
             continue;
-        };
-        let id = match BindingId::try_new(from) {
-            Ok(id) => id,
-            Err(_) => continue,
         };
         let Some(binding) = state.index.binding(&state.manifest, &id) else {
             continue;

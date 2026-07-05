@@ -1,4 +1,4 @@
-use mars_types::CrsCode;
+use mars_types::{BindingId, BindingIdError, CrsCode};
 use serde::{Deserialize, Serialize};
 
 use super::ScaleWindow;
@@ -239,6 +239,72 @@ pub enum SimplifierKind {
 }
 
 impl SourceBinding {
+    /// Derive this binding's `(source-locator, BindingId)` pair.
+    ///
+    /// The locator is the opaque string the source adapter receives as its
+    /// `from`: a bare `schema.table` for postgis tables (the binding-level
+    /// `filter` is ANDed in by the adapter, so it stays out of the locator), a
+    /// parenthesised inline SELECT for `sql:` bindings, and the URI with an
+    /// embedded `#format=…&source_crs=…` fragment for vector files.
+    ///
+    /// The id keys artifact/page storage, the manifest, and metrics, so
+    /// compiler and runtime must reproduce it identically. It captures every
+    /// axis that changes WHICH features compile: a bare no-filter table keeps
+    /// its readable `from`; a filtered table hashes `(from, filter)`; a `sql:`
+    /// binding hashes its full SELECT; a vector file hashes its locator. Equal
+    /// inputs across layers therefore dedupe to one artifact, distinct inputs
+    /// to distinct artifacts.
+    pub fn resolve_source(&self) -> Result<(String, BindingId), BindingIdError> {
+        match &self.kind {
+            BindingKind::PostgisTable { from, .. } => {
+                let id = match &self.filter {
+                    None => BindingId::try_new(from.as_str())?,
+                    Some(filter) => {
+                        let hash = blake3::hash(format!("{from}\x1f{filter}").as_bytes()).to_hex();
+                        BindingId::try_new(format!("{from}_{}", &hash.as_str()[..16]))?
+                    }
+                };
+                Ok((from.clone(), id))
+            }
+            BindingKind::PostgisSql { sql, .. } => {
+                let hash = blake3::hash(sql.as_bytes()).to_hex();
+                let id = BindingId::try_new(format!("sql_{}", &hash.as_str()[..16]))?;
+                Ok((format!("({sql})"), id))
+            }
+            BindingKind::Vectorfile {
+                uri,
+                format,
+                source_crs,
+            } => {
+                let fmt_tok = match format {
+                    VectorFileFormat::FlatGeobuf => "flat_geobuf",
+                    VectorFileFormat::GeoJson => "geo_json",
+                    VectorFileFormat::Shapefile => "shapefile",
+                    VectorFileFormat::GeoPackage => "geo_package",
+                    VectorFileFormat::GeoParquet => "geo_parquet",
+                };
+                let locator = format!("{uri}#format={fmt_tok}&source_crs={}", source_crs.as_str());
+                let hash = blake3::hash(locator.as_bytes()).to_hex();
+                let id = BindingId::try_new(format!("vf_{}", &hash.as_str()[..16]))?;
+                Ok((locator, id))
+            }
+        }
+    }
+
+    /// True when the binding has no incremental change-feed path and refreshes
+    /// only by full recompile (plus the periodic reconcile pass): postgis
+    /// `sql:` bindings and *filtered* postgis-table bindings. Both are derived
+    /// views the WAL cannot route physical-row events to - a filtered table is
+    /// identity-equivalent to `(SELECT * FROM table WHERE filter)`.
+    #[must_use]
+    pub fn is_snapshot_only(&self) -> bool {
+        match &self.kind {
+            BindingKind::PostgisSql { .. } => true,
+            BindingKind::PostgisTable { .. } => self.filter.is_some(),
+            BindingKind::Vectorfile { .. } => false,
+        }
+    }
+
     /// Split `from` into `(schema, table)` for a postgis-table binding.
     /// Single-segment names route to `public` to match the postgres adapter
     /// convention. Returns `None` for postgis-sql and vectorfile bindings.
@@ -325,3 +391,6 @@ pub struct DecimationLevelConfig {
     /// Retain label candidates at or above this priority at this level.
     pub label_min_priority: u32,
 }
+
+#[cfg(test)]
+mod tests;
