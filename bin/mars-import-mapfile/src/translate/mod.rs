@@ -20,6 +20,7 @@ mod output_format;
 mod resolved;
 mod style_block;
 mod symbol;
+mod symbolset;
 
 use std::collections::HashSet;
 use std::path::Path;
@@ -87,9 +88,31 @@ pub(crate) fn translate_tokens(
     };
 
     let aliases = resolve_fontset(map_slice, base_dir);
+    load_symbolset(map_slice, base_dir, &mut skel);
     walk(map_slice, &mut skel, include_layers, strict);
     apply_font_aliases(&mut skel, &aliases);
     skel
+}
+
+/// scan the MAP body for a SYMBOLSET directive and register its external
+/// SYMBOL definitions into the skeleton's symbol table up front, so
+/// `STYLE.SYMBOL` references resolve against them (mirrors [`resolve_fontset`]).
+/// inline MAP-scope SYMBOL blocks parsed during `walk` override on name clash.
+fn load_symbolset(map_slice: &[Token], base_dir: Option<&Path>, skel: &mut Skeleton) {
+    let Some(path_str) = map_slice
+        .iter()
+        .find(|t| t.keyword.eq_ignore_ascii_case("SYMBOLSET"))
+        .and_then(|t| t.args.first())
+    else {
+        return;
+    };
+    let Some(base) = base_dir else {
+        warn!(path = %path_str, "SYMBOLSET referenced without a mapfile base dir; symbol references will be undefined");
+        return;
+    };
+    for resolved in symbolset::load(&base.join(path_str)) {
+        emit_symbol(resolved, skel);
+    }
 }
 
 /// scan the MAP body for a FONTSET directive and load its alias table. when
@@ -255,9 +278,9 @@ fn walk(tokens: &[Token], skel: &mut Skeleton, include_layers: Option<&HashSet<S
                 i = range.end;
                 continue;
             }
-            // fontset is resolved up front in `translate_tokens`; absorb the
-            // token here so the unknown-keyword path doesn't trip on it.
-            MapDirective::Fontset => {}
+            // fontset + symbolset are resolved up front in `translate_tokens`;
+            // absorb the tokens here so the unknown-keyword path doesn't trip.
+            MapDirective::Fontset | MapDirective::Symbolset => {}
             MapDirective::Unsupported(t) => {
                 warn!(line = t.line, keyword = %t.keyword, "unsupported mapfile construct");
                 if is_block_opener(&t.keyword)

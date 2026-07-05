@@ -64,6 +64,7 @@ const MAP_DIRECTIVES: &[&str] = &[
     "SYMBOL",
     "METADATA",
     "FONTSET",
+    "SYMBOLSET",
     "LEGEND",
     "PROJECTION",
     "OUTPUTFORMAT",

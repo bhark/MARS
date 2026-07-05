@@ -21,6 +21,12 @@ pub(crate) enum MapDirective<'a> {
     /// [`super::translate::translate_tokens`] up front; this variant only
     /// exists so the MAP-walk doesn't treat it as an unknown keyword.
     Fontset,
+    /// `SYMBOLSET "path"` at MAP scope. Carries the path (relative to the
+    /// mapfile) to an external file of reusable `SYMBOL` definitions consumed
+    /// by `STYLE.SYMBOL` references. Loaded up front in
+    /// [`super::translate::translate_tokens`]; this variant only exists so the
+    /// MAP-walk doesn't treat it as an unknown keyword.
+    Symbolset,
     /// `METADATA` block at MAP scope. Carries `ows_*` / `wms_*` keys that
     /// drive WMS / WMTS capabilities metadata (online resource, contact,
     /// keywords, fees, authority refs, etc.).
@@ -62,6 +68,7 @@ impl<'a> MapDirective<'a> {
             "LAYER" => Self::Layer(t),
             "SYMBOL" => Self::Symbol,
             "FONTSET" => Self::Fontset,
+            "SYMBOLSET" => Self::Symbolset,
             "METADATA" => Self::Metadata,
             "PROJECTION" => Self::Projection(t),
             "MAXSIZE" => Self::MaxSize(t),
@@ -153,6 +160,9 @@ impl<'a> LayerDirective<'a> {
 pub(crate) enum ConnectionTypeToken {
     Postgis,
     Ogr,
+    /// `FLATGEOBUF` - OGR with an implied FlatGeobuf driver; resolved through
+    /// the same vectorfile path as `Ogr` (the `.fgb` extension carries format).
+    Flatgeobuf,
     Other(String),
 }
 
@@ -161,6 +171,7 @@ impl ConnectionTypeToken {
         match raw.to_ascii_uppercase().as_str() {
             "POSTGIS" => Self::Postgis,
             "OGR" => Self::Ogr,
+            "FLATGEOBUF" => Self::Flatgeobuf,
             _ => Self::Other(raw.to_string()),
         }
     }
@@ -306,9 +317,10 @@ pub(crate) enum LabelDirective<'a> {
     Offset(&'a Token),
     Partials(&'a Token),
     Force(&'a Token),
-    /// `TYPE BITMAP`: typed signal for the still-unimplemented bitmap label
-    /// path. The parser warns at use site with the specific keyword.
-    NotImplemented(&'a Token),
+    /// `TYPE <kind>`: mars labels are always truetype, so TRUETYPE is a
+    /// recognised no-op; BITMAP (and anything else) lands in the layer
+    /// unimplemented bag at the use site.
+    Type(&'a Token),
     Unknown,
 }
 
@@ -330,7 +342,7 @@ impl<'a> LabelDirective<'a> {
             "OFFSET" => Self::Offset(t),
             "PARTIALS" => Self::Partials(t),
             "FORCE" => Self::Force(t),
-            "TYPE" => Self::NotImplemented(t),
+            "TYPE" => Self::Type(t),
             _ => Self::Unknown,
         }
     }

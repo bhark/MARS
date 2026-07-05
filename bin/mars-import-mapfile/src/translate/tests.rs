@@ -968,6 +968,69 @@ END
 }
 
 #[test]
+fn symbolset_directive_loaded_from_disk_resolves_style_symbol() {
+    // build a tmp mapfile that points at an external symbolset next to it; a
+    // layer referencing one of its symbols must emit the resolved marker
+    // rather than dropping it as undefined.
+    let tmp = std::env::temp_dir().join("mars_import_symbolset_e2e_test");
+    let _ = std::fs::remove_dir_all(&tmp);
+    std::fs::create_dir_all(&tmp).unwrap();
+    std::fs::write(
+        tmp.join("symbols.sym"),
+        r#"SYMBOLSET
+  SYMBOL
+    NAME "circle_empty"
+    TYPE ellipse
+    FILLED false
+    POINTS
+      1 1
+    END
+  END
+END
+"#,
+    )
+    .unwrap();
+    let map_path = tmp.join("demo.map");
+    std::fs::write(
+        &map_path,
+        r#"MAP
+  NAME "demo"
+  SYMBOLSET "symbols.sym"
+  LAYER
+    NAME "stations"
+    TYPE POINT
+    DATA "geom FROM s"
+    CLASS
+      NAME "default"
+      STYLE
+        SYMBOL "circle_empty"
+        SIZE 8
+      END
+    END
+  END
+END
+"#,
+    )
+    .unwrap();
+
+    let tokens = crate::scanner::scan_file(&map_path).unwrap();
+    let skel = translate_tokens(&tokens, None, map_path.parent(), false);
+    assert!(skel.symbols.contains_key("circle_empty"), "symbolset symbol registered");
+    let style = skel
+        .styles
+        .iter()
+        .find(|s| s.name.starts_with("point_stations_"))
+        .expect("point style emitted");
+    match style.marker.as_ref().expect("marker resolved from symbolset symbol") {
+        crate::emitter::EmitMarker::Builtin { kind, size, .. } => {
+            assert_eq!(*kind, MarkerKind::Circle);
+            assert!((size - 8.0).abs() < f32::EPSILON);
+        }
+        other => panic!("expected builtin marker, got {other:?}"),
+    }
+}
+
+#[test]
 fn fontset_directive_loaded_from_disk_resolves_alias() {
     // build a tmp mapfile that points at a fontset.txt next to it; the
     // fontset references the bundled DejaVu Sans from mars-text so the

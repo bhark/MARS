@@ -36,6 +36,36 @@ fn group_path_drops_empty_segments_and_returns_none_when_blank() {
 }
 
 #[test]
+fn flatgeobuf_connectiontype_lifts_to_vectorfile_source() {
+    use super::super::super::layer::ParsedLayer;
+    use crate::directive::ConnectionTypeToken;
+    use crate::emitter::BindingSource;
+
+    // CONNECTIONTYPE FLATGEOBUF is OGR with an implied driver; the /vsi path
+    // lives in DATA (not CONNECTION). it must resolve through the same
+    // vectorfile path as OGR rather than dropping the layer.
+    let p = ParsedLayer {
+        name: Some("kommunegraense".into()),
+        layer_type: Some("LINE".into()),
+        connection_type: Some(ConnectionTypeToken::Flatgeobuf),
+        data: Some("/vsis3/mapserver-forvaltning2/fgb/dagi/kommuneinddeling.fgb".into()),
+        projection: Some("EPSG:25832".into()),
+        ..ParsedLayer::default()
+    };
+
+    let r = resolve_layer(p, 1, &HashMap::new(), None, false).expect("flatgeobuf layer retained");
+    assert_eq!(r.sources.len(), 1, "flatgeobuf must emit a vectorfile source");
+    match &r.sources[0].source {
+        BindingSource::VectorFile(b) => {
+            assert_eq!(b.uri, "s3://mapserver-forvaltning2/fgb/dagi/kommuneinddeling.fgb");
+            assert_eq!(b.format, "flat_geobuf");
+            assert_eq!(b.source_crs, "EPSG:25832");
+        }
+        other => panic!("expected vectorfile binding, got {other:?}"),
+    }
+}
+
+#[test]
 fn advertise_only_layer_preserves_metadata_and_denies_get_map() {
     use super::super::super::layer::ParsedLayer;
     use super::super::super::layer_metadata::{LayerMetadata, MetadataUrlTriple, ParsedGating};

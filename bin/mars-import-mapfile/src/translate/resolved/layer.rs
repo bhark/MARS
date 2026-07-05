@@ -150,15 +150,25 @@ pub(crate) fn resolve_layer(
         .map(|pl| resolve_label(pl, &layer_label_style_name(&name), label_item));
 
     let sources = match p.connection_type.as_ref() {
-        Some(ConnectionTypeToken::Ogr) => resolve_ogr_source(
-            &name,
-            layer_line,
-            p.connection.as_deref(),
-            p.projection.as_deref(),
-            map_projection,
-            p.max_scale_denom,
-            p.processing_items.as_deref(),
-        ),
+        Some(kind @ (ConnectionTypeToken::Ogr | ConnectionTypeToken::Flatgeobuf)) => {
+            // OGR carries the source path in CONNECTION; the FLATGEOBUF shortcut
+            // carries it in DATA. fall back to DATA only for FLATGEOBUF so OGR's
+            // DATA (a layer name within the datasource) keeps its meaning.
+            let connection = if matches!(kind, ConnectionTypeToken::Flatgeobuf) {
+                p.connection.as_deref().or(p.data.as_deref())
+            } else {
+                p.connection.as_deref()
+            };
+            resolve_ogr_source(
+                &name,
+                layer_line,
+                connection,
+                p.projection.as_deref(),
+                map_projection,
+                p.max_scale_denom,
+                p.processing_items.as_deref(),
+            )
+        }
         Some(ConnectionTypeToken::Other(raw)) => {
             warn!(
                 line = layer_line,
@@ -270,7 +280,7 @@ fn lift_postgis_dsn(kind: Option<&ConnectionTypeToken>, dsn: Option<&str>, layer
     let dsn = dsn?;
     match kind {
         Some(ConnectionTypeToken::Postgis) => Some(dsn.to_string()),
-        Some(ConnectionTypeToken::Ogr) => None,
+        Some(ConnectionTypeToken::Ogr | ConnectionTypeToken::Flatgeobuf) => None,
         Some(ConnectionTypeToken::Other(raw)) => {
             warn!(line, layer, connection_type = %raw, "non-postgis CONNECTIONTYPE; CONNECTION dropped");
             None

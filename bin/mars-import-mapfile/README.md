@@ -52,11 +52,12 @@ cargo run -p mars-import-mapfile --locked -- \
 | `MAP PROJECTION { init=epsg:NNNN }` | source CRS fallback for OGR layers without a layer-scope PROJECTION |
 | `MAP METADATA { ows_* / wms_* }` | lifted into `service.{title, abstract, ows.*, wms.*, contact.*}`; full authority and identifier pair handling |
 | `MAP FONTSET "path"` | alias table loaded; LABEL `FONT` / SYMBOL `FONT` references rewritten to resolved family names via `fontdb` |
+| `MAP SYMBOLSET "path"` | external `SYMBOL` definitions loaded into the symbol registry up front, so `STYLE.SYMBOL` references resolve against them (mirrors `FONTSET`) |
 | `OUTPUTFORMAT { NAME MIMETYPE ... }` | declared MIMETYPEs filtered through `mars_types::ImageFormat::from_mime`; unrenderable mimetypes warned and dropped. Survivors flow into both `interfaces.wms.formats` (served list) and `service.wms.formats.get_map` (OWS-advertised list, unioned with any `wms_getmap_formatlist` METADATA). `FORMATOPTION QUALITY=...` warned and ignored (jpeg quality is a runtime knob in MARS) |
 | `IMAGETYPE <name>` | captured and validated against the served list; warns if it doesn't resolve. Currently informational only |
 | `LAYER NAME / TITLE / TYPE / DATA / STATUS / TEMPLATE` | mapped to MARS layer fields |
 | `LAYER MINSCALEDENOM / MAXSCALEDENOM` | mapped to source `max_denom_exclusive` |
-| `LAYER CONNECTION / CONNECTIONTYPE` | POSTGIS lifted to `source.dsn`; OGR lifted to vectorfile binding (`uri:` / `format:` / `source_crs:`) |
+| `LAYER CONNECTION / CONNECTIONTYPE` | POSTGIS lifted to `source.dsn`; OGR / FLATGEOBUF lifted to a vectorfile binding (`uri:` / `format:` / `source_crs:`). FLATGEOBUF is OGR with an implied `.fgb` driver and carries its `/vsi*` path in `DATA` rather than `CONNECTION` |
 | `LAYER PROJECTION { init=epsg:NNNN }` | per-layer source CRS (falls back to MAP PROJECTION) |
 | `LAYER GROUP "X" / METADATA { wms_layer_group "A/B" }` | lifted to `Layer.group` (slash-prefixed). The hierarchical METADATA form wins over the flat directive. Drives the WMS capabilities `<Layer>` nesting via `mars-wms::capabilities::build_layer_tree` |
 | `LAYER METADATA { ows_* / wms_* }` | per-layer title, abstract, keywords, opaque, advertised CRS, metadata URLs, authorities, identifiers, attribution, include items, and request gating (`wms_enable_request`, `wmts_enable_request`) |

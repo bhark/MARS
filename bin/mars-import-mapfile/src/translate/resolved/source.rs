@@ -19,10 +19,11 @@ pub(crate) struct ResolvedSource {
     pub max_denom_exclusive: Option<u64>,
 }
 
-/// Lift a `CONNECTIONTYPE OGR` layer's CONNECTION + PROJECTION into a single
-/// vectorfile binding. Failure cases (missing connection / unknown
-/// /vsi-prefix / unknown extension / no source CRS) warn and return an
-/// empty source list.
+/// Lift an OGR / FlatGeobuf layer's source path + PROJECTION into a single
+/// vectorfile binding. The caller passes the path (OGR's CONNECTION or
+/// FlatGeobuf's DATA) as `connection`. Failure cases (missing path / unknown
+/// /vsi-prefix / unknown extension / no source CRS) warn and return an empty
+/// source list.
 pub(super) fn resolve_ogr_source(
     layer_name: &str,
     layer_line: usize,
