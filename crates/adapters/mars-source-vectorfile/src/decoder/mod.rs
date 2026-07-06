@@ -16,7 +16,7 @@ use std::sync::Arc;
 use bytes::Bytes;
 use futures_core::stream::BoxStream;
 use mars_config::VectorFileFormat;
-use mars_source::{AttrValue, FeatureId, RowBytes, SourceBinding, SourceError, SourceRowKey};
+use mars_source::{AttrValue, FeatureId, RowBytes, RowSummary, SourceBinding, SourceError, SourceRowKey};
 use mars_types::{Bbox, CrsCode};
 
 pub(crate) mod flatgeobuf;
@@ -211,6 +211,143 @@ pub(crate) async fn stream_feature_ids(
     });
     let stream = futures_util::stream::unfold(rx, |mut rx| async move { rx.recv().await.map(|item| (item, rx)) });
     Ok(Box::pin(stream))
+}
+
+/// Pass-1 of the compile pipeline: decode every feature, reproject its
+/// geometry to `native_crs`, and emit a [`RowSummary`] carrying the native
+/// bbox, encoded byte length, and a decode-order [`SourceRowKey`]. Features
+/// with no finite coordinate are skipped - they cannot be planned and their
+/// pass-2 counterpart (if any) drops out at the route join.
+pub(crate) async fn stream_compile_summaries(
+    registry: Arc<Registry>,
+    bytes: Bytes,
+    plan: BindingPlan,
+    native_crs: CrsCode,
+) -> Result<BoxStream<'static, Result<RowSummary, SourceError>>, SourceError> {
+    let (tx, rx) = tokio::sync::mpsc::channel::<Result<RowSummary, SourceError>>(64);
+    let format = plan.format;
+    let source_crs = plan.source_crs.clone();
+
+    tokio::task::spawn_blocking(move || {
+        let send =
+            |item: Result<RowSummary, SourceError>, tx: &tokio::sync::mpsc::Sender<_>| tx.blocking_send(item).is_ok();
+        let decoder = match registry.resolve(format) {
+            Ok(d) => d,
+            Err(e) => {
+                let _ = tx.blocking_send(Err(SourceError::backend("decoder resolve", e)));
+                return;
+            }
+        };
+        let xform = match reproject::transformer(&source_crs, &native_crs) {
+            Ok(x) => x,
+            Err(e) => {
+                let _ = tx.blocking_send(Err(SourceError::backend("proj transformer", e)));
+                return;
+            }
+        };
+        let mut row_idx: u64 = 0;
+        let result = decoder.decode(&bytes, None, &mut |feat| {
+            let index = row_idx;
+            let effective_id = if feat.feature_id == 0 { index } else { feat.feature_id };
+            row_idx = row_idx.saturating_add(1);
+            let bbox = match reproject::reproject_bbox(&feat.geometry_wkb, &xform) {
+                Ok(Some(b)) => b,
+                Ok(None) => return true,
+                Err(e) => return send(Err(SourceError::backend("reproject", e)), &tx),
+            };
+            let geom_byte_length = u32::try_from(feat.geometry_wkb.len()).unwrap_or(u32::MAX);
+            #[allow(clippy::cast_possible_wrap)]
+            let summary = RowSummary {
+                feature_id: FeatureId::I64(effective_id as i64),
+                bbox,
+                geom_byte_length,
+                row_key: compile_row_key(index),
+            };
+            send(Ok(summary), &tx)
+        });
+        if let Err(e) = result {
+            let _ = tx.blocking_send(Err(SourceError::backend("decoder", e)));
+        }
+    });
+
+    let stream = futures_util::stream::unfold(rx, |mut rx| async move { rx.recv().await.map(|item| (item, rx)) });
+    Ok(Box::pin(stream))
+}
+
+/// Pass-2 of the compile pipeline: decode + reproject + project attrs like
+/// [`stream_rows`], but stamp each row with the decode-order [`SourceRowKey`]
+/// so the compiler's route join matches pass-1's plan. Full scan (no id or
+/// bbox filter); rows are emitted in decode order, i.e. ascending row_key,
+/// which the pass-2 cursor requires.
+pub(crate) async fn stream_compile_rows(
+    registry: Arc<Registry>,
+    bytes: Bytes,
+    binding: SourceBinding,
+    plan: BindingPlan,
+    native_crs: CrsCode,
+) -> Result<BoxStream<'static, Result<RowBytes, SourceError>>, SourceError> {
+    let (tx, rx) = tokio::sync::mpsc::channel::<Result<RowBytes, SourceError>>(64);
+    let format = plan.format;
+    let source_crs = plan.source_crs.clone();
+
+    tokio::task::spawn_blocking(move || {
+        let send =
+            |item: Result<RowBytes, SourceError>, tx: &tokio::sync::mpsc::Sender<_>| tx.blocking_send(item).is_ok();
+        let decoder = match registry.resolve(format) {
+            Ok(d) => d,
+            Err(e) => {
+                let _ = tx.blocking_send(Err(SourceError::backend("decoder resolve", e)));
+                return;
+            }
+        };
+        let xform = match reproject::transformer(&source_crs, &native_crs) {
+            Ok(x) => x,
+            Err(e) => {
+                let _ = tx.blocking_send(Err(SourceError::backend("proj transformer", e)));
+                return;
+            }
+        };
+        let mut row_idx: u64 = 0;
+        let result = decoder.decode(&bytes, None, &mut |feat| {
+            let DecodedFeature {
+                feature_id,
+                geometry_wkb,
+                attributes,
+            } = feat;
+            let index = row_idx;
+            let effective_id = if feature_id == 0 { index } else { feature_id };
+            row_idx = row_idx.saturating_add(1);
+            let reprojected = match reproject::reproject_wkb(&geometry_wkb, &xform) {
+                Ok(b) => b,
+                Err(e) => return send(Err(SourceError::backend("reproject", e)), &tx),
+            };
+            let attrs = project_attrs(&binding, attributes);
+            #[allow(clippy::cast_possible_wrap)]
+            let row = RowBytes {
+                feature_id: FeatureId::I64(effective_id as i64),
+                geometry: reprojected,
+                attributes: attrs,
+                row_key: compile_row_key(index),
+                dim_tuple: mars_source::DimensionTuple::empty(),
+            };
+            send(Ok(row), &tx)
+        });
+        if let Err(e) = result {
+            let _ = tx.blocking_send(Err(SourceError::backend("decoder", e)));
+        }
+    });
+
+    let stream = futures_util::stream::unfold(rx, |mut rx| async move { rx.recv().await.map(|item| (item, rx)) });
+    Ok(Box::pin(stream))
+}
+
+/// Decode-order row identity: the 0-based feature index packed big-endian so
+/// lexicographic key order equals emission order, keeping the compiler's
+/// pass-2 route cursor monotonic.
+fn compile_row_key(index: u64) -> SourceRowKey {
+    let mut k = [0u8; 16];
+    k[..8].copy_from_slice(&index.to_be_bytes());
+    SourceRowKey::from_bytes(k)
 }
 
 fn project_attrs(

@@ -40,10 +40,13 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use bytes::Bytes;
 use futures_core::stream::BoxStream;
-use mars_source::{BindingHealth, FeatureId, RowBytes, Source, SourceBinding, SourceCollectionId, SourceError};
+use mars_source::{
+    BindingHealth, CompileSession, FeatureId, RowBytes, Source, SourceBinding, SourceCollectionId, SourceError,
+};
 use mars_types::{Bbox, CrsCode};
 
 pub(crate) mod cache;
+pub(crate) mod compile_session;
 pub(crate) mod decoder;
 pub(crate) mod error;
 pub(crate) mod fetch;
@@ -194,6 +197,26 @@ impl Source for VectorFileSource {
             .await
             .map_err(|e| SourceError::backend("fetch", e))?;
         decoder::stream_feature_ids(self.decoders.clone(), bytes, binding.clone(), plan).await
+    }
+
+    async fn open_compile_session<'a>(
+        &'a self,
+        binding: &'a SourceBinding,
+    ) -> Result<Box<dyn CompileSession + 'a>, SourceError> {
+        let plan = plan_binding(binding, &self.native_crs)?;
+        // fetch once; both passes decode the same immutable bytes.
+        let bytes = self
+            .fetch_bytes(&plan.uri)
+            .await
+            .map_err(|e| SourceError::backend("fetch", e))?;
+        let session = compile_session::VectorFileCompileSession::new(
+            self.decoders.clone(),
+            bytes,
+            binding.clone(),
+            plan,
+            self.native_crs.clone(),
+        );
+        Ok(Box::new(session))
     }
 
     async fn probe_binding_health(

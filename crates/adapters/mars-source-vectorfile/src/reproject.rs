@@ -39,6 +39,44 @@ pub(crate) fn reproject_wkb(wkb: &[u8], xform: &Transformer) -> Result<Bytes, Re
     Ok(Bytes::from(out))
 }
 
+/// Transform `wkb`'s coordinates into the target CRS and return the
+/// axis-aligned bounding box `[xmin, ymin, xmax, ymax]` in that CRS. `None`
+/// when the geometry carries no finite coordinate (empty container). Skips
+/// re-encoding the geometry - pass-1 planning needs only the envelope.
+///
+/// byte-identical to `mars_artifact::wkb_bbox` over the reprojected output:
+/// both min/max the same transformed f64 coords before the f32 cast, so the
+/// compiler's pass-1 plan and pass-2 hydration agree on every bbox.
+pub(crate) fn reproject_bbox(wkb: &[u8], xform: &Transformer) -> Result<Option<[f32; 4]>, ReprojectError> {
+    let mut coords: Vec<[f64; 2]> = Vec::new();
+    let _ = parse_layout(wkb, &mut coords)?;
+    if coords.is_empty() {
+        return Ok(None);
+    }
+    xform.transform_points(&mut coords).map_err(ReprojectError::Proj)?;
+    Ok(bbox_of(&coords))
+}
+
+/// f64 min/max over finite coords, cast to f32. `None` when none are finite.
+/// finite filter mirrors the WKB bbox walker's NaN/inf skip.
+fn bbox_of(coords: &[[f64; 2]]) -> Option<[f32; 4]> {
+    let mut min_x = f64::INFINITY;
+    let mut min_y = f64::INFINITY;
+    let mut max_x = f64::NEG_INFINITY;
+    let mut max_y = f64::NEG_INFINITY;
+    let mut seen = false;
+    for &[x, y] in coords {
+        if x.is_finite() && y.is_finite() {
+            min_x = min_x.min(x);
+            min_y = min_y.min(y);
+            max_x = max_x.max(x);
+            max_y = max_y.max(y);
+            seen = true;
+        }
+    }
+    seen.then_some([min_x as f32, min_y as f32, max_x as f32, max_y as f32])
+}
+
 /// Resolve a transformer for `from -> to`. Wraps `mars_proj::cached_transformer`.
 pub(crate) fn transformer(from: &CrsCode, to: &CrsCode) -> Result<Rc<Transformer>, ReprojectError> {
     mars_proj::cached_transformer(from, to).map_err(ReprojectError::Proj)
