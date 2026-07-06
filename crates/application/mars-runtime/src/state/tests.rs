@@ -269,3 +269,34 @@ fn slices_partition_by_dim_tuple() {
     assert_eq!(idx.page_slice(&m, &bid, level, t_b.hash()).len(), 1);
     assert!(idx.page_slice(&m, &bid, level, empty_hash()).is_empty());
 }
+
+// capabilities-only layer: mapserver STATUS-OFF group parent / inline-FEATURE canvas
+fn config_with_zero_source_layer() -> Config {
+    let yaml = r##"
+service: { name: t, title: T, abstract: A, contact_email: "" }
+artifacts:
+  store: { type: fs, path: /tmp }
+  cache: { path: /tmp/c, max_size: 1GiB }
+scales:
+  bands: [{ name: hi, max_denom_exclusive: 25000 }]
+interfaces: {}
+layers:
+  - name: group_parent
+    title: "Group Parent"
+    type: polygon
+"##;
+    serde_yaml_ng::from_str(yaml).unwrap()
+}
+
+#[test]
+fn zero_source_layer_validates_and_survives_into_config() {
+    let cfg = config_with_zero_source_layer();
+    let state = RuntimeState::from_config_and_manifest(&cfg, Stylesheet::default(), Manifest::empty(1, "svc")).unwrap();
+    // capabilities enumeration reads config.layers, so the tolerated layer must survive validation.
+    let layers = &state.config_or_err().unwrap().layers;
+    assert!(
+        layers
+            .iter()
+            .any(|l| l.name.as_str() == "group_parent" && l.sources.is_empty())
+    );
+}

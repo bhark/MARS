@@ -314,9 +314,10 @@ pub struct RuntimeState {
 
 impl RuntimeState {
     /// build a runtime state from the current config, stylesheet, and a
-    /// freshly-loaded manifest. validates that every layer in the config
-    /// resolves to ≥1 binding present in the manifest; rejects malformed
-    /// manifests via [`IndexError`].
+    /// freshly-loaded manifest. validates that every source-bearing layer
+    /// resolves to ≥1 binding present in the manifest; zero-source layers are
+    /// capabilities-only and skipped. rejects malformed manifests via
+    /// [`IndexError`].
     pub fn from_config_and_manifest(
         config: &Config,
         stylesheet: Stylesheet,
@@ -362,13 +363,10 @@ fn validate_config_against_manifest(
     manifest: &Manifest,
     index: &PageIndex,
 ) -> Result<(), RuntimeError> {
-    // layers without sources cannot resolve to anything; flag distinctly.
     for layer in &config.layers {
+        // zero-source layers are capabilities-only (or raster via raster:); nothing to probe
         if layer.sources.is_empty() {
-            return Err(RuntimeError::ConfigManifestMismatch {
-                layer: layer.name.as_str().to_owned(),
-                reason: "layer declares zero sources".to_owned(),
-            });
+            continue;
         }
         let mut any_in_manifest = false;
         for source in &layer.sources {

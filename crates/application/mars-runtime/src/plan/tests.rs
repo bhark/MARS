@@ -269,6 +269,14 @@ fn pick_binding_and_level_none_when_no_binding_in_manifest() {
 }
 
 #[test]
+fn pick_binding_and_level_none_for_zero_source_layer() {
+    // capabilities-only layer: no binding to pick, so render short-circuits.
+    let state = state_with(vec![], vec![]);
+    let layer = cfg_layer("erm", vec![]);
+    assert!(pick_binding_and_level(&layer, 1000, mars_render_plan::OGC_STANDARDIZED_PIXEL_SIZE_M, &state).is_none());
+}
+
+#[test]
 fn pick_binding_and_level_selects_tier_by_denom() {
     let pages = vec![
         page("t0", 0, 0, 1, Bbox::new(0.0, 0.0, 10.0, 10.0)),
