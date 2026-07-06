@@ -78,11 +78,9 @@ impl SourceBinding {
         let geometry_field = geometry_field.into();
         let id_field = id_field.into();
 
-        for (label, v) in [
-            ("from", &from),
-            ("geometry_field", &geometry_field),
-            ("id_field", &id_field),
-        ] {
+        // geometry_field is optional: vectorfile sources carry geometry inline
+        // (no named column), so the plan leaves it empty for that kind.
+        for (label, v) in [("from", &from), ("id_field", &id_field)] {
             if v.is_empty() {
                 return Err(SourceError::InvalidBinding(format!("{label} is empty")));
             }
