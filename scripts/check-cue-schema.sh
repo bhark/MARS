@@ -9,9 +9,10 @@
 #      the new shape into the hand-curated cue/mars-schema/*.cue, and
 #      committing both.
 #   2. cue vet over the whole mars-schema module. exercises the assertion
-#      file in cue/mars-schema/generated/assert.cue, which structurally
-#      cross-checks the hand-curated and generated definitions via a
-#      minimal-instance unification.
+#      file in cue/mars-schema/generated/assert.cue, which cross-checks the
+#      hand-curated and generated definitions: minimal top-level instances
+#      plus per-leaf drift probes that fail when the hand-curated schema omits
+#      an authorable field or contradicts a discriminant the engine requires.
 
 set -euo pipefail
 
@@ -82,8 +83,15 @@ done
 echo
 echo ">> cue vet ./cue/mars-schema/..."
 # cue resolves imports relative to the nearest cue.mod, so vet must run from
-# inside the module directory.
-(cd cue/mars-schema && cue vet ./...) || failed=1
+# inside the module directory. assert.cue cross-checks the hand-curated schema
+# against the generated baseline; a failure here is hand-curated drift.
+if ! (cd cue/mars-schema && cue vet ./...); then
+    echo
+    echo "check-cue-schema: hand-curated schema drifts from the generated baseline." >&2
+    echo "    mirror the missing field / corrected discriminant into cue/mars-schema/*.cue" >&2
+    echo "    (the failing probe in cue/mars-schema/generated/assert.cue names the def)." >&2
+    failed=1
+fi
 
 echo
 echo ">> cue vet ./cue/mars-style-lib/..."
