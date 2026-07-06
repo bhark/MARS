@@ -16,6 +16,6 @@ workspace = true
 mars-types       = { workspace = true }
 mars-style       = { workspace = true }
 mars-config      = { workspace = true }
-quick-xml        = "0.40"
+quick-xml        = { workspace = true }
 percent-encoding = { workspace = true }
 thiserror        = { workspace = true }

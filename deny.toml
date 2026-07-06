@@ -20,6 +20,19 @@ ignore       = [
     # crate. Upstream parquet has not switched to `pastey` yet. Revisit on
     # the next parquet bump.
     "RUSTSEC-2024-0436",
+    # quick-xml < 0.41 quadratic dup-attr scan (0194) and unbounded ns-decl
+    # alloc DoS (0195). The direct OWS-request XML surface is bumped to 0.41
+    # (patched); these fire only on the transitive 0.39.4 that object_store
+    # 0.13.2 pins, used for cloud-store list-response XML (provider-controlled,
+    # not untrusted user input). No in-range object_store fix. Clears on the
+    # next object_store minor that adopts quick-xml 0.41. Revisit by 2026-10-06.
+    "RUSTSEC-2026-0194",
+    "RUSTSEC-2026-0195",
+    # ttf-parser 0.25 is unmaintained (RUSTSEC-2026-0192); author retired it and
+    # the whole rust text stack (fontdb, rustybuzz) still depends on it. No CVE,
+    # no successor fork adopted upstream yet. Revisit when fontdb / rustybuzz
+    # migrate. Revisit by 2026-10-06.
+    "RUSTSEC-2026-0192",
 ]
 
 [licenses]
