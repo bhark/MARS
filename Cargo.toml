@@ -236,7 +236,7 @@ pprof               = { version = "0.15.0", default-features = false, features =
 # release build can A/B the allocator under concurrent load without changing
 # code. Not added to the default dependency graph anywhere.
 mimalloc            = { version = "0.1.52", default-features = false }
-tikv-jemallocator   = { version = "0.6.1", default-features = false }
+tikv-jemallocator   = { version = "0.7.0", default-features = false }
 proptest            = "1.11.0"
 prometheus          = { version = "0.14.0", features = ["process"] }
 proj-sys            = "0.27.0"
